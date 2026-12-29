@@ -16,17 +16,18 @@ const exec = promisify(execFile);
 const localRequire=createRequire(import.meta.url);
 const cli = join(dirname(localRequire.resolve('prisma/package.json')), 'build', 'index.js');
 const dbRoot = fileURLToPath(new URL('..',import.meta.url));
-const MIGRATIONS = ['20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer','20261230000500_core_sku_unit','20261230000600_core_supplier_manufacturer'] as const;
+const MIGRATIONS = ['20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer','20261230000500_core_sku_unit','20261230000600_core_supplier_manufacturer','20261230000700_core_warehouse_master'] as const;
 const RBAC_MIGRATIONS=MIGRATIONS.slice(0,2);
 const SESSION_MIGRATIONS=MIGRATIONS.slice(0,3);
 const MASTER_MIGRATIONS=MIGRATIONS.slice(0,4);
 const SKU_MIGRATIONS=MIGRATIONS.slice(0,5);
+const PARTY_MIGRATIONS=MIGRATIONS.slice(0,6);
 // A fixture opened at 00300 retains the original 00300→00400 default upgrade target.
-// Keep prior explicit throughMaster fixtures at 00400→00500; new throughSku upgrades 00500→00600.
-export interface FixtureOptions { readonly throughRbac?:boolean; readonly throughSession?:boolean; readonly throughMaster?:boolean; readonly throughSku?:boolean }
+// Keep prior throughMaster at 00400→00500 and throughSku at 00500→00600; new throughParty upgrades 00600→00700.
+export interface FixtureOptions { readonly throughRbac?:boolean; readonly throughSession?:boolean; readonly throughMaster?:boolean; readonly throughSku?:boolean; readonly throughParty?:boolean }
 function migrationPrefix(options:FixtureOptions):readonly string[] {
-  if([options.throughRbac,options.throughSession,options.throughMaster,options.throughSku].filter(Boolean).length>1) throw new Error('Ambiguous migration prefix');
-  return options.throughRbac?RBAC_MIGRATIONS:options.throughSession?SESSION_MIGRATIONS:options.throughMaster?MASTER_MIGRATIONS:options.throughSku?SKU_MIGRATIONS:MIGRATIONS;
+  if([options.throughRbac,options.throughSession,options.throughMaster,options.throughSku,options.throughParty].filter(Boolean).length>1) throw new Error('Ambiguous migration prefix');
+  return options.throughRbac?RBAC_MIGRATIONS:options.throughSession?SESSION_MIGRATIONS:options.throughMaster?MASTER_MIGRATIONS:options.throughSku?SKU_MIGRATIONS:options.throughParty?PARTY_MIGRATIONS:MIGRATIONS;
 }
 
 export interface Fixture {
@@ -84,7 +85,7 @@ export async function createSQLiteFixture(options:FixtureOptions={}): Promise<Fi
     finally { setup.close(); }
     const db = Database.sqliteFixture(filename);
     await verifyMigrationHistory(db,options);
-    return {db,fork:()=>Database.sqliteFixture(filename),close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:{})=>{await migrateFixture('sqlite',url,next);await verifyMigrationHistory(db,next);}};
+    return {db,fork:()=>Database.sqliteFixture(filename),close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:{})=>{await migrateFixture('sqlite',url,next);await verifyMigrationHistory(db,next);}};
   } catch(error) { await close(); throw error; }
 }
 
@@ -107,7 +108,7 @@ export async function createPostgresFixture(options:FixtureOptions={}): Promise<
     await migrateFixture('postgres',url.href,options);
     const db = Database.postgresFixture(url.href);
     await verifyMigrationHistory(db,options);
-    return {db,fork:()=>Database.postgresFixture(url.href),close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:{})=>{await migrateFixture('postgres',url.href,next);await verifyMigrationHistory(db,next);}};
+    return {db,fork:()=>Database.postgresFixture(url.href),close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:{})=>{await migrateFixture('postgres',url.href,next);await verifyMigrationHistory(db,next);}};
   } catch(error) { await close(); throw error; }
 }
 export { setFixturePassword } from './session.js';

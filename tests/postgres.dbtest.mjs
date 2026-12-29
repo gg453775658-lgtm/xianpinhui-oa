@@ -25,3 +25,7 @@ test('PostgreSQL actual populated previous-four-migration upgrade to SKU, six-ro
 import {runPartySuite,runPartyUpgrade} from './core/supplier-manufacturer-suite.mjs';
 test('PostgreSQL actual 00600 supplier/manufacturer canonical and scoped two-channel procurement choices',async t=>runPartySuite(t,await createPostgresFixture()));
 test('PostgreSQL actual populated 00500 to 00600 upgrade, OWNER-only session invalidation and preserved SKU/ledger',async t=>runPartyUpgrade(t,await createPostgresFixture({throughSku:true})));
+
+import {runWarehouseSuite,runWarehouseUpgrade} from './core/warehouse-master-suite.mjs';
+test('PostgreSQL actual 00700 warehouse profiles on original anchors and same-role double scoped picker',async t=>runWarehouseSuite(t,await createPostgresFixture()));
+test('PostgreSQL actual populated 00600 to 00700 upgrade, old scope/parties/SKU/ledger preserved',async t=>runWarehouseUpgrade(t,await createPostgresFixture({throughParty:true})));

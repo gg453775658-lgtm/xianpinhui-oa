@@ -5,6 +5,7 @@ import { registerFixtureAuthRoutes,type FixtureAuthConfig } from './modules/core
 import { registerFixtureMasterRoutes } from './modules/core/master-routes.js';
 import { registerFixtureSkuRoutes } from './modules/core/sku-routes.js';
 import { registerFixturePartyRoutes } from './modules/core/party-routes.js';
+import { registerFixtureWarehouseRoutes } from './modules/core/warehouse-routes.js';
 
 export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig}>={}): FastifyInstance {
   // Default startup remains health-only. Auth and sample read surfaces require explicit isolation.
@@ -28,6 +29,7 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig}>={}):
     registerFixtureMasterRoutes(app,options.fixtureAuth);
     registerFixtureSkuRoutes(app,options.fixtureAuth);
     registerFixturePartyRoutes(app,options.fixtureAuth);
+    registerFixtureWarehouseRoutes(app,options.fixtureAuth);
   }
   app.setNotFoundHandler((request, reply) => {
     return reply.code(404).send({ code: 'NOT_FOUND', message: 'Route not found', requestId: request.id });
