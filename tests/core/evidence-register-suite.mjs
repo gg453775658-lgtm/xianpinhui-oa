@@ -361,6 +361,58 @@ export async function runRegisterSuite(t,fixture,createFixture){
     const oldReceipt=receipt(await append('PURCHASER',pr.p1,rid,winner===0?oneAppend:otherAppend,appendKeys[winner],'MINI',two),2,2,'VERSION_CREATED');
     assert.equal(oldReceipt.replayed,true);await expect(get('PURCHASER',detailPath(pr.p1,rid)),404);
   });
+  await t.test('[示例] R2 CREATE fixed identity respects private latest draft across Web/Mini, exact historical receipt only, no weakening of real project production-date conflict or uniqueness',async()=>{
+    await login('BUYER2','WEB');
+    const body=batchRecord(p,attachments.b2,'INSPECTION_REPORT',p.supplier.s1,p.factory.m1,p.sku.k1,'EX-PRIVATE-CREATE'),key=u();
+    const original=receipt(await create('BUYER2',pr.p1,body,key,'MINI',two),1,1,'VERSION_CREATED'),rid=original.recordId;
+    const stable=await counts(db),candidate={...body,attachmentId:attachments.p1},withoutId=value=>Object.fromEntries(Object.entries(value).filter(([k])=>k!=='requestId'));
+    const absent=withoutId((await expect(create('PURCHASER',pr.p1,{...candidate,batchNo:'EX-ABSENT-CREATE',attachmentId:u()}),404)).data);
+    for(const [ch,ep] of [['WEB',one],['MINI',two]]){
+      await expect(get('PURCHASER',detailPath(pr.p1,rid),ch,ep),404);
+      for(const payload of [candidate,{...candidate,productionDate:'2019-12-31'},{...candidate,attachmentId:u()},{...candidate,attachmentId:attachments.b2}]){
+        for(const idem of [u(),licCreateKey])assert.deepEqual(withoutId((await expect(create('PURCHASER',pr.p1,payload,idem,ch,ep),404)).data),absent);
+      }
+      // Other fixed identity forms carry the same privacy boundary despite NULL manufacturer/SKU/batch slots.
+      await expect(create('BUYER2',pr.p1,supplierRecord(p,attachments.b2),u(),ch,ep),404);
+      await expect(create('BUYER2',pr.p1,manufacturerRecord(p,attachments.b2),u(),ch,ep),404);
+      // Existing same-project different identity/date constraints are still hard failures.
+      await expect(create('PURCHASER',pr.p1,{...candidate,supplierId:p.supplier.s2,type:'CONFORMITY_CERTIFICATE',productionDate:'2019-12-31'},u(),ch,ep),422);
+      // The actual current draft maker still gets the usual genuine duplicate-ID response.
+      await expect(create('BUYER2',pr.p1,body,u(),ch,ep),409);
+    }
+    // The owner-read exception is not a right to replace another maker's draft.
+    await db.transaction(tx=>tx.execute(sql`INSERT INTO user_role(org_id,user_id,role_code) VALUES(${p.org},${p.people.DUAL},'OWNER')`));
+    try{
+      await login('DUAL','MINI');
+      assert.equal(ok(await get('DUAL',detailPath(pr.p1,rid),'MINI',two)).makerId,p.people.BUYER2);
+      await expect(create('DUAL',pr.p1,{...body,attachmentId:attachments.dual},u(),'MINI',two),404);
+    }finally{
+      await db.transaction(tx=>tx.execute(sql`DELETE FROM user_role WHERE org_id=${p.org} AND user_id=${p.people.DUAL} AND role_code='OWNER'`));
+      await login('DUAL','MINI');
+    }
+    assert.deepEqual(await counts(db),stable);
+    // Once the draft is actually submitted, the normal visible duplicate and conflicting date rules remain unchanged.
+    receipt(await action('BUYER2',pr.p1,rid,1,'submit',1,undefined,u(),'WEB'),1,2,'SUBMITTED');
+    await expect(create('PURCHASER',pr.p1,candidate,u(),'MINI',two),409);
+    await expect(create('PURCHASER',pr.p1,{...candidate,productionDate:'2019-12-31'},u(),'WEB'),422);
+    receipt(await action('ADMIN',pr.p1,rid,1,'approve',2),1,3,'APPROVED');
+    receipt(await append('PURCHASER',pr.p1,rid,{expectedRevision:'3',expectedLatestVersion:'1',...doc(attachments.p1)},u(),'WEB'),2,4,'VERSION_CREATED');
+    const afterAppend=await counts(db);
+    for(const [ch,ep] of [['WEB',one],['MINI',two]]){
+      await expect(get('BUYER2',detailPath(pr.p1,rid),ch,ep),404);
+      const old=receipt(await create('BUYER2',pr.p1,body,key,ch,ep),1,1,'VERSION_CREATED');
+      assert.equal(old.recordId,rid);assert.equal(old.replayed,true);
+      await expect(create('BUYER2',pr.p1,{...body,documentNo:'[示例] different receipt body'},key,ch,ep),404);
+    }
+    assert.deepEqual(await counts(db),afterAppend);
+    // Different actual makers, same unique fixed identity, two real app/database handles: only one commit.
+    const raceBody=batchRecord(p,attachments.p1,'INSPECTION_REPORT',p.supplier.s1,p.factory.m1,p.sku.k1,'EX-PRIVATE-CREATE-RACE');
+    const race=await Promise.all([create('PURCHASER',pr.p1,raceBody,u(),'WEB',one),
+      create('BUYER2',pr.p1,{...raceBody,attachmentId:attachments.b2,productionDate:'2019-12-31'},u(),'MINI',two)]);
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,404]);
+    assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM evidence_record WHERE org_id=${p.org} AND project_id=${pr.p1} AND batch_no='EX-PRIVATE-CREATE-RACE'`))[0].n),1n);
+    assert.deepEqual(delta(await counts(db),afterAppend),[1n,1n,1n,1n,0n]);
+  });
   await t.test('[示例] real file corruption/replay, post-read loss of actual scope, atomic audit/command failures, no bytes on audit fault',async()=>{
     const original=await attachmentRow(db,attachments.p1),file=join(store.fixtureRootForTests(),original.object_key),data=await readFile(file),corrupt=Buffer.from(data);corrupt[10]^=1;
     const rid=submittedForReject,latest=ok(await get('PURCHASER',detailPath(pr.p1,rid)));assert.equal(latest.reviewState,'DRAFT');

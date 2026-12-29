@@ -166,12 +166,12 @@ async function batchConflict(tx:Transaction,orgId:string,projectId:string,r:Scop
   if((await tx.query(sql`SELECT 1 AS conflict FROM evidence_record WHERE org_id=${orgId} AND project_id=${projectId} AND scope_kind='PRODUCTION_BATCH'
     AND manufacturer_id=${r.manufacturerId} AND sku_id=${r.skuId} AND batch_no=${r.batchNo} AND production_date<>${r.productionDate} LIMIT 1`)).length)throw new EvidenceError(422);
 }
-async function identityConflict(tx:Transaction,orgId:string,projectId:string,r:Scope):Promise<void>{
-  await batchConflict(tx,orgId,projectId,r);
-  const rows=await tx.query(sql`SELECT 1 AS conflict FROM evidence_record WHERE org_id=${orgId} AND project_id=${projectId} AND scope_kind=${r.scopeKind}
+async function fixedIdentity(tx:Transaction,orgId:string,projectId:string,r:Scope):Promise<EvidenceRecord|null>{
+  // Match the actual immutable identity, never the asserted production date or attachment.
+  const row=(await tx.query(sql`SELECT * FROM evidence_record WHERE org_id=${orgId} AND project_id=${projectId} AND scope_kind=${r.scopeKind}
     AND type=${r.type} AND source_supplier_id=${r.supplierId} AND COALESCE(manufacturer_id,'')=${r.manufacturerId??''}
-    AND COALESCE(sku_id,'')=${r.skuId??''} AND COALESCE(batch_no,'')=${r.batchNo??''} LIMIT 1`);
-  if(rows.length)throw new EvidenceError(409);
+    AND COALESCE(sku_id,'')=${r.skuId??''} AND COALESCE(batch_no,'')=${r.batchNo??''} LIMIT 1`))[0];
+  return row?asRecord(row):null;
 }
 async function getRecord(tx:Transaction,s:AuthenticatedSubject,projectId:string,recordId:string):Promise<EvidenceRecord>{
   const row=(await tx.query(sql`SELECT * FROM evidence_record WHERE org_id=${s.orgId} AND project_id=${projectId} AND id=${recordId}`))[0];
@@ -250,8 +250,21 @@ async function plan(tx:Transaction,s:AuthenticatedSubject,c:Command,newId:string
     await grant(tx,s,c.projectId,'evidence.write');
     const r:EvidenceRecord={...c.scope!,id:newId,orgId:s.orgId,projectId:c.projectId};
     await activeScope(tx,s.orgId,c.projectId,r,businessDay);
+    const occupied=await fixedIdentity(tx,s.orgId,c.projectId,r);
+    if(occupied){
+      const latest=await getVersion(tx,occupied,null);
+      // The CREATE identity and APPEND object paths share the same private-draft write boundary.
+      // Only a receipt already issued to this actor for exactly this historical CREATE can replay.
+      if(latest.reviewState==='DRAFT'&&latest.makerId!==s.userId){
+        const exact=await prior(tx,s,c,hash,true);
+        if(!exact||exact.record_id!==occupied.id)throw new EvidenceError(404);
+        return replayPlan(tx,s,c,hash,exact,businessDay);
+      }
+    }
     const existing=await prior(tx,s,c,hash);if(existing)return replayPlan(tx,s,c,hash,existing,businessDay);
-    await identityConflict(tx,s.orgId,c.projectId,r);checkProduction(r,c.details!);
+    await batchConflict(tx,s.orgId,c.projectId,r);
+    if(occupied)throw new EvidenceError(409);
+    checkProduction(r,c.details!);
     const a=await descriptor(tx,r,c.details!.attachmentId,s.userId);
     return {record:r,version:1n,revision:1n,op,before:'NONE',after:'DRAFT',makerId:s.userId,reason:null,details:c.details,attachment:a,hash,replayed:false,newRecord:true};
   }
