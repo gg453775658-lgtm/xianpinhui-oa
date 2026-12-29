@@ -1,0 +1,189 @@
+import { fieldBigInt, type Transaction } from './connection.js';
+import { sql } from './sql.js';
+import { parseInt64, formatInt64 } from '@xph/contracts';
+import { definition, isRoleCode, type ActionCode, type RoleCode } from './role-catalog.js';
+
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function validId(value: unknown): value is string { return typeof value==='string' && value.length===36 && UUID.test(value); }
+const MAX_TARGETS=32;
+function scopeIds(value: readonly string[] | undefined): readonly string[] | null {
+  if (value===undefined) return [];
+  if (!Array.isArray(value) || value.length>MAX_TARGETS || value.some(x=>!validId(x)) || new Set(value).size!==value.length) return null;
+  return [...value];
+}
+
+/** Internal server principal after credential/session verification. Never construct from an HTTP body. */
+export interface AuthenticatedSubject {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly authVersion: bigint;
+}
+/** Scope and identities must be resolved from authoritative resource rows within tx. */
+export interface AccessRequest {
+  readonly action: ActionCode;
+  readonly orgId: string;
+  readonly projectIds?: readonly string[];
+  readonly warehouseIds?: readonly string[];
+  readonly makerId?: string;
+  readonly approverId?: string;
+  readonly targetUserId?: string;
+}
+/** Opaque grant bound to a single transaction and its authoritative resource scope. */
+export interface AccessGrant {
+  readonly action: ActionCode;
+  readonly orgId: string;
+  readonly projectIds: readonly string[];
+  readonly warehouseIds: readonly string[];
+  readonly roles: readonly RoleCode[];
+}
+interface InternalGrant {
+  readonly tx: Transaction;
+  readonly fields: ReadonlySet<string>;
+  readonly profile: string;
+  readonly ownMaker: string | undefined;
+}
+const grants=new WeakMap<AccessGrant,InternalGrant>();
+export class AuthorizationDenied extends Error {
+  readonly statusCode=403;
+  readonly code='FORBIDDEN';
+  constructor() { super('Forbidden'); }
+}
+
+async function employeeExists(tx:Transaction,orgId:string,userId:string):Promise<boolean> {
+  const rows=await tx.query(sql`SELECT id FROM app_user WHERE org_id=${orgId} AND id=${userId}`);
+  return rows.length===1;
+}
+/** Only credential verification/session service may call this to mint a fresh internal subject.
+ * Merely finding an enabled employee does NOT authenticate a user. Not an HTTP lookup endpoint.
+ */
+export async function loadEnabledSubject(tx: Transaction,orgId:string,userId:string):Promise<AuthenticatedSubject|null> {
+  if(!validId(orgId)||!validId(userId)) return null;
+  const rows=await tx.query(sql`SELECT enabled,auth_version FROM app_user WHERE org_id=${orgId} AND id=${userId}`);
+  const row=rows[0];
+  if(rows.length!==1||!row||fieldBigInt(row.enabled)!==1n) return null;
+  return Object.freeze({orgId,userId,authVersion:fieldBigInt(row.auth_version)});
+}
+function grantsAll(rows:ReadonlyArray<Record<string,unknown>>,column:string,ids:readonly string[]):boolean {
+  const values=new Set(rows.map(row=>row[column]));
+  return ids.every(id=>values.has(id));
+}
+
+function fieldsFor(profile:string,roles:readonly RoleCode[]):ReadonlySet<string> {
+  const financial=roles.includes('OWNER')||roles.includes('FINANCE');
+  const purchasing=financial||roles.includes('PURCHASER');
+  const base=['id','orgId','projectId','warehouseId','docNo','status','version'];
+  const allowed:Record<string,readonly string[]>={
+    NONE:[],
+    STAFF:['id','orgId','login','enabled','departmentId'],
+    AUDIT:['id','orgId','projectId','warehouseId','actorId','eventCode','outcome','requestId','occurredAt'],
+    SUPPLIER:[...base,'supplierCode','supplierName'],
+    PURCHASE:[...base,'skuId','quantityE3','supplierId',...(purchasing?['purchasePriceE4','totalCents']:[])],
+    PAYABLE_PROGRESS:[...base,'apStatus','outstandingCents'],
+    RECEIPT:[...base,'skuId','quantityE3','lotId','productionDate','receivedDate','expiryDate','qualityState',...(purchasing?['purchasePriceE4','totalCents']:[])],
+    INVENTORY:[...base,'skuId','lotId','quantityE3','productionDate','expiryDate','qualityState',...(financial?['costCents','costPriceE4']:[])],
+    SALES:[...base,'customerId','quantityE3','salesPriceE4','totalCents'],
+    DELIVERY:[...base,'customerId','skuId','quantityE3','salesPriceE4','totalCents','taxCents','lotId','signedDate'],
+    RECEIVABLE:[...base,'customerId','receivableCents','receivedCents','outstandingCents','invoicedCents','uninvoicedCents'],
+    PAYABLE:[...base,'supplierId','payableCents','paidCents','outstandingCents','invoicedCents'],
+    INVOICE:[...base,'invoiceNo','totalCents','taxCents','matchedCents','unmatchedCents'],
+    LEDGER:[...base,'revenueCents','costCents','grossProfitCents','receivableCents','receivedCents','outstandingCents','invoicedCents','uninvoicedCents'],
+  };
+  return new Set(allowed[profile]??[]);
+}
+
+/** Read live identity, role assignment, catalogue, and per-role scopes.
+ * Call inside the SAME transaction as the resource resolution and actual operation. Never cache.
+ */
+export async function authorize(tx: Transaction,subject: AuthenticatedSubject,request: AccessRequest):Promise<AccessGrant|null> {
+  if(!subject||!request||!validId(subject.orgId)||!validId(subject.userId)||
+     typeof subject.authVersion!=='bigint'||subject.authVersion<1n||subject.orgId!==request.orgId) return null;
+  const policy=definition(request.action);
+  if(!policy) return null;
+  const projects=scopeIds(request.projectIds), warehouses=scopeIds(request.warehouseIds);
+  if(!projects||!warehouses) return null;
+  if(policy.scope==='ORG'&&(projects.length!==0||warehouses.length!==0)) return null;
+  if(policy.scope==='PROJECT'&&(projects.length===0||warehouses.length!==0)) return null;
+  if(policy.scope==='PROJECT_WAREHOUSE'&&(projects.length===0||warehouses.length===0)) return null;
+  if(request.action==='stock.transfer'&&warehouses.length!==2) return null;
+  const current=await loadEnabledSubject(tx,subject.orgId,subject.userId);
+  if(!current||current.authVersion!==subject.authVersion) return null;
+  // OWNER is company-wide, NOT cross-company and NOT permission to use a fabricated scope.
+  for(const projectId of projects) {
+    if((await tx.query(sql`SELECT id FROM project WHERE org_id=${subject.orgId} AND id=${projectId}`)).length!==1) return null;
+  }
+  for(const warehouseId of warehouses) {
+    if((await tx.query(sql`SELECT id FROM warehouse WHERE org_id=${subject.orgId} AND id=${warehouseId}`)).length!==1) return null;
+  }
+  if(policy.own&&request.makerId!==subject.userId) return null;
+  if(policy.separation!=='NONE') {
+    if(!validId(request.makerId)||request.makerId===subject.userId||!await employeeExists(tx,subject.orgId,request.makerId)) return null;
+  }
+  if(policy.separation==='POST') {
+    if(!validId(request.approverId)||request.approverId===subject.userId||request.approverId===request.makerId||
+       !await employeeExists(tx,subject.orgId,request.approverId)) return null;
+  }
+  if(request.action==='role.grant.request'||request.action==='role.grant.approve') {
+    if(!validId(request.targetUserId)||request.targetUserId===subject.userId||request.targetUserId===request.makerId||!await loadEnabledSubject(tx,subject.orgId,request.targetUserId)) return null;
+  }
+
+  const rows=await tx.query(sql`SELECT ur.role_code FROM user_role ur
+    JOIN role_permission rp ON rp.role_code=ur.role_code
+    WHERE ur.org_id=${subject.orgId} AND ur.user_id=${subject.userId} AND rp.permission_code=${request.action}`);
+  const eligible:RoleCode[]=[];
+  for(const row of rows) {
+    const role=row.role_code;
+    if(!isRoleCode(role)||!policy.roles.includes(role)) continue;
+    // Scope is applied per eligible role, never unioned across unrelated roles.
+    if(role!=='OWNER'&&projects.length>0) {
+      const assigned=await tx.query(sql`SELECT project_id FROM project_member WHERE org_id=${subject.orgId} AND user_id=${subject.userId} AND role_code=${role}`);
+      if(!grantsAll(assigned,'project_id',projects)) continue;
+    }
+    if(role!=='OWNER'&&warehouses.length>0) {
+      const assigned=await tx.query(sql`SELECT warehouse_id FROM warehouse_member WHERE org_id=${subject.orgId} AND user_id=${subject.userId} AND role_code=${role}`);
+      if(!grantsAll(assigned,'warehouse_id',warehouses)) continue;
+    }
+    eligible.push(role);
+  }
+  if(eligible.length===0) return null;
+  const grant:AccessGrant=Object.freeze({
+    action:request.action,orgId:subject.orgId,projectIds:Object.freeze([...projects]),
+    warehouseIds:Object.freeze([...warehouses]),roles:Object.freeze(eligible.sort()),
+  });
+  grants.set(grant,{tx,profile:policy.profile,fields:fieldsFor(policy.profile,eligible),ownMaker:policy.own?subject.userId:undefined});
+  return grant;
+}
+export async function requireAccess(tx:Transaction,subject:AuthenticatedSubject,request:AccessRequest):Promise<AccessGrant> {
+  const grant=await authorize(tx,subject,request);
+  if(!grant) throw new AuthorizationDenied();
+  return grant;
+}
+
+type Scalar=string|boolean|number|null;
+/** Positive flat DTO contract. Nested/detail children each need their own scoped projection.
+ * No raw SQL rows, spread objects, arbitrary metadata, credentials, or free text are copied.
+ * The caller must resolve row ownership to the same request scope before projection.
+ */
+export function projectAuthorizedRecord(tx:Transaction,grant:AccessGrant,row:Readonly<Record<string,unknown>>):Readonly<Record<string,Scalar>> {
+  const internal=grants.get(grant);
+  if(!internal||internal.tx!==tx||internal.profile!==row.profile||row.orgId!==grant.orgId||
+     (grant.projectIds.length>0&&(!validId(row.projectId)||!grant.projectIds.includes(row.projectId)))||
+     (grant.warehouseIds.length>0&&(!validId(row.warehouseId)||!grant.warehouseIds.includes(row.warehouseId)))||
+     (grant.projectIds.length===0&&row.projectId!=null)||
+     (grant.warehouseIds.length===0&&row.warehouseId!=null)||
+     (internal.ownMaker!==undefined&&row.makerId!==internal.ownMaker)) throw new AuthorizationDenied();
+  const result:Record<string,Scalar>={};
+  for(const field of internal.fields) {
+    if(!Object.hasOwn(row,field)) continue;
+    const value=row[field];
+    // Decimal quantities and monetary values have one exact API encoding.
+    if(/(?:Cents|PriceE4|QuantityE3)$/.test(field)||field==='quantityE3'||field==='version') {
+      if(value===null) result[field]=null;
+      else if(typeof value==='bigint') result[field]=formatInt64(value);
+      else if(typeof value==='string') result[field]=formatInt64(parseInt64(value));
+      else if(typeof value==='number'&&Number.isSafeInteger(value)) result[field]=formatInt64(BigInt(value));
+      else throw new TypeError('Invalid integer DTO field');
+    } else if(typeof value==='bigint') result[field]=formatInt64(value);
+    else if(value===null||typeof value==='boolean'||typeof value==='string'||(typeof value==='number'&&Number.isSafeInteger(value))) result[field]=value;
+  }
+  return Object.freeze(result);
+}

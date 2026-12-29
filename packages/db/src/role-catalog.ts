@@ -1,0 +1,64 @@
+// Versioned, fixed system metadata. These are permissions, never evidence of approval or food safety.
+export const ROLE_CODES = Object.freeze(["OWNER","FINANCE","ADMIN","WAREHOUSE","PURCHASER","SALESPERSON"] as const);
+export type RoleCode = typeof ROLE_CODES[number];
+type Scope = 'ORG' | 'PROJECT' | 'PROJECT_WAREHOUSE';
+type Separation = 'NONE' | 'REVIEW' | 'POST';
+type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER';
+type ActionDefinition = Readonly<{
+  scope: Scope; roles: readonly RoleCode[]; separation: Separation; own: boolean; profile: Profile;
+}>;
+const catalog = {
+  'staff.read': { scope: 'ORG', roles: ["OWNER","ADMIN"], separation: 'NONE', own: false, profile: 'STAFF' },
+  'staff.maintain': { scope: 'ORG', roles: ["ADMIN"], separation: 'NONE', own: false, profile: 'NONE' },
+  'credential.archive': { scope: 'ORG', roles: ["ADMIN"], separation: 'NONE', own: false, profile: 'NONE' },
+  'credential.review': { scope: 'ORG', roles: ["ADMIN"], separation: 'REVIEW', own: false, profile: 'NONE' },
+  'role.grant.request': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'NONE' },
+  'role.grant.approve': { scope: 'ORG', roles: ["OWNER"], separation: 'REVIEW', own: false, profile: 'NONE' },
+  'backup.request': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'NONE' },
+  'backup.approve': { scope: 'ORG', roles: ["OWNER"], separation: 'REVIEW', own: false, profile: 'NONE' },
+  'audit.company.read': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'AUDIT' },
+  'supplier.read': { scope: 'PROJECT', roles: ["OWNER","PURCHASER"], separation: 'NONE', own: false, profile: 'SUPPLIER' },
+  'supplier.maintain': { scope: 'PROJECT', roles: ["PURCHASER"], separation: 'NONE', own: false, profile: 'NONE' },
+  'evidence.write': { scope: 'PROJECT', roles: ["PURCHASER"], separation: 'NONE', own: false, profile: 'NONE' },
+  'evidence.review': { scope: 'PROJECT', roles: ["ADMIN"], separation: 'REVIEW', own: false, profile: 'NONE' },
+  'purchase.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE","PURCHASER"], separation: 'NONE', own: false, profile: 'PURCHASE' },
+  'purchase.create': { scope: 'PROJECT', roles: ["PURCHASER"], separation: 'NONE', own: false, profile: 'NONE' },
+  'purchase.approve': { scope: 'PROJECT', roles: ["OWNER"], separation: 'REVIEW', own: false, profile: 'NONE' },
+  'purchase.payableProgress': { scope: 'PROJECT', roles: ["PURCHASER"], separation: 'NONE', own: true, profile: 'PAYABLE_PROGRESS' },
+  'receipt.read': { scope: 'PROJECT_WAREHOUSE', roles: ["OWNER","FINANCE","WAREHOUSE","PURCHASER"], separation: 'NONE', own: false, profile: 'RECEIPT' },
+  'receipt.record': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'NONE', own: false, profile: 'NONE' },
+  'receipt.approve': { scope: 'PROJECT_WAREHOUSE', roles: ["OWNER"], separation: 'REVIEW', own: false, profile: 'NONE' },
+  'inventory.read': { scope: 'PROJECT_WAREHOUSE', roles: ["OWNER","FINANCE","WAREHOUSE"], separation: 'NONE', own: false, profile: 'INVENTORY' },
+  'stock.release': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'POST', own: false, profile: 'NONE' },
+  'stock.dispatch': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'POST', own: false, profile: 'NONE' },
+  'stock.transfer': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'POST', own: false, profile: 'NONE' },
+  'sales.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE","SALESPERSON"], separation: 'NONE', own: false, profile: 'SALES' },
+  'sales.create': { scope: 'PROJECT', roles: ["SALESPERSON"], separation: 'NONE', own: false, profile: 'NONE' },
+  'sales.approve': { scope: 'PROJECT', roles: ["OWNER"], separation: 'REVIEW', own: false, profile: 'NONE' },
+  'delivery.read': { scope: 'PROJECT_WAREHOUSE', roles: ["OWNER","FINANCE","WAREHOUSE","SALESPERSON"], separation: 'NONE', own: false, profile: 'DELIVERY' },
+  'delivery.draft': { scope: 'PROJECT', roles: ["SALESPERSON"], separation: 'NONE', own: false, profile: 'NONE' },
+  'delivery.print': { scope: 'PROJECT_WAREHOUSE', roles: ["OWNER","WAREHOUSE","SALESPERSON"], separation: 'NONE', own: false, profile: 'DELIVERY' },
+  'delivery.sign': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE","SALESPERSON"], separation: 'NONE', own: false, profile: 'NONE' },
+  'receivable.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE","SALESPERSON"], separation: 'NONE', own: false, profile: 'RECEIVABLE' },
+  'payable.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE"], separation: 'NONE', own: false, profile: 'PAYABLE' },
+  'cash.record': { scope: 'PROJECT', roles: ["FINANCE"], separation: 'NONE', own: false, profile: 'NONE' },
+  'cash.allocate': { scope: 'PROJECT', roles: ["FINANCE"], separation: 'POST', own: false, profile: 'NONE' },
+  'cash.allocation.reverse': { scope: 'PROJECT', roles: ["FINANCE"], separation: 'POST', own: false, profile: 'NONE' },
+  'invoice.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE"], separation: 'NONE', own: false, profile: 'INVOICE' },
+  'invoice.match': { scope: 'PROJECT', roles: ["FINANCE"], separation: 'POST', own: false, profile: 'NONE' },
+  'project.ledger.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE"], separation: 'NONE', own: false, profile: 'LEDGER' },
+  'audit.finance.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE"], separation: 'NONE', own: false, profile: 'AUDIT' },
+  'stock.receive': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'POST', own: false, profile: 'NONE' },
+} as const satisfies Record<string,ActionDefinition>;
+
+export type ActionCode = keyof typeof catalog;
+export const ACTION_CODES = Object.freeze(Object.keys(catalog) as ActionCode[]);
+export function isRoleCode(value: unknown): value is RoleCode {
+  return typeof value==='string' && (ROLE_CODES as readonly string[]).includes(value);
+}
+export function definition(action: unknown): ActionDefinition | undefined {
+  if (typeof action!=='string' || !Object.hasOwn(catalog,action)) return undefined;
+  const source = catalog[action as ActionCode];
+  // Do not let a caller mutate the shared runtime policy.
+  return Object.freeze({...source,roles:Object.freeze([...source.roles])});
+}

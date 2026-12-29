@@ -11,6 +11,7 @@
 | [06-muse-handoff.md](06-muse-handoff.md) | 视觉包/资料一次性交接、红线 |
 | [07-engineering-foundation.md](07-engineering-foundation.md) | 工程骨架、API 存活与工具链 |
 | [08-database-foundation.md](08-database-foundation.md) | 双方言迁移、隔离夹具及过账基础 |
+| [09-core-role-permissions.md](09-core-role-permissions.md) | core：六角色、作用域、默认拒绝及字段投影 |
 | [roadmap-zones-and-references.md](roadmap-zones-and-references.md) | 三区独立排期、统一三源处置矩阵与开启门禁（最新指令） |
 | [three-line-freeze.md](three-line-freeze.md) | 三线归属、共享接口/事件、迁移编号与单点门禁冻结 |
 | [roadmap-delivery-reference.md](roadmap-delivery-reference.md) | 配送功能细则、归属和 GM 验收 |

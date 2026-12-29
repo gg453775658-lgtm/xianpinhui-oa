@@ -15,7 +15,7 @@ import { sql } from './sql.js';
 const exec = promisify(execFile);
 const cli = join(dirname(createRequire(import.meta.url).resolve('prisma/package.json')), 'build', 'index.js');
 const dbRoot = fileURLToPath(new URL('..',import.meta.url));
-const MIGRATION = '20261230000100_foundation';
+const MIGRATIONS = ['20261230000100_foundation','20261230000200_rbac'] as const;
 
 export interface Fixture {
   readonly db: Database;
@@ -35,10 +35,10 @@ async function migrateFixture(dialect: Dialect, url: string): Promise<void> {
 }
 
 export async function verifyMigrationHistory(db: Database): Promise<void> {
-  const expected = createHash('sha256').update(readFileSync(join(dbRoot,'prisma',db.dialect,'migrations',MIGRATION,'migration.sql'))).digest('hex');
+  const expected = MIGRATIONS.map(name=>({name,checksum:createHash('sha256').update(readFileSync(join(dbRoot,'prisma',db.dialect,'migrations',name,'migration.sql'))).digest('hex')}));
   const rows = await db.read(sql`SELECT migration_name,checksum,finished_at,rolled_back_at FROM _prisma_migrations ORDER BY migration_name`);
-  if (rows.length!==1 || rows[0]?.migration_name!==MIGRATION || rows[0]?.checksum!==expected ||
-      rows[0]?.finished_at==null || rows[0]?.rolled_back_at!==null) throw new Error('Unexpected migration history or checksum');
+  if (rows.length!==expected.length||rows.some((row,i)=>row.migration_name!==expected[i]?.name||row.checksum!==expected[i]?.checksum||
+      row.finished_at==null||row.rolled_back_at!==null)) throw new Error('Unexpected migration history or checksum');
 }
 
 export async function createSQLiteFixture(): Promise<Fixture> {
