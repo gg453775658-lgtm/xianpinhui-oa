@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>代客录单中心 [示例] - 鲜品荟 OA 配送中心 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 内部代客录单原型]</strong>
+      本工作台仅面向内部获权员工代客制单（非外部客户自助商城）；常购/复购只读引用智能工具候选，全部客户与金额均为 <strong>[示例]</strong> 数据。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: delivery / OA-015A (web-08)</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 左侧三区分组业务导航 -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v2 三区 [示例]</span>
+      </div>
+
+      <div class="nav-group-title">一、核心 OA (CORE)</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html"><span>00 跨区待办工作台</span><span class="nav-badge">8</span></a></li>
+        <li><a href="../design-v1/web-02-purchase-receipt.html"><span>02 采购制单与验收</span></a></li>
+        <li><a href="../design-v1/web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04 送货单快照与打印</span></a></li>
+        <li><a href="../design-v1/web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="../design-v1/web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">二、配送中心 (DELIVERY)</div>
+      <ul class="nav-list">
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04-D 结构化订单导入</span></a></li>
+        <li><a href="./web-07-price-rules.html"><span>07 客户分级与价格规则</span></a></li>
+        <li><a href="./web-08-proxy-order.html" class="active"><span>08 代客录单中心</span></a></li>
+        <li><a href="./web-09-demand-board.html"><span>09 销售需求与采购看板</span></a></li>
+        <li><a href="./web-10-picking.html"><span>10 拣货分拣与装箱标签</span></a></li>
+        <li><a href="./web-11-route-delivery.html"><span>11 手工路线与配送签拒</span></a></li>
+        <li><a href="./web-12-stock-alert-count.html"><span>12 库存预警与盘点损耗</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">三、智能工具 &amp; 移动端</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html#smart-intake-todo"><span>18 AI 录单工作台(本地)</span></a></li>
+        <li><a href="./mini-00-nav-roles.html"><span>M0 小程序六角色导航</span></a></li>
+      </ul>
+
+      <div class="sidebar-footer">
+        主体：广西鲜品荟供应链服务有限公司 <span class="demo-tag">[示例]</span><br>
+        身份门禁：仅内部员工 · 非外客商城<br>
+        历史红线：补录/退折只建新单不改旧账
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>代客录单中心（统一订单草稿池）</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-quarantine">内部员工代录专用 · 禁 COMMON_POOL 公共池对客开单</span>
+        </div>
+        <div class="topbar-meta">
+          <button type="button" class="btn btn-xs">部分完成补发新单 (不改原单)</button>
+          <button type="button" class="btn btn-xs">发起销退 / 折让申请单 (不改历史快照)</button>
+          <span class="badge badge-info">当前登录：陈业务 [示例] (仅获权项目甲)</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖 1 & 2：同源单号重复拦截 (Duplicate) + 越项目/未授权 SKU 拒绝 (403) -->
+        <div class="grid-2">
+          <div class="alert-bar alert-warn">
+            <div>
+              <strong>[状态示例：同源重复拦截 Duplicate]</strong>
+              当前录入来源单号 <span class="mono">EXT-20261230-018</span> (食堂采购传真号) 已命中既有未审草稿 <span class="mono">SO-DFT-202612-089</span>；系统阻止重复建单，请直接打开原草稿核对 <span class="demo-tag">[示例]</span>。
+            </div>
+            <button type="button" class="btn btn-xs">复用原草稿</button>
+          </div>
+          <div class="alert-bar alert-danger">
+            <div>
+              <strong>[状态示例：未授权拒绝 HTTP 403]</strong>
+              尝试检索或带入「项目乙 · 机关团餐专供 SKU」或切换至非授权客户时，服务端校验 <code>project_scope</code> 不匹配并直接拒绝 403 <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-danger">403 Unauthorized Scope</span>
+          </div>
+        </div>
+
+        <!-- 单头：获权项目/客户、来源渠道匹配与交付时间 -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              一、订单单头与来源匹配（当前草稿：<span class="mono">SO-DFT-202612-092</span>）
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <span class="badge badge-info">来源标记：AI图片确认转入草稿 (未审核 · 未生需求/库存/AR)</span>
+          </div>
+          <div class="panel-body">
+            <div class="form-grid">
+              <div class="field">
+                <label class="req">获权业务项目 &amp; 客户档口</label>
+                <select class="input">
+                  <option>[示例] PRJ-2026-A 项目甲 · 南宁市第一中学(第一食堂)</option>
+                  <option disabled>[无权限 403] PRJ-2026-B 项目乙 · 机关团餐</option>
+                  <option disabled>[严禁对客销售] COMMON_POOL 公共备货池</option>
+                </select>
+                <span class="field-hint">客户分级：A1 学校食堂级 | 效期门槛 ≥30 天</span>
+              </div>
+              <div class="field">
+                <label class="req">订单来源渠道 (source_type)</label>
+                <select class="input">
+                  <option>AI图片识别确认转入 (ai_image · 关联 AI-JOB-07)</option>
+                  <option>内部手工电话/书面代录 (manual)</option>
+                  <option>结构化订单导入转入 (import)</option>
+                </select>
+                <span class="field-hint">AI 转入草稿与手工草稿同走标准审核门</span>
+              </div>
+              <div class="field">
+                <label class="req">外部源单号 / 客户原始凭据号</label>
+                <input type="text" class="input mono" value="YZ-ST01-20261230-A">
+                <span class="field-hint">与 (customer_id, source, ext_no) 组成幂等防重键</span>
+              </div>
+              <div class="field">
+                <label class="req">发运仓库 &amp; 要求送达窗口</label>
+                <input type="text" class="input mono" value="江南主仓 | 2026-12-31 06:00-07:00">
+                <span class="field-hint">正式出库前不扣减库存、不确认应收</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 主操作区：左侧快速商品检索 + 只读引用 smart 常购/复购；右侧订单明细与报价快照 -->
+        <div class="grid-main-side">
+          <!-- 右侧主表放主栏位置 (2.1fr)：订单明细草稿与报价快照校验 -->
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                二、订单商品明细与报价快照锁定（系统按规则重算 · 严禁显示采购成本）
+                <span class="demo-tag">[示例]</span>
+              </h2>
+              <span class="badge badge-warn">阻断提示：存在 1 行价格冲突 + 1 行人工改价待重审</span>
+            </div>
+            <div class="panel-body tight table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>行</th>
+                    <th>授权商品 SKU / 规格</th>
+                    <th class="num">下单数量(qty_e3)</th>
+                    <th>命中报价快照 (price_rule_ver)</th>
+                    <th class="num">执行含税单价(e4)</th>
+                    <th class="num">重算含税金额</th>
+                    <th>行校验状态与审批门禁</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <!-- 行 1：正常命中合同快照 -->
+                  <tr>
+                    <td class="mono">01</td>
+                    <td>
+                      [示例] 东北珍珠米 25kg/袋<br>
+                      <span class="mono text-muted">SKU-RIC-003</span>
+                    </td>
+                    <td class="num">30.000 袋</td>
+                    <td class="mono">
+                      <span class="badge badge-ok">P1 合同价</span><br>
+                      PRC-2026-A03 · ver.1 (¥118.0000)
+                    </td>
+                    <td class="num">¥118.0000</td>
+                    <td class="num"><strong>¥3,540.00</strong></td>
+                    <td><span class="badge badge-ok">快照正常锁定</span></td>
+                  </tr>
+
+                  <!-- 行 2：状态覆盖【超额/偏离重审】手工改价触发重审批 -->
+                  <tr class="row-warn">
+                    <td class="mono">02</td>
+                    <td>
+                      [示例] 冷鲜猪后腿肉 10kg/箱<br>
+                      <span class="mono text-muted">SKU-PRK-005</span>
+                    </td>
+                    <td class="num">12.500 箱</td>
+                    <td class="mono">
+                      <span class="badge badge-info">P2 分级价快照</span><br>
+                      原快照: <strong>¥210.0000/箱</strong> (ver.1)
+                    </td>
+                    <td class="num text-warn">
+                      <strong>¥205.0000</strong><br>
+                      <span style="font-size:11px;">(手工下调 -2.38%)</span>
+                    </td>
+                    <td class="num"><strong>¥2,562.50</strong></td>
+                    <td>
+                      <span class="badge badge-warn">状态：改价重审批</span><br>
+                      <span class="text-warn" style="font-size:11px;">偏离快照价，须财务/老板二次审批</span>
+                    </td>
+                  </tr>
+
+                  <!-- 行 3：状态覆盖【错误/阻断】命中价格冲突待核 -->
+                  <tr class="row-danger">
+                    <td class="mono">03</td>
+                    <td>
+                      [示例] 一级非转基因大豆油 20L/桶<br>
+                      <span class="mono text-muted">SKU-OIL-001</span>
+                    </td>
+                    <td class="num">15.000 桶</td>
+                    <td class="mono text-danger">
+                      PRC-2026-A01 (ver.2 vs ver.3)<br>
+                      12-31 生效期重叠冲突
+                    </td>
+                    <td class="num text-danger">-- (锁止待裁定)</td>
+                    <td class="num text-danger">--</td>
+                    <td>
+                      <span class="badge badge-danger">状态：价冲突阻断(422)</span><br>
+                      <a href="./web-07-price-rules.html">须先在价格台账消解冲突 &gt;</a>
+                    </td>
+                  </tr>
+
+                  <!-- 行 4：状态覆盖【未配置阻断】 -->
+                  <tr class="row-danger">
+                    <td class="mono">04</td>
+                    <td>
+                      [示例] 冷冻巴沙鱼柳 5kg/件<br>
+                      <span class="mono text-muted">SKU-FSH-019</span>
+                    </td>
+                    <td class="num">6.000 件</td>
+                    <td class="mono text-danger">无 P1/P2/P3 有效报价</td>
+                    <td class="num text-danger">未配置(禁¥0)</td>
+                    <td class="num text-danger">--</td>
+                    <td>
+                      <span class="badge badge-danger">未配置报价阻断</span><br>
+                      <span class="text-muted" style="font-size:11px;">严禁以 ¥0.00 自动进入分拣</span>
+                    </td>
+                  </tr>
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colspan="5">已有效计价行小计（不含 2 行价格异常阻断项；采购成本与预计毛利对业务员全脱敏）</td>
+                    <td class="num">¥6,102.50</td>
+                    <td>阻断消除前不可转正式已审订单</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <div class="panel-body" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <span class="text-muted" style="font-size:12px;">
+                提示：历史「部分完成」订单剩余需求若需补送，或已签收单需「销退/折让」，统一通过上方独立逆向/补录入口生成新单，历史单据冻结只读。
+              </span>
+              <div class="filter-group">
+                <button type="button" class="btn">暂存代录草稿</button>
+                <button type="button" class="btn btn-primary btn-disabled" disabled>[存在价冲突 &amp; 改价待重审] 提交订单审批</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 右侧辅助栏：快速授权 SKU 检索 + 只读引用 smart web-21 常购/复购候选 -->
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  普通授权 SKU 快速检索快录
+                  <span class="demo-tag">[示例]</span>
+                </h2>
+              </div>
+              <div class="panel-body">
+                <div class="filter-group" style="margin-bottom:8px;">
+                  <input type="text" class="input" placeholder="输入编码 / 拼音简码 / 别名 (如: ddy)" value="鸡蛋 / 菜籽油" style="flex:1;">
+                  <button type="button" class="btn btn-xs btn-primary">检索</button>
+                </div>
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>获权 SKU</th>
+                      <th class="num">本项目快照价</th>
+                      <th>快录</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>[示例] 鲜土鸡蛋 360枚/箱<br><span class="mono text-muted">SKU-EGG-002</span></td>
+                      <td class="num">¥198.0000/箱<br><span class="text-muted">P1 合同 ver.1</span></td>
+                      <td><button type="button" class="btn btn-xs">+ 加入</button></td>
+                    </tr>
+                    <tr>
+                      <td>[示例] 菜籽油 5L/瓶<br><span class="mono text-muted">SKU-OIL-009</span></td>
+                      <td class="num">¥56.5000/瓶<br><span class="text-muted">P2 分级 ver.1</span></td>
+                      <td><button type="button" class="btn btn-xs">+ 加入</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- 常购 / 复购候选：严格只读引用 smart web-21，delivery 不独立建档 -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  客户常购 / 复购候选 (只读引用)
+                  <span class="badge badge-info">引用 smart/web-21</span>
+                </h2>
+              </div>
+              <div class="panel-body" style="font-size:12px;">
+                <div class="alert-bar alert-info" style="margin-bottom:8px;padding:6px 10px;font-size:11px;">
+                  <div>
+                    <strong>模块边界约束：</strong>仅只读拉取已启用且当前账号获权的 <code>smart / web-21</code> 候选集；本页（delivery）<strong>不提供常购清单建档、编辑或自动生成按钮</strong>。
+                  </div>
+                </div>
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>常购候选品 (项目甲一中食堂)</th>
+                      <th class="num">近5次均量</th>
+                      <th>带入</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>[示例] 东北珍珠米 25kg/袋</td>
+                      <td class="num">30.000 袋</td>
+                      <td><span class="text-muted">已带入</span></td>
+                    </tr>
+                    <tr>
+                      <td>[示例] 生鲜土豆(净洗) 25kg/袋</td>
+                      <td class="num">10.000 袋</td>
+                      <td><button type="button" class="btn btn-xs">带入重取价</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div class="empty-state" style="margin-top:8px;padding:10px;font-size:11px;">
+                  <strong>[状态示例：模块关闭降级 Empty]</strong>
+                  若管理员关闭 <code>smart/web-21</code> 开关，此区块自动隐藏/置空，不影响上方普通授权 SKU 快录主流程。
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- 底部必含：交互注释与角色字段差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-08-proxy-order 代客录单中心）</span>
+            <span class="mono">对应清单：delivery / OA-015A · 跨区只读引用与报价快照门禁</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 关键业务交互与跨区职责红线：</strong>
+              <ul>
+                <li><strong>内部员工代录 &amp; 报价快照：</strong>本页仅开放给内部获权员工（绝非外部客户自助商城）。明细行添加即锁定当前生效 <code>price_rule_ver</code> 快照；若人工改价偏离快照，自动转为<strong>「改价重审批」</strong>状态，未经独立财务/老板复核不得进入需求汇总与分拣。</li>
+                <li><strong>跨区只读引用：</strong>右侧常购/复购候选严格只读调用已启用且获权的 <code>smart/web-21</code> 接口，带入订单时仍按当前生效价格规则重新取价校验，<code>delivery</code> 区不自行维护常购档案表。</li>
+                <li><strong>可见状态实例（共 5 项）：</strong>顶部 <strong>【同源重复拦截 Duplicate】</strong>、<strong>【未授权项目/SKU 拒绝 403】</strong>，明细表 <strong>【改价重审批】</strong>、<strong>【价冲突/未配置错误阻断 422】</strong>，以及右栏 <strong>【smart 模块关闭降级空状态 Empty】</strong>。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>代客录单中心可见范围与动作</th>
+                    <th>必须隐藏 / 脱敏 / 拒绝项</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>业务员</strong></td>
+                    <td>仅可选择<strong>本人授权项目/客户</strong>录单、匹配源单号、快录授权 SKU；提交草稿进入订单审批</td>
+                    <td><strong>成本与毛利彻底脱敏：</strong>全页不显示任何采购进价、库存层成本与预计毛利率；禁止选择他项目客户或自审改价单</td>
+                  </tr>
+                  <tr>
+                    <td><strong>专项录单员</strong></td>
+                    <td>按被授予的代录项目池将 AI 确认件或客户文字/手写单转化为标准订单草稿</td>
+                    <td>无审批权、无改价终审权、不见采购成本与客户历史应收账龄</td>
+                  </tr>
+                  <tr>
+                    <td><strong>财务 / 老板</strong></td>
+                    <td>可审阅全项目订单草稿并专项审批「人工改价偏离快照」的待重审订单</td>
+                    <td>不可自审本人代录的草稿；已过账送货单不可在此页回改，退货/折让须走独立逆向单据</td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库 / 司机 / 采购</strong></td>
+                    <td>无代客销售录单权限，导航隐藏本入口</td>
+                    <td>直接访问返回 <code>403</code>；避免仓配或采购角色越权代建销售债权源头</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

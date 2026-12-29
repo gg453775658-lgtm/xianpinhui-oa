@@ -1,0 +1,14 @@
+name: Design baseline v2 partial
+on:
+  pull_request:
+  push:
+    branches: [main, 'docs/**']
+permissions:
+  contents: read
+jobs:
+  design-v2-partial:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify immutable approved partial package and reference exceptions
+        run: python3 scripts/check_design_v2_partial.py --self-test

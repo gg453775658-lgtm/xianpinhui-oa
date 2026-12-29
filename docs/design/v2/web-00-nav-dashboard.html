@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>三区导航与跨区待办工作台 [示例] - 鲜品荟 OA (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+  <style>
+    .nav-zone-tag {
+      display: inline-block;
+      padding: 0 5px;
+      font-size: 10px;
+      border-radius: var(--radius-xs);
+      background: rgba(96, 165, 250, 0.16);
+      color: #93c5fd;
+      font-family: var(--font-mono);
+    }
+    .nav-disabled-item {
+      display: none;
+      padding: 6px 16px;
+      font-size: var(--text-xs);
+      color: var(--color-text-muted);
+      border-left: 3px dashed #475569;
+      background: rgba(15, 23, 42, 0.45);
+    }
+    body.show-hidden-modules .nav-disabled-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    body.role-hide-smart .nav-zone-smart {
+      display: none;
+    }
+    body.role-hide-delivery .nav-zone-delivery {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 三区导航差分原型]</strong>
+      本页演示「核心 OA / 配送中心 / 智能工具」左侧三区导航与跨区待办投影工作台（不堆砌功能入口）；全部单据与金额均为 <strong>[示例]</strong> 数据，禁写入生产账套。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 设计版号: design-v2 (web-00)</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 左侧三区分组业务导航（核心 OA / 配送中心 / 智能工具） -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v2 三区 [示例]</span>
+      </div>
+
+      <!-- 一区：核心 OA (core) -->
+      <div class="nav-group-title" style="display:flex;justify-content:space-between;align-items:center;">
+        <span>一、核心 OA</span>
+        <span class="nav-zone-tag">CORE·常驻</span>
+      </div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html" class="active"><span>00 跨区待办工作台</span><span class="nav-badge">8</span></a></li>
+        <li><a href="../design-v1/web-02-purchase-receipt.html"><span>02 采购制单与验收</span><span class="nav-badge">3</span></a></li>
+        <li><a href="../design-v1/web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04 送货单快照与打印</span><span class="nav-badge">1</span></a></li>
+        <li><a href="../design-v1/web-05-finance-invoice.html" class="finance-nav"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="../design-v1/web-06-project-ledger.html" class="finance-nav"><span>06 项目账钻取台账</span></a></li>
+      </ul>
+
+      <!-- 二区：配送中心 (delivery) -->
+      <div class="nav-zone-delivery">
+        <div class="nav-group-title" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>二、配送中心</span>
+          <span class="nav-zone-tag">DELIVERY</span>
+        </div>
+        <ul class="nav-list">
+          <li><a href="../design-v1/web-04-import-delivery.html"><span>04-D 结构化订单导入</span><span class="nav-badge">1</span></a></li>
+          <li><a href="./web-07-price-rules.html"><span>07 客户分级与价格规则</span><span class="nav-badge">2</span></a></li>
+          <li><a href="./web-08-proxy-order.html"><span>08 代客录单中心</span></a></li>
+          <li><a href="./web-09-demand-board.html"><span>09 销售需求与采购看板</span><span class="nav-badge">1</span></a></li>
+          <li><a href="./web-10-picking.html"><span>10 拣货分拣与装箱标签</span></a></li>
+          <li><a href="./web-11-route-delivery.html"><span>11 手工路线与配送签拒</span><span class="nav-badge">2</span></a></li>
+          <li><a href="./web-12-stock-alert-count.html"><span>12 库存预警与盘点损耗</span><span class="nav-badge">1</span></a></li>
+          <li class="nav-disabled-item"><span>13~17 询价/周期/提成(P1)</span><span>[未启用隐藏]</span></li>
+        </ul>
+      </div>
+
+      <!-- 三区：智能工具 (smart) -->
+      <div class="nav-zone-smart">
+        <div class="nav-group-title" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>三、智能工具</span>
+          <span class="nav-zone-tag">SMART·按项开</span>
+        </div>
+        <ul class="nav-list">
+          <li><a href="#smart-intake-todo"><span>18 AI 录单工作台(本地)</span><span class="nav-badge">2</span></a></li>
+          <li><a href="./web-08-proxy-order.html"><span>21 重复合并与常购候选</span></a></li>
+          <li class="nav-disabled-item"><span>19 录单通道与额度统计</span><span>[仅老板/默认关]</span></li>
+          <li class="nav-disabled-item"><span>22~28 截单/温区/溯源导出</span><span>[未启用隐藏]</span></li>
+        </ul>
+      </div>
+
+      <div class="nav-group-title">移动端多角色对照</div>
+      <ul class="nav-list">
+        <li><a href="./mini-00-nav-roles.html"><span>M0 小程序六角色导航</span></a></li>
+      </ul>
+
+      <div class="sidebar-footer">
+        主体：广西鲜品荟供应链服务有限公司 <span class="demo-tag">[示例]</span><br>
+        分区铁律：未启用隐藏 · 开启不扩权<br>
+        存量保护：模块停用不漏食安/在途收尾
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区：只放受权跨区待办、食安与逾期提醒，不堆功能入口 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>跨区待办工作台（三区投影）</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-info">原则：只投射已获权待办、食安与逾期预警 · 不堆功能快捷宫格</span>
+        </div>
+        <div class="topbar-meta">
+          <label class="role-switcher" style="cursor:pointer;">
+            <input type="checkbox" id="toggleHidden" onchange="toggleHiddenNav(this.checked)">
+            <span>透视未启用模块(常态隐藏)</span>
+          </label>
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>角色视角(DTO+分区裁剪)：</strong></label>
+            <select id="roleSelect" onchange="switchRole(this.value)">
+              <option value="boss">老板 (吴总 [示例] · 三区获权全视图/禁自审/禁特批食安)</option>
+              <option value="finance">财务 (苏财务 [示例] · 核心OA为主+获权价格/损耗复核)</option>
+              <option value="warehouse">仓库 (李仓 [示例] · 核心仓储+配送拣货/成本财务脱敏)</option>
+              <option value="sales">业务员 (陈业务 [示例] · 仅项目甲代录与应收/成本脱敏)</option>
+              <option value="clerk">专项录单员 (林录单 [示例] · 智能工具+代录草稿/禁财权仓权)</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖 1：拒绝态 (403 开启模块不扩权拦截) -->
+        <div class="alert-bar alert-danger">
+          <div>
+            <strong>[状态示例：拒绝 403 · 模块启用不扩权门禁]</strong>
+            即便当前账套已全局开启「配送中心 · 价格规则」与「智能工具 · AI 录单」，服务端仍按 <code>身份 ∩ 公司 ∩ 授权项目/仓库</code> 校验：非授权角色直接访问 <span class="mono">/delivery/price-rules</span> 或尝试审批本人提交单据（<code>actor_id</code> 相同）均硬拒绝 403 <span class="demo-tag">[示例]</span>。
+          </div>
+          <span class="badge badge-danger">HTTP 403 Forbidden</span>
+        </div>
+
+        <!-- 4 张跨区核心风控指标（不放业务入口按钮宫格） -->
+        <section class="grid-4">
+          <div class="kpi-card kpi-brand">
+            <div class="kpi-label">
+              <span>跨区受权待办汇总</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">8 <span style="font-size:13px;font-weight:500;">项需处置</span></div>
+            <div class="kpi-sub">核心 OA 3 · 配送中心 3 · 智能工具草稿 2</div>
+          </div>
+
+          <div class="kpi-card kpi-danger">
+            <div class="kpi-label">
+              <span>食安红线批次 (跨区统一阻断)</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">
+              <span class="text-warn">2 临期</span> / <span class="text-danger">1 过期</span> / <span style="color:#334155;">4 隔离</span>
+            </div>
+            <div class="kpi-sub">含配送拒收退回仓隔离 1 批；无角色可特批出库</div>
+          </div>
+
+          <div class="kpi-card kpi-warn finance-only-block">
+            <div class="kpi-label">
+              <span>已签收应收账期与逾期提醒</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">
+              <span class="cost-field">¥38,600.00 <span class="text-danger" style="font-size:13px;">(逾期 2 笔)</span></span>
+              <span class="masked-cost">[非财务/非授权角色已脱敏]</span>
+            </div>
+            <div class="kpi-sub">仅计已实签 AR；发运在途 ¥24,860.00 单列不计逾期应收</div>
+          </div>
+
+          <div class="kpi-card kpi-quarantine">
+            <div class="kpi-label">
+              <span>停用模块存量收尾监控</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">1 <span style="font-size:13px;font-weight:500;">项待收尾</span></div>
+            <div class="kpi-sub">某试验子模块关闭后，存量隔离/未结草稿仍保留 core 收尾入口</div>
+          </div>
+        </section>
+
+        <!-- 主体左右双栏：左侧跨区待办 + 食安与逾期提醒；右侧功能开关状态矩阵 + 加载态 + 空状态 -->
+        <div class="grid-main-side">
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <!-- 跨区受权待办投影队列 -->
+            <section class="panel" id="smart-intake-todo">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  一、跨区受权待办队列（按登录权限聚合 · 制审过账分离）
+                  <span class="demo-tag">[示例]</span>
+                </h2>
+                <span class="badge badge-quarantine">规则：AI 产出仅入待审草稿池 · 绝不自动过账</span>
+              </div>
+              <div class="panel-body tight table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>来源分区</th>
+                      <th>单号 / 任务号</th>
+                      <th>归属项目 / 仓库</th>
+                      <th>跨区待办摘要 (全部 [示例])</th>
+                      <th>当前状态</th>
+                      <th>发起人</th>
+                      <th>受权处置跳转</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="row-quarantine">
+                      <td><span class="badge badge-info">核心 OA</span></td>
+                      <td class="mono">EVD-202612-031</td>
+                      <td>江南主仓 <span class="demo-tag">[示例]</span></td>
+                      <td>冷鲜猪后腿肉批 <span class="mono">LOT-20261227-M2</span> 检疫证已上传待独立质控复核</td>
+                      <td><span class="badge badge-quarantine">状态：隔离待核</span></td>
+                      <td>周采 <span class="demo-tag">[示例]</span></td>
+                      <td><a href="../design-v1/web-02-purchase-receipt.html" class="btn btn-xs btn-primary">去核心复核</a></td>
+                    </tr>
+                    <tr class="row-warn">
+                      <td><span class="badge badge-warn">配送中心</span></td>
+                      <td class="mono">PRC-VER-2026-12</td>
+                      <td>项目甲 (一中食堂) <span class="demo-tag">[示例]</span></td>
+                      <td>一级大豆油客户合同锁价 v3 与有效期内分级规则重叠，价格冲突阻断取价</td>
+                      <td><span class="badge badge-warn">价格冲突待核</span></td>
+                      <td>陈业务 <span class="demo-tag">[示例]</span></td>
+                      <td><a href="./web-07-price-rules.html" class="btn btn-xs">审阅价格规则</a></td>
+                    </tr>
+                    <tr class="row-quarantine">
+                      <td><span class="badge badge-warn">配送中心</span></td>
+                      <td class="mono">DLV-202612-058</td>
+                      <td>江南主仓 / 项目甲 <span class="demo-tag">[示例]</span></td>
+                      <td>早班路线站点 #1 现场实签 8 箱、外箱受潮拒收 2 箱随车退回待隔离复检与确权</td>
+                      <td><span class="badge badge-quarantine">部分签拒·退回隔离</span></td>
+                      <td>马司机 <span class="demo-tag">[示例]</span></td>
+                      <td><a href="./web-11-route-delivery.html" class="btn btn-xs">核验签拒回单</a></td>
+                    </tr>
+                    <tr class="row-danger">
+                      <td><span class="badge badge-warn">配送中心</span></td>
+                      <td class="mono">CNT-20261230-01</td>
+                      <td>江南主仓 · 冷链A <span class="demo-tag">[示例]</span></td>
+                      <td>日终盘点期间批次发生并发出库致快照水位漂移，且冷鲜肉盘亏 3.500 kg 待复盘</td>
+                      <td><span class="badge badge-danger">快照冲突·待复盘</span></td>
+                      <td>李仓 <span class="demo-tag">[示例]</span></td>
+                      <td><a href="./web-12-stock-alert-count.html" class="btn btn-xs btn-danger">复盘与审损耗</a></td>
+                    </tr>
+                    <tr>
+                      <td><span class="badge badge-ok">智能工具</span></td>
+                      <td class="mono">AI-JOB-20261230-07</td>
+                      <td>项目甲 (一中食堂) <span class="demo-tag">[示例]</span></td>
+                      <td>手写订单图片本地 OCR 提取 6 行：含 2 行数量低置信度，待人工逐行确认转代录草稿</td>
+                      <td><span class="badge badge-info">AI待人工确认(未入单)</span></td>
+                      <td>林录单 <span class="demo-tag">[示例]</span></td>
+                      <td><a href="./web-08-proxy-order.html" class="btn btn-xs">确认后入草稿池</a></td>
+                    </tr>
+                    <tr class="row-warn">
+                      <td><span class="badge badge-quarantine">停用收尾</span></td>
+                      <td class="mono">HOLD-LEGACY-02</td>
+                      <td>五象分仓 <span class="demo-tag">[示例]</span></td>
+                      <td>[存量保护] 温区增强试验开关已关闭，但历史暂存隔离批次仍保留核心 OA 退供/报损收尾</td>
+                      <td><span class="badge badge-quarantine">模块已关·core可收尾</span></td>
+                      <td>系统巡检</td>
+                      <td><a href="../design-v1/web-03-batch-stock.html" class="btn btn-xs">去核心仓收尾</a></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- 食安硬阻断与账期逾期双重点提醒面板 -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  二、食安批次阻断与客户账期逾期提醒（红线置顶 · 严禁静默折叠）
+                  <span class="demo-tag">[示例]</span>
+                </h2>
+                <a href="./web-12-stock-alert-count.html" class="btn btn-xs">库存上下限告警</a>
+              </div>
+              <div class="panel-body tight table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>提醒类别</th>
+                      <th>对象 / 批次 / 账单号</th>
+                      <th>归属仓或项目</th>
+                      <th class="num">关键数值 / 剩余期</th>
+                      <th>风险状态与受控规则</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="row-danger">
+                      <td>食安过期</td>
+                      <td>[示例] 巴氏鲜牛奶 1L/盒 (<span class="mono">LOT-20261210-E9</span>)</td>
+                      <td>江南主仓</td>
+                      <td class="num text-danger">-2 天 (16.000 盒)</td>
+                      <td><span class="badge badge-danger">过期禁发</span> 核心出库与配送拣货双端同时 422 硬锁死</td>
+                    </tr>
+                    <tr class="row-quarantine">
+                      <td>食安隔离</td>
+                      <td>[示例] 冷鲜鸡胸肉销退回仓 (<span class="mono">LOT-20261218-C4</span>)</td>
+                      <td>江南主仓</td>
+                      <td class="num">2.000 箱</td>
+                      <td><span class="badge badge-quarantine">拒收退回隔离</span> 配送现场拒收返仓，未完成质控复检前禁二次分拣</td>
+                    </tr>
+                    <tr class="row-warn finance-only-block">
+                      <td>应收逾期</td>
+                      <td>[示例] 南宁某团餐客户月结账单 (<span class="mono">AR-202611-019</span>)</td>
+                      <td>项目乙 (<span class="mono">PRJ-B</span>)</td>
+                      <td class="num"><span class="cost-field text-danger">逾期 6 天 · ¥26,600.00</span><span class="masked-cost">[金额脱敏]</span></td>
+                      <td><span class="badge badge-warn">账期逾期预警</span> 仅统计已签收过账债权；代客录新单时触发账期提醒</td>
+                    </tr>
+                    <tr class="row-warn finance-only-block">
+                      <td>先款后货</td>
+                      <td>[示例] 临采食堂档口预收款 (<span class="mono">ADV-202612-005</span>)</td>
+                      <td>项目甲 (<span class="mono">PRJ-A</span>)</td>
+                      <td class="num"><span class="cost-field">未核预收 ¥15,000.00</span><span class="masked-cost">[金额脱敏]</span></td>
+                      <td><span class="badge badge-info">预收非收入</span> 签收过账并执行财务核销前，预收款严禁计作营业收入</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <!-- 右侧栏：三区开关配置摘要 + 加载态 + 空状态 -->
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  三区模块开关与裁剪状态
+                  <span class="demo-tag">[示例]</span>
+                </h2>
+              </div>
+              <div class="panel-body tight table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>分区 / 模块</th>
+                      <th>开关状态</th>
+                      <th>受权可见角色</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>核心 OA</strong><br><span class="text-muted">采购/批次/送货快照/财务</span></td>
+                      <td><span class="badge badge-ok">常驻启用</span></td>
+                      <td>按六角色最小授权开放</td>
+                    </tr>
+                    <tr>
+                      <td><strong>配送中心 (P0)</strong><br><span class="text-muted">价格/代录/需求/分拣/路线/盘点</span></td>
+                      <td><span class="badge badge-ok">已启用</span></td>
+                      <td>业务/采购/仓库/司机/财务复核</td>
+                    </tr>
+                    <tr>
+                      <td><strong>智能工具 · AI 录单</strong><br><span class="text-muted">本地 OCR 默认；云增强独立门禁</span></td>
+                      <td><span class="badge badge-info">本地开·云端关</span></td>
+                      <td>获权业务员/专项录单员/老板</td>
+                    </tr>
+                    <tr class="row-quarantine">
+                      <td><strong>配送 P1 / 智能增强其余项</strong><br><span class="text-muted">周期单/对账外发/温区/评分</span></td>
+                      <td><span class="badge badge-quarantine">未启用(导航隐藏)</span></td>
+                      <td>开启前不渲染导航、不占工作台</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="panel-body" style="border-top:1px solid var(--color-border-subtle);font-size:12px;color:var(--color-text-muted);">
+                <strong>与 v1 差分说明：</strong>不改动 v1 原件文件与哈希；实际三区侧栏将原 <span class="mono">web-04</span> 拆为「核心 OA：送货单快照与打印」与「配送中心：结构化订单导入」两个中性命名入口。
+              </div>
+            </section>
+
+            <!-- 状态覆盖 2：加载态 (Loading) -->
+            <section class="panel" aria-busy="true">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  跨区权限与账实实时巡检
+                  <span class="badge badge-info">状态示例：加载中 Loading</span>
+                </h2>
+              </div>
+              <div class="panel-body">
+                <div class="alert-bar alert-info" style="margin-bottom:10px;">
+                  <div>
+                    <strong>正在按会话权限拉取三区实时待办投影...</strong><br>
+                    过滤未启用模块与非授权仓库/项目切片 <span class="mono">(req_v2_nav_01)</span>
+                  </div>
+                </div>
+                <div class="skeleton-line" style="width:90%;"></div>
+                <div class="skeleton-line" style="width:74%;margin-bottom:0;"></div>
+              </div>
+            </section>
+
+            <!-- 状态覆盖 3：空状态 (Empty) -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  外部客户在线对账差异队列
+                  <span class="badge badge-quarantine">状态示例：空状态 Empty</span>
+                </h2>
+              </div>
+              <div class="panel-body">
+                <div class="empty-state">
+                  <strong>外部在线身份未启用 · 当前无待办 [示例]</strong>
+                  外部客户在线确认模块默认关闭且无公开分享链接，内部仍由财务与业务凭签收单核对。
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- 底部必含：交互注释与角色字段差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-00-nav-dashboard 三区导航与跨区工作台）</span>
+            <span class="mono">对应清单：三区导航差分 · 功能模块分区方案 · OA-011B/019</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 三区导航裁剪与工作台不堆入口原则：</strong>
+              <ul>
+                <li><strong>三区严格解耦：</strong>左侧固定分为「核心 OA（core）」「配送中心（delivery）」「智能工具（smart）」三区，全程采用业务中性命名（严禁出现任何外部竞品品牌词）。工作台首页仅展示当前角色获权的跨区待办、食安硬门禁预警与账期逾期提醒，不堆放宫格式快捷入口。</li>
+                <li><strong>隐藏不漏收尾：</strong>未启用的模块在导航栏与工作台中完全隐藏（勾选顶栏「透视未启用模块」仅供架构审阅对照）；若已启用模块中途关闭，存量未结隔离批次、在途送货单仍保留在跨区待办中由 <code>core</code> 受权角色完成安全收尾。</li>
+                <li><strong>可见状态实例：</strong>包含 <strong>【拒绝 403】</strong>（开启显示不扩权/同人禁自审）、<strong>【隔离 Quarantine】</strong>（检疫证待复核及配送拒收退回隔离）、<strong>【加载 Loading】</strong>（跨区待办投影骨架屏）、<strong>【空 Empty】</strong>（默认关闭模块零队列）。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>左侧三区可见导航范围</th>
+                    <th>工作台可见内容与必须隐藏 / 脱敏项</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>老板</strong></td>
+                    <td>核心 OA + 配送中心(已开项) + 智能工具(含统计)</td>
+                    <td>可见全公司跨区待办、食安与逾期总额；<strong>禁自审本人单据，无权特批过期/隔离批次出库</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>财务</strong></td>
+                    <td>核心 OA 全账务页 + 配送中心获权复核页(价格/盘点损耗)</td>
+                    <td>可见已签收逾期 AR、预收与损耗成本；不展示仓库拣货贴标、司机装车与 AI 拍单操作台</td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库</strong></td>
+                    <td>核心 OA(批次/验收/送货打印) + 配送中心(拣货/路线装车/盘点)</td>
+                    <td><strong>仅限已授权仓库</strong>实物待办与食安预警；<strong>彻底隐藏采购单价、库存成本、应收 AR、逾期金额及毛利</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>采购</strong></td>
+                    <td>核心 OA(采购验收/报告补传) + 配送中心(销售需求与采购看板)</td>
+                    <td>可见缺口汇总与本人 PO 待办；<strong>隐藏全客户销售报价台账、客户应收 AR 与公司毛利</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>业务员</strong></td>
+                    <td>核心 OA(仅授权项目账/送货单) + 配送中心(本人项目价格/代录) + 智能工具(获权录单)</td>
+                    <td><strong>仅限本人授权项目</strong>待办与项目应收提醒；<strong>隐藏采购底价、批次成本层、毛利及他项目一切数据</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>专项录单员 / 司机</strong></td>
+                    <td>录单员：智能工具(AI录单) + 配送代录草稿；司机：仅配送本人路线任务</td>
+                    <td>最小权限裁剪：不见财务核销、不见全仓成本台账、不见未授权客户与未指派路线</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function toggleHiddenNav(show) {
+      document.body.classList.toggle('show-hidden-modules', show);
+    }
+    function switchRole(role) {
+      document.body.classList.remove('role-mask-cost', 'role-no-finance', 'role-hide-smart', 'role-hide-delivery');
+      if (role === 'warehouse') {
+        document.body.classList.add('role-mask-cost', 'role-no-finance', 'role-hide-smart');
+      } else if (role === 'finance') {
+        document.body.classList.add('role-hide-smart');
+      } else if (role === 'sales') {
+        document.body.classList.add('role-mask-cost');
+      } else if (role === 'clerk') {
+        document.body.classList.add('role-mask-cost', 'role-no-finance');
+      }
+    }
+  </script>
+</body>
+</html>
