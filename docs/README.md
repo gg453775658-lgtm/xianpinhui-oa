@@ -17,6 +17,7 @@
 | [contract-change-OA-011B-rate-hardening.md](contract-change-OA-011B-rate-hardening.md) | core 登录限流专用事务、真实并发门禁补强（无迁移） |
 | [contract-change-OA-012-core-A.md](contract-change-OA-012-core-A.md) | core 项目/客户主档、归属及第四迁移批准契约 |
 | [contract-change-OA-012-core-B.md](contract-change-OA-012-core-B.md) | core SKU、基础单位、不可变换算版本与项目SKU第五迁移 |
+| [contract-change-OA-012-core-C1.md](contract-change-OA-012-core-C1.md) | core 供应商、实际厂家、采购合法渠道第六迁移及后续资质口径 |
 | [roadmap-zones-and-references.md](roadmap-zones-and-references.md) | 三区独立排期、统一三源处置矩阵与开启门禁（最新指令） |
 | [three-line-freeze.md](three-line-freeze.md) | 三线归属、共享接口/事件、迁移编号与单点门禁冻结 |
 | [roadmap-delivery-reference.md](roadmap-delivery-reference.md) | 配送功能细则、归属和 GM 验收 |

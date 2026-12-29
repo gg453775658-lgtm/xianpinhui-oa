@@ -3,7 +3,7 @@ export const ROLE_CODES = Object.freeze(["OWNER","FINANCE","ADMIN","WAREHOUSE","
 export type RoleCode = typeof ROLE_CODES[number];
 type Scope = 'ORG' | 'PROJECT' | 'PROJECT_WAREHOUSE';
 type Separation = 'NONE' | 'REVIEW' | 'POST';
-type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN';
+type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN';
 type ActionDefinition = Readonly<{
   scope: Scope; roles: readonly RoleCode[]; separation: Separation; own: boolean; profile: Profile;
 }>;
@@ -14,6 +14,7 @@ const catalog = {
   'master.customer.maintain': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'MASTER_CUSTOMER_ADMIN' },
   'master.sku.read': { scope: 'PROJECT', roles: ROLE_CODES, separation: 'NONE', own: false, profile: 'MASTER_SKU' },
   'master.sku.maintain': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'MASTER_SKU_ADMIN' },
+  'master.party.maintain': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'MASTER_PARTY_ADMIN' },
   'staff.read': { scope: 'ORG', roles: ["OWNER","ADMIN"], separation: 'NONE', own: false, profile: 'STAFF' },
   'staff.maintain': { scope: 'ORG', roles: ["ADMIN"], separation: 'NONE', own: false, profile: 'NONE' },
   'credential.archive': { scope: 'ORG', roles: ["ADMIN"], separation: 'NONE', own: false, profile: 'NONE' },
