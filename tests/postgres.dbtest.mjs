@@ -2,7 +2,7 @@ import test from 'node:test';
 import { createPostgresFixture } from '../packages/db/dist/fixture.js';
 import { runDatabaseSuite } from './db-suite.mjs';
 import { runRbacSuite } from './rbac-suite.mjs';
-import { runSessionSuite,runSessionUpgrade } from './core/session-suite.mjs';
+import { runSessionSuite,runSessionUpgrade,runLoginRateHardening } from './core/session-suite.mjs';
 import { runMasterSuite,runMasterUpgrade } from './core/project-customer-suite.mjs';
 
 // Required dedicated service: absent or invalid fixture configuration is a failure, never a skip.
@@ -15,3 +15,5 @@ test('PostgreSQL actual previous-two-migration populated DB upgrade to core sess
 
 test('PostgreSQL actual project/customer master migration, same Web/Mini scoped commands/reads',async t=>runMasterSuite(t,await createPostgresFixture()));
 test('PostgreSQL actual previous-three-migration populated DB upgrade and role session invalidation',async t=>runMasterUpgrade(t,await createPostgresFixture({throughSession:true})));
+
+test('PostgreSQL fixed fresh-fixture login rate concurrency hardening',async t=>runLoginRateHardening(t,createPostgresFixture));
