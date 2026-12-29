@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@xph/contracts": "workspace:*",
-    "fastify": "5.12.10"
+    "fastify": "5.12.10",
+    "@xph/db": "workspace:*"
   }
 }
