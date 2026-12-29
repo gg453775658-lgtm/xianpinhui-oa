@@ -140,6 +140,7 @@ model Warehouse {
   code String
   organization Organization @relation(fields: [org_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
   members WarehouseMember[]
+  profile WarehouseProfile?
   @@unique([org_id,id])
   @@unique([org_id,code])
   @@map("warehouse")
@@ -160,6 +161,7 @@ model AppUser {
   masterAuditEvents MasterAuditEvent[]
   skuAuditEvents SkuMasterAuditEvent[]
   partyAuditEvents PartyMasterAuditEvent[]
+  warehouseAuditEvents WarehouseMasterAuditEvent[]
   @@unique([org_id,id])
   @@unique([org_id,login])
   @@index([org_id,department_id], map: "app_user_department_idx")
@@ -287,9 +289,11 @@ model ProjectProfile {
   customers ProjectCustomer[]
   skus ProjectSku[]
   suppliers ProjectSupplier[]
+  warehouses ProjectWarehouse[]
   masterAuditEvents MasterAuditEvent[]
   skuAuditEvents SkuMasterAuditEvent[]
   partyAuditEvents PartyMasterAuditEvent[]
+  warehouseAuditEvents WarehouseMasterAuditEvent[]
   @@id([org_id,project_id])
   @@index([org_id,status,valid_from,valid_until_exclusive,project_id], map: "project_profile_active_idx")
   // Partial unique system-kind constraint is in both handwritten SQL migrations.
@@ -570,4 +574,72 @@ model PartyMasterCommand {
   audit PartyMasterAuditEvent @relation(fields: [org_id,actor_id,operation,audit_id], references: [org_id,actor_id,operation,id], onDelete: Restrict,onUpdate: Restrict)
   @@id([org_id,actor_id,operation,idem_key])
   @@map("party_master_command")
+}
+
+// 00700: one-to-one profile on the original Warehouse anchor; no stock or implicit member grants.
+model WarehouseProfile {
+  org_id String
+  warehouse_id String
+  name String
+  status String
+  valid_from String
+  valid_until_exclusive String?
+  version BigInt
+  warehouse Warehouse @relation(fields: [org_id,warehouse_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
+  projects ProjectWarehouse[]
+  warehouseAuditEvents WarehouseMasterAuditEvent[]
+  @@id([org_id,warehouse_id])
+  @@index([org_id,status,valid_from,valid_until_exclusive,warehouse_id],map: "warehouse_profile_active_idx")
+  @@map("warehouse_profile")
+}
+model ProjectWarehouse {
+  org_id String
+  project_id String
+  warehouse_id String
+  status String
+  valid_from String
+  valid_until_exclusive String?
+  version BigInt
+  project ProjectProfile @relation(fields: [org_id,project_id], references: [org_id,project_id], onDelete: Restrict,onUpdate: Restrict)
+  profile WarehouseProfile @relation(fields: [org_id,warehouse_id], references: [org_id,warehouse_id], onDelete: Restrict,onUpdate: Restrict)
+  warehouseAuditEvents WarehouseMasterAuditEvent[]
+  @@id([org_id,project_id,warehouse_id])
+  @@index([org_id,warehouse_id],map: "project_warehouse_target_idx")
+  @@index([org_id,project_id,status,valid_from,valid_until_exclusive,warehouse_id],map: "project_warehouse_effective_idx")
+  @@map("project_warehouse")
+}
+model WarehouseMasterAuditEvent {
+  id String @id
+  org_id String
+  actor_id String
+  request_id String @unique
+  operation String
+  warehouse_id String
+  project_id String?
+  project_kind String?
+  before_version BigInt
+  after_version BigInt
+  before_status String
+  after_status String
+  changed_mask Int
+  occurred_ms BigInt
+  actor AppUser @relation(fields: [org_id,actor_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
+  profile WarehouseProfile @relation(fields: [org_id,warehouse_id], references: [org_id,warehouse_id], onDelete: Restrict,onUpdate: Restrict)
+  project ProjectProfile? @relation(fields: [org_id,project_id], references: [org_id,project_id], onDelete: Restrict,onUpdate: Restrict)
+  link ProjectWarehouse? @relation(fields: [org_id,project_id,warehouse_id], references: [org_id,project_id,warehouse_id], onDelete: Restrict,onUpdate: Restrict)
+  commands WarehouseMasterCommand[]
+  @@unique([org_id,actor_id,operation,id])
+  @@index([org_id,occurred_ms,id],map: "warehouse_master_audit_company_time_idx")
+  @@map("warehouse_master_audit_event")
+}
+model WarehouseMasterCommand {
+  org_id String
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  audit_id String @unique
+  audit WarehouseMasterAuditEvent @relation(fields: [org_id,actor_id,operation,audit_id], references: [org_id,actor_id,operation,id], onDelete: Restrict,onUpdate: Restrict)
+  @@id([org_id,actor_id,operation,idem_key])
+  @@map("warehouse_master_command")
 }
