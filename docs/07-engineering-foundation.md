@@ -15,6 +15,8 @@
 node --version
 pnpm --version
 pnpm install --frozen-lockfile --ignore-scripts
+# OA-010B 增加，仅准备固定 Prisma 迁移引擎
+pnpm run db:prepare
 python3 scripts/check_architecture_docs.py
 python3 scripts/check_design_v1.py
 pnpm run typecheck

@@ -5,11 +5,16 @@
     "paths": {
       "@xph/contracts": [
         "./packages/contracts/src/index.ts"
+      ],
+      "@xph/domain": [
+        "./packages/domain/src/index.ts"
       ]
     }
   },
   "include": [
     "apps/api/src/**/*.ts",
-    "packages/contracts/src/**/*.ts"
+    "packages/contracts/src/**/*.ts",
+    "packages/domain/src/**/*.ts",
+    "packages/db/src/**/*.ts"
   ]
 }
