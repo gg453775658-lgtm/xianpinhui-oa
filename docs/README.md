@@ -9,10 +9,14 @@
 | [04-security-operations.md](04-security-operations.md) | 六角色权限、隔离、日志与备份 |
 | [05-delivery-acceptance.md](05-delivery-acceptance.md) | 分期 PR、真实验收脚本与证据 |
 | [06-muse-handoff.md](06-muse-handoff.md) | 视觉包/资料一次性交接、红线 |
-| [07-engineering-foundation.md](07-engineering-foundation.md) | 工程底座 OA-010A 的已入库口径 |
-| [08-guanmai-roadmap.md](08-guanmai-roadmap.md) | 观麦参照新增待办、数据预留、分期与验收（不改 OA-010B） |
-| [09-muse-design-addendum.md](09-muse-design-addendum.md) | Muse/agy 双端设计补充任务（尚待批准视觉稿） |
-| [10-ai-intake.md](10-ai-intake.md) | AI 图片/文字录单、草稿确认与零新增API账单门禁（不改 OA-010B） |
+| [07-engineering-foundation.md](07-engineering-foundation.md) | 工程骨架、API 存活与工具链 |
+| [08-database-foundation.md](08-database-foundation.md) | 双方言迁移、隔离夹具及过账基础 |
+| [roadmap-zones-and-references.md](roadmap-zones-and-references.md) | 三区独立排期、统一三源处置矩阵与开启门禁（最新指令） |
+| [three-line-freeze.md](three-line-freeze.md) | 三线归属、共享接口/事件、迁移编号与单点门禁冻结 |
+| [roadmap-delivery-reference.md](roadmap-delivery-reference.md) | 配送功能细则、归属和 GM 验收 |
+| [spec-competitor-enhancements.md](spec-competitor-enhancements.md) | 智能增强功能、模型预留、CMP 验收 |
+| [spec-ai-intake.md](spec-ai-intake.md) | AI 本地优先图片/文字入件、仅草稿、免费通道门禁 |
+| [muse-design-addendum.md](muse-design-addendum.md) | Muse/agy 新增与导航差分（非已批准设计稿） |
 | [design/README.md](design/README.md) | 设计基线：Muse 已批准 v1；含十页原型、默认决定与实现后对稿规约 |
 
 **首条交付路径**：采购登记 → 质检验收 → 入库与应付 → 销售 → FEFO 出库 → 送货/签收 → 应收与成本 → 收款核销 → 发票勾稽 → 项目账。采购付款同理，仅内账登记。无真实资金、无税控、无部署/发布。开发用独立 [示例] 数据，真实开账、外部账号、生产环境禁止默认初始化。

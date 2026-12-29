@@ -1,0 +1,148 @@
+import { DatabaseSync } from 'node:sqlite';
+import { Client } from 'pg';
+import { setTimeout as wait } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { assertMigrationFixtureUrl, assertNotProduction, TEST_CONFIRM } from './fixture-guard.js';
+import type { SqlStatement } from './sql.js';
+
+export type Dialect = 'sqlite' | 'postgres';
+export interface Transaction {
+  readonly dialect: Dialect;
+  execute(statement: SqlStatement): Promise<void>;
+  query(statement: SqlStatement): Promise<ReadonlyArray<Record<string, unknown>>>;
+}
+interface Connection extends Transaction {
+  begin(): Promise<void>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+  close(): Promise<void>;
+}
+
+function errorField(error: unknown, field: string): unknown {
+  if (typeof error !== 'object' || error === null) return undefined;
+  return (error as Record<string, unknown>)[field];
+}
+export function isUniqueViolation(error: unknown): boolean {
+  const number = errorField(error, 'errcode');
+  return errorField(error, 'code') === '23505' || number === 2067 || number === 1555;
+}
+function retryable(error: unknown): boolean {
+  const code = errorField(error, 'code');
+  const number = errorField(error, 'errcode');
+  return code === '40001' || code === '40P01' || (typeof number === 'number' && (number & 255) === 5);
+}
+
+async function openSqlite(filename: string): Promise<Connection> {
+  const db = new DatabaseSync(filename, { readOnly: false });
+  try {
+    db.exec('PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA busy_timeout=100;');
+    if (db.prepare('PRAGMA foreign_keys').get()?.foreign_keys !== 1 ||
+        db.prepare('PRAGMA recursive_triggers').get()?.recursive_triggers !== 1 ||
+        db.prepare('PRAGMA journal_mode').get()?.journal_mode !== 'wal') {
+      throw new Error('SQLite fixture requires foreign_keys, recursive_triggers and WAL');
+    }
+    return {
+      dialect: 'sqlite',
+      async execute(statement) { db.prepare(statement.sqlite).run(...statement.values); },
+      async query(statement) {
+        const prepared = db.prepare(statement.sqlite);
+        prepared.setReadBigInts(true);
+        return prepared.all(...statement.values);
+      },
+      async begin() { db.exec('BEGIN IMMEDIATE'); },
+      async commit() { db.exec('COMMIT'); },
+      async rollback() { db.exec('ROLLBACK'); },
+      async close() { db.close(); },
+    };
+  } catch (error) { db.close(); throw error; }
+}
+async function openPostgres(connectionString: string): Promise<Connection> {
+  const client = new Client({ connectionString, connectionTimeoutMillis: 5000 });
+  await client.connect();
+  return {
+    dialect: 'postgres',
+    async execute(statement) { await client.query(statement.postgres, [...statement.values]); },
+    async query(statement) {
+      const result = await client.query<Record<string, unknown>>(statement.postgres, [...statement.values]);
+      return result.rows;
+    },
+    async begin() { await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE'); },
+    async commit() { await client.query('COMMIT'); },
+    async rollback() { await client.query('ROLLBACK'); },
+    async close() { await client.end(); },
+  };
+}
+
+export class Database {
+  readonly dialect: Dialect;
+  readonly #open: () => Promise<Connection>;
+  #tail: Promise<void> = Promise.resolve();
+
+  /** Internal adapter; only the fixture factory constructs these in OA-010B. */
+  private constructor(dialect: Dialect, open: () => Promise<Connection>) {
+    this.dialect = dialect;
+    this.#open = open;
+  }
+
+  static sqliteFixture(filename: string): Database {
+    assertNotProduction(process.env);
+    assertMigrationFixtureUrl('sqlite',{NODE_ENV:'test',XPH_FIXTURE_CONFIRM:TEST_CONFIRM,XPH_FIXTURE_DIALECT:'sqlite',XPH_FIXTURE_DATABASE_URL:pathToFileURL(filename).href});
+    return new Database('sqlite', () => openSqlite(filename));
+  }
+  static postgresFixture(url: string): Database {
+    assertNotProduction(process.env);
+    if (process.env.XPH_ALLOW_PG_FIXTURE !== TEST_CONFIRM) throw new Error('Explicit PG fixture required');
+    assertMigrationFixtureUrl('postgres',{NODE_ENV:'test',XPH_FIXTURE_CONFIRM:TEST_CONFIRM,XPH_FIXTURE_DIALECT:'postgres',XPH_FIXTURE_DATABASE_URL:url});
+    return new Database('postgres', () => openPostgres(url));
+  }
+
+  async read(statement: SqlStatement): Promise<ReadonlyArray<Record<string, unknown>>> {
+    const connection = await this.#open();
+    try { return await connection.query(statement); }
+    finally { await connection.close(); }
+  }
+
+  async transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
+    // Avoid blocking the JS event loop on another synchronous SQLite connection
+    // owned by this handle; independent processes still serialize via the DB.
+    if (this.dialect === 'sqlite') {
+      const pending = this.#tail.then(() => this.#attempt(work));
+      this.#tail = pending.then(() => undefined, () => undefined);
+      return pending;
+    }
+    return this.#attempt(work);
+  }
+
+  async #attempt<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
+    for (let attempt=0; attempt<5; attempt++) {
+      let connection: Connection | undefined;
+      let begun = false;
+      try {
+        connection = await this.#open();
+        await connection.begin();
+        begun = true;
+        const result = await work(connection);
+        await connection.commit();
+        begun = false;
+        return result;
+      } catch (error) {
+        if (connection && begun) {
+          try { await connection.rollback(); }
+          catch { throw error; }
+        }
+        if (!retryable(error) || attempt === 4) throw error;
+      } finally {
+        if (connection) await connection.close();
+      }
+      await wait(20 * (attempt + 1));
+    }
+    throw new Error('Transaction retry limit reached');
+  }
+}
+
+export function fieldBigInt(value: unknown): bigint {
+  if (typeof value === 'bigint') return value;
+  if (typeof value === 'string' && /^-?[0-9]+$/.test(value)) return BigInt(value);
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return BigInt(value);
+  throw new TypeError('Unexpected integer storage value');
+}

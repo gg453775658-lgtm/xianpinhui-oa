@@ -22,6 +22,8 @@ jobs:
           test "$(pnpm --version)" = "11.25.0"
       - name: Frozen install
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Prepare pinned Prisma migration engine only
+        run: pnpm run db:prepare
       - name: Architecture document gate (retained)
         run: python3 scripts/check_architecture_docs.py
       - name: Approved design v1 gate (retained)
@@ -34,3 +36,39 @@ jobs:
         run: pnpm run test
       - name: Build
         run: pnpm run build
+  postgres-equivalence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.9
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: xph_oa_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d xph_oa_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: npm install --global --ignore-scripts pnpm@11.25.0
+      - name: Check toolchain
+        run: |
+          test "$(node --version)" = "v$(cat .node-version)"
+          test "$(pnpm --version)" = "11.25.0"
+      - name: Frozen install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Prepare pinned Prisma migration engine only
+        run: pnpm run db:prepare
+      - name: Actual PostgreSQL migration and same invariants
+        env:
+          XPH_ALLOW_PG_FIXTURE: ISOLATED_TEST_ONLY
+          XPH_PG_FIXTURE_URL: postgresql://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/xph_oa_ci
+        run: pnpm run test:db:postgres

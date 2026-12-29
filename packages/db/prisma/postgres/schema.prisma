@@ -1,0 +1,114 @@
+// OA-010B: Prisma schema and independent SQL migrations. CHECKs, deferrable FKs and triggers live in migration.sql.
+datasource db {
+  provider = "postgresql"
+}
+model Organization {
+  id String @id
+  code String @unique
+  projects Project[]
+  @@map("organization")
+}
+model Project {
+  id String @id
+  org_id String
+  code String
+  organization Organization @relation(fields: [org_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documents DocHeader[]
+  @@unique([org_id,id])
+  @@unique([org_id,code])
+  @@map("project")
+}
+model DocHeader {
+  id String @id
+  org_id String
+  project_id String
+  doc_type String
+  doc_no String
+  status String
+  version Int
+  maker_id String
+  approver_id String?
+  project Project @relation(fields: [org_id,project_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
+  lines DocLine[]
+  @@unique([org_id,project_id,id])
+  @@unique([org_id,doc_type,doc_no])
+  @@map("doc_header")
+}
+model DocLine {
+  id String @id
+  org_id String
+  project_id String
+  header_id String
+  line_no Int
+  header DocHeader @relation(fields: [org_id,project_id,header_id], references: [org_id,project_id,id], onDelete: Restrict, onUpdate: Restrict)
+  postings PostingEvent[]
+  @@unique([org_id,project_id,id])
+  @@unique([header_id,line_no])
+  @@map("doc_line")
+}
+model PostingEvent {
+  id String @id
+  org_id String
+  project_id String
+  source_line_id String
+  event_kind String
+  occurrence String
+  actor_id String
+  business_day String
+  posted_at String
+  request_hash String
+  source DocLine @relation(fields: [org_id,project_id,source_line_id], references: [org_id,project_id,id], onDelete: Restrict, onUpdate: Restrict)
+  journal JournalEvent?
+  idempotency Idempotency?
+  outbox Outbox?
+  @@unique([org_id,project_id,id])
+  @@unique([org_id,source_line_id,event_kind,occurrence])
+  @@map("posting_event")
+}
+model JournalEvent {
+  posting_id String @id
+  org_id String
+  project_id String
+  line_count Int
+  total_cents BigInt
+  posting PostingEvent @relation(fields: [org_id,project_id,posting_id], references: [org_id,project_id,id], onDelete: Restrict, onUpdate: Restrict)
+  lines JournalLine[]
+  @@unique([org_id,project_id,posting_id])
+  @@map("journal_event")
+}
+model JournalLine {
+  id String @id
+  org_id String
+  project_id String
+  posting_id String
+  line_no Int
+  account_code String
+  currency String
+  debit_cents BigInt
+  credit_cents BigInt
+  journal JournalEvent @relation(fields: [org_id,project_id,posting_id], references: [org_id,project_id,posting_id], onDelete: Restrict, onUpdate: Restrict)
+  @@unique([posting_id,line_no])
+  @@map("journal_line")
+}
+model Idempotency {
+  posting_id String @id
+  org_id String
+  project_id String
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  posting PostingEvent @relation(fields: [org_id,project_id,posting_id], references: [org_id,project_id,id], onDelete: Restrict, onUpdate: Restrict)
+  @@unique([org_id,project_id,posting_id])
+  @@unique([org_id,project_id,actor_id,operation,idem_key])
+  @@map("idempotency")
+}
+model Outbox {
+  posting_id String @id
+  org_id String
+  project_id String
+  topic String
+  posting PostingEvent @relation(fields: [org_id,project_id,posting_id], references: [org_id,project_id,id], onDelete: Restrict, onUpdate: Restrict)
+  @@unique([org_id,project_id,posting_id])
+  @@map("outbox")
+}

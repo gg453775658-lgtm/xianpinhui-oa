@@ -3,3 +3,5 @@ packages:
   - 'packages/*'
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
+allowBuilds:
+  '@prisma/engines': true

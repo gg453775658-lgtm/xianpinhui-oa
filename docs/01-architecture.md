@@ -3,7 +3,7 @@
 
 | ADR | 原处及冲突 | 决定及执行后果 |
 |---|---|---|
-| 01 责任 | L3–5、424–451 角色分配与委托不一致 | dot 仅 PM；gpt-6.2-astra 架构/开发/只读审查/独立测试，前三者 Ultra；测试非 Ultra。Muse 协调 agy Gemini 设计并验稿，开发不能替画。 |
+| 01 责任 | L3–5、424–451 角色分配与委托不一致 | dot 仅 PM；按最新用户指令，gpt-6.2-astra · Ultra 用于每一次架构/三开发线/只读审查/独立测试调用，均不降档；分区、共享接口和单点门禁见 [三线冻结单](three-line-freeze.md)。Muse 协调 agy Gemini 设计并验稿，开发不能替画。 |
 | 02 技术 | L279–305 用 Node 20，称换 provider 即完成迁移 | 选 Node 24 LTS、TypeScript、Fastify、Prisma、SQLite WAL、Vue3+Vite、原生微信 TS。工具链 PR 必须选兼容的固定补丁版本、pnpm+单一锁文件，CI 冻结安装。SQLite/PG 分设 schema 渲染和方言迁移历史，同一领域契约；PG 另建库迁数、对账、恢复演练后才谈切换。依据：[Node 发布表](https://nodejs.org/en/about/previous-releases)、[Prisma 迁移限制](https://www.prisma.io/docs/orm/prisma-migrate/understanding-prisma-migrate/limitations-and-known-issues)。 |
 | 03 批次 | L125–145、161–165 跨厂家/分批到货可能因同仓同品同批号合并 | 生产批、到货成本层、仓库库存位置分表；每次收货新层，调拨保留来源与成本。未知厂家批号不得用内部生成编号冒充，隔离至真实可核信息齐全。 |
 | 04 食安 | L227–236、459–462 缺证特批与“补传即放”可能绕过 | 无角色可放行过期/隔离/缺报告，报告需复核；对实物待检登记与正式入账分轨，领料、调拨、退货与撤销不得把隔离变成可售。 |
