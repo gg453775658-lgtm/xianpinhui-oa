@@ -8,7 +8,8 @@ export const MAX_TEXT_LINES = 500;
 type ReviewReason =
   | 'UNPARSED_TEXT' | 'INVALID_NUMERIC_HINT' | 'UNSAFE_TEXT_FORMAT'
   | 'UNVERIFIED_PRODUCT' | 'UNVERIFIED_UNIT' | 'UNVERIFIED_SCOPE'
-  | 'UNVERIFIED_DATE' | 'AMOUNT_HINT_ONLY' | 'MULTIPLE_SCOPE_HINTS' | 'MULTIPLE_ORDER_HINTS';
+  | 'UNVERIFIED_DATE' | 'AMOUNT_HINT_ONLY' | 'MULTIPLE_SCOPE_HINTS' | 'MULTIPLE_ORDER_HINTS'
+  | 'AMBIGUOUS_ITEM_TEXT' | 'MULTIPLE_INLINE_HEADINGS';
 
 interface ReviewLine {
   /** Exact UTF-16 slice of protected input, excluding newline; one-based physical line. */
@@ -75,6 +76,23 @@ const SCOPE = /^(客户|项目)[：:][ \t]*(.+)$/u;
 const DELIVERY = /^(配送日期|送达日期|交付日期|配送|送达|日期)[：:][ \t]*(.+)$/u;
 const TOTAL = /^(?:合计|总计)[：:]?[ \t]*(\d+(?:\.\d+)?)[ \t]*元?$/u;
 
+// These are explicit scope/order headings, not the legitimate single-item
+// optional unit price and subtotal labels. Check before wide scope/date captures.
+const INLINE_HEADING = /(?:客户|项目|配送日期|送达日期|交付日期|配送|送达|日期|合计|总计|商品)[ \t\u3000]*[：:]/gu;
+// A trailing allocation word before the numeric quantity does not belong to
+// the item name. Keep the whole line manual instead of guessing how to split it.
+const ALLOCATION_END = /(?:各(?: *(?:自|要|来|取|买|需要))?|分别(?: *(?:要|来|取|买|需要))?|(?:一|总|合)?共(?: *(?:计|要|来|买|需要))?|每 *(?:样|种|类|款|份|件|个|斤)(?: *(?:要|来|买|需要))?|合计|总计|均|都|一起|一并)$/u;
+// Stronger conjunctions, spaced conjunctions, or an internal conjunction
+// between two Han groups (at least two characters each) warrant human review.
+// Not a blanket ban on item names containing 和: 和田大枣、和牛、太和板面 are
+// not split by these checks. We never infer individual products or quantities.
+const MIXED_ITEM = /(?:(?:以及|或者|加上|还有|另加|并且|搭配)(?=[\p{Script=Han}A-Za-z])|[ \t]+[和与及或加并][ \t]*[\p{Script=Han}A-Za-z]|[\p{Script=Han}A-Za-z][和与及或加并][ \t]+[\p{Script=Han}A-Za-z]|\p{Script=Han}{2,}[和与及或]\p{Script=Han}{2,})/u;
+
+function ambiguousItemText(productText: string): boolean {
+  return ALLOCATION_END.test(productText) || MIXED_ITEM.test(productText);
+}
+
+
 function exactDate(text: string): string | null {
   const match = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(text);
   if (!match) return null;
@@ -94,6 +112,7 @@ function classify(raw: string, lineNumber: number, start: number): TextCandidate
   if (!line) return { ...common, kind: 'BLANK', reasons: [] };
   // No action is ever interpreted. Keep unusually long or complicated lines in manual mode.
   if (line.length > 512) return manual('UNPARSED_TEXT');
+  if ([...line.matchAll(INLINE_HEADING)].length > 1) return manual('MULTIPLE_INLINE_HEADINGS');
   const scope = SCOPE.exec(line);
   if (scope && scope[2]?.trim()) {
     return { ...common, kind: scope[1] === '客户' ? 'CUSTOMER_HINT' : 'PROJECT_HINT',
@@ -112,6 +131,8 @@ function classify(raw: string, lineNumber: number, start: number): TextCandidate
   }
   const item = ITEM.exec(line);
   if (item?.[1] !== undefined && item[2] !== undefined && item[3] !== undefined) {
+    const productText = item[1].trim();
+    if (ambiguousItemText(productText)) return manual('AMBIGUOUS_ITEM_TEXT');
     const enteredQtyE3 = sourceScaled(item[2], 3, true);
     const observedPriceE4 = item[4] === undefined ? null : sourceScaled(item[4], 4);
     const observedSubtotalCents = item[5] === undefined ? null : sourceScaled(item[5], 2);
@@ -119,7 +140,7 @@ function classify(raw: string, lineNumber: number, start: number): TextCandidate
         || (item[5] !== undefined && observedSubtotalCents === null)) return manual('INVALID_NUMERIC_HINT');
     const reasons: ReviewReason[] = ['UNVERIFIED_PRODUCT', 'UNVERIFIED_UNIT'];
     if (item[4] !== undefined || item[5] !== undefined) reasons.push('AMOUNT_HINT_ONLY');
-    return { ...common, kind: 'ITEM_HINT', productText: item[1].trim(),
+    return { ...common, kind: 'ITEM_HINT', productText,
       quantityText: item[2], enteredQtyE3, unitText: item[3],
       observedPriceText: item[4] ?? null, observedPriceE4,
       observedSubtotalText: item[5] ?? null, observedSubtotalCents, reasons };

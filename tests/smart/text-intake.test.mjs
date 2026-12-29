@@ -155,3 +155,86 @@ test('OA-015C [示例] repeated totals and conflicting dates require manual spli
   assert.ok(result.reasons.includes('MULTIPLE_ORDER_HINTS'));
   assert.equal(result.lines.length, 6);
 });
+
+test('OA-015C [示例] explicit allocation grammar must remain one manual row, never inferred product or quantity', () => {
+  const phrases = ['豆角和白菜各2斤', '豆角白菜分别2斤', '豆角和白菜分别要2斤', '豆角白菜各自2斤',
+    '豆角白菜共2斤', '豆角白菜一共2斤', '豆角白菜合计2斤', '豆角白菜每样2斤', '豆角白菜各 要 2斤'];
+  for (const text of phrases) {
+    const result = parse(text);
+    assert.equal(result.disposition, 'NEEDS_MANUAL', text);
+    assert.equal(result.lines.length, 1, text);
+    const line = result.lines[0];
+    assert.equal(line.kind, 'MANUAL', text);
+    assert.deepEqual(line.reasons, ['AMBIGUOUS_ITEM_TEXT'], text);
+    assert.equal(line.raw, text);
+    assert.equal(line.start, 0);
+    assert.equal(line.end, text.length);
+    assert.equal(line.confidence, 'UNKNOWN');
+    assert.equal(line.requiresHumanReview, true);
+    for (const k of ['productText', 'quantityText', 'enteredQtyE3', 'unitText']) assert.equal(Object.hasOwn(line, k), false, text);
+  }
+});
+
+test('OA-015C [示例] clear mixed products without allocation also wait for manual interpretation', () => {
+  const phrases = ['豆角和白菜2斤', '豆角与白菜2斤', '豆角以及白菜2斤', '豆角加上白菜2斤',
+    '豆角 和 白菜2斤', '豆角和 白菜2斤', '豆角 和白菜2斤'];
+  for (const text of phrases) {
+    const result = parse(text);
+    assert.equal(result.disposition, 'NEEDS_MANUAL', text);
+    assert.equal(result.lines[0].kind, 'MANUAL', text);
+    assert.deepEqual(result.lines[0].reasons, ['AMBIGUOUS_ITEM_TEXT']);
+    assert.equal(result.lines[0].raw, text);
+  }
+  for (const text of ['豆角、白菜各2斤', '豆角/白菜共2斤', '豆角+白菜分别2斤']) {
+    assert.equal(parse(text).disposition, 'NEEDS_MANUAL');
+    assert.equal(item(text).kind, 'MANUAL');
+    assert.equal(item(text).raw, text);
+  }
+});
+
+test('OA-015C [示例] ordinary products containing 和 do not trigger a blanket conjunction ban', () => {
+  for (const product of ['和田大枣', '和牛', '太和板面', '和味酱', '白菜']) {
+    const line = item(product + ' 2斤');
+    assert.equal(line.kind, 'ITEM_HINT', product);
+    assert.equal(line.productText, product);
+    assert.equal(line.enteredQtyE3, '2000');
+    assert.equal(line.unitText, '斤');
+    assert.equal(line.confidence, 'UNKNOWN');
+    assert.equal(line.requiresHumanReview, true);
+  }
+});
+
+test('OA-015C [示例] repeated and mixed inline headings become manual before wide customer/date captures', () => {
+  for (const text of ['客户：示例甲 客户：示例乙', '客户:示例甲项目:示例乙', '项目：示例甲　项目：示例乙',
+    '客户：示例甲；送达：明早', '送达：明早 客户：示例甲', '配送日期：2026-12-31 交付日期：2027-01-01',
+    '客户：示例甲 总计:20.00', '送达：明早 商品：土豆2斤']) {
+    const result = parse('土豆2斤\r\n' + text + '\n青菜2斤');
+    assert.equal(result.disposition, 'NEEDS_MANUAL', text);
+    assert.equal(result.lines.length, 3);
+    const line = result.lines[1];
+    assert.equal(line.kind, 'MANUAL', text);
+    assert.deepEqual(line.reasons, ['MULTIPLE_INLINE_HEADINGS'], text);
+    assert.equal(line.raw, text);
+    assert.equal(result.source.slice(line.start, line.end), text);
+    assert.equal(line.lineNumber, 2);
+    assert.equal(line.confidence, 'UNKNOWN');
+    assert.equal(line.requiresHumanReview, true);
+    for (const k of ['label', 'dateText', 'dateIso', 'productText', 'enteredQtyE3', 'observedCents']) assert.equal(Object.hasOwn(line, k), false, text);
+  }
+});
+
+test('OA-015C [示例] single headings and supported one-line price/subtotal labels still parse only hints', () => {
+  const result = parse('客户：示例甲\n项目:示例项目\n送达：明早\n商品：和田大枣2斤 单价:4.00元 小计:8.00元\n合计：8.00元');
+  assert.equal(result.disposition, 'NEEDS_REVIEW');
+  assert.deepEqual(result.lines.map(line => line.kind), ['CUSTOMER_HINT', 'PROJECT_HINT', 'DELIVERY_HINT', 'ITEM_HINT', 'TOTAL_HINT']);
+  assert.equal(result.lines[0].label, '示例甲');
+  assert.equal(result.lines[1].label, '示例项目');
+  assert.equal(result.lines[2].dateIso, null);
+  assert.equal(result.lines[3].productText, '和田大枣');
+  assert.equal(result.lines[3].observedPriceE4, '40000');
+  assert.equal(result.lines[3].observedSubtotalCents, '800');
+  for (const line of result.lines) {
+    assert.equal(line.requiresHumanReview, true);
+    assert.equal(line.confidence, 'UNKNOWN');
+  }
+});
