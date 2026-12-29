@@ -94,6 +94,23 @@ function ambiguousItemText(productText: string): boolean {
   return ALLOCATION_END.test(productText) || MIXED_ITEM.test(productText);
 }
 
+/** A delimiter + allocation marker that otherwise matches the existing item
+ * grammar must carry the existing split-required reason. A one-character
+ * shadow is used only for recognition, never as a normalized product or raw
+ * evidence. Reject changes outside the captured product portion so a malformed
+ * quantity/unit/price tail is not silently repaired by the shadow. */
+function explicitlyDelimitedAllocation(line: string): boolean {
+  const shadow = line.replaceAll('、', ' ').replaceAll('/', ' ').replaceAll('+', ' ');
+  if (shadow === line) return false;
+  const product = ITEM.exec(shadow)?.[1];
+  if (!product || !ALLOCATION_END.test(product.trim())) return false;
+  const start = shadow.indexOf(product);
+  const end = start + product.length;
+  return start >= 0 && line.slice(0, start) === shadow.slice(0, start)
+    && line.slice(end) === shadow.slice(end) && line.slice(start, end) !== product;
+}
+
+
 
 function exactDate(text: string): string | null {
   const match = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(text);
@@ -131,6 +148,7 @@ function classify(raw: string, lineNumber: number, start: number): TextCandidate
     if (observedCents === null) return manual('INVALID_NUMERIC_HINT');
     return { ...common, kind: 'TOTAL_HINT', rawAmount: total[1], observedCents, reasons: ['AMOUNT_HINT_ONLY'] };
   }
+  if (explicitlyDelimitedAllocation(line)) return manual('AMBIGUOUS_ITEM_TEXT');
   const item = ITEM.exec(line);
   if (item?.[1] !== undefined && item[2] !== undefined && item[3] !== undefined) {
     const productText = item[1].trim();

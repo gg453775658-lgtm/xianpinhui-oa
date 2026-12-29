@@ -314,3 +314,43 @@ test('OA-015C-B [示例] output copies never mutate input; returned preview cann
   assert.equal(intent.review.sourceLines[2].raw, '土豆2.500kg 单价8.00元 小计20.00元');
   assert.equal(intent.dispatchable, false);
 });
+
+test('OA-015C-B [示例] delimiter allocation evidence cannot enter intent through plausible single-item or DROP plus ADD choices', () => {
+  const originalItem = fixture();
+  originalItem.task.sourceText = '土豆2.500kg';
+  originalItem.review.rows = [selected(originalItem.snapshot.quotes[0], 1)];
+  const itemAck = acknowledgements(preview(originalItem));
+  assert.equal(prepareLocalConfirmationIntent(originalItem, itemAck).ok, true);
+
+  const originalDropAdd = fixture();
+  originalDropAdd.task.sourceText = '土豆';
+  originalDropAdd.review.rows = [note(1, 'DROP'), selected(originalDropAdd.snapshot.quotes[0], null, 'ADD_ITEM')];
+  const dropAddAck = acknowledgements(preview(originalDropAdd));
+  assert.equal(prepareLocalConfirmationIntent(originalDropAdd, dropAddAck).ok, true);
+
+  for (const text of ['豆角、白菜各2斤', '豆角/白菜共2斤', '豆角+白菜分别2斤']) {
+    const itemInput = clone(originalItem);
+    itemInput.task.sourceText = text;
+    pending(prepareLocalHumanReview(itemInput), 'SOURCE_SPLIT_REQUIRED');
+    pending(prepareLocalConfirmationIntent(itemInput, itemAck), 'SOURCE_SPLIT_REQUIRED');
+    const dropAddInput = clone(originalDropAdd);
+    dropAddInput.task.sourceText = text;
+    pending(prepareLocalHumanReview(dropAddInput), 'SOURCE_SPLIT_REQUIRED');
+    pending(prepareLocalConfirmationIntent(dropAddInput, dropAddAck), 'SOURCE_SPLIT_REQUIRED');
+  }
+});
+
+test('OA-015C-B [示例] ordinary missing fields and delimiter without allocation still use explicit manual choice only', () => {
+  for (const text of ['土豆', '示例配方A+B2件', '示例商品A/B2件', '和田大枣2斤', '和牛2斤']) {
+    const input = fixture();
+    input.task.sourceText = text;
+    input.review.rows = [selected(input.snapshot.quotes[0], 1)];
+    const review = preview(input);
+    assert.equal(review.rows[0].evidence.raw, text);
+    assert.equal(review.rows[0].evidence.confidence, 'UNKNOWN');
+    const result = prepareLocalConfirmationIntent(input, acknowledgements(review));
+    assert.equal(result.ok, true);
+    assert.equal(result.kind, 'DRAFT_CONFIRMATION_INTENT_PENDING_UPSTREAM');
+    assert.equal(result.dispatchable, false);
+  }
+});
