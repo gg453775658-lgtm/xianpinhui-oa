@@ -50,7 +50,7 @@ export async function createSQLiteFixture(): Promise<Fixture> {
   try {
     await migrateFixture('sqlite',url);
     const setup = new DatabaseSync(filename);
-    try { setup.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;'); }
+    try { setup.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;'); }
     finally { setup.close(); }
     const db = Database.sqliteFixture(filename);
     await verifyMigrationHistory(db);

@@ -42,6 +42,7 @@ export async function runDatabaseSuite(t,fixture) {
     assert.deepEqual(await state(db),[0n,0n,0n,0n,0n]);
     if(db.dialect==='sqlite') {
       assert.equal((await db.read(sql`PRAGMA foreign_keys`))[0].foreign_keys,1n);
+      assert.equal((await db.read(sql`PRAGMA recursive_triggers`))[0].recursive_triggers,1n);
       assert.equal((await db.read(sql`PRAGMA journal_mode`))[0].journal_mode,'wal');
       assert.equal((await db.read(sql`PRAGMA integrity_check`))[0].integrity_check,'ok');
       assert.equal((await db.read(sql`PRAGMA foreign_key_check`)).length,0);
@@ -110,6 +111,46 @@ export async function runDatabaseSuite(t,fixture) {
       sql`INSERT INTO doc_line(id,org_id,project_id,header_id,line_no) VALUES (${randomUUID()},${sample.orgId},${sample.projectId},${sample.headerId},2)`,
       sql`INSERT INTO journal_line(id,posting_id,org_id,project_id,line_no,account_code,currency,debit_cents,credit_cents) VALUES (${randomUUID()},${posted.postingId},${sample.orgId},${sample.projectId},4,'TEST','CNY',1,0)`
     ]) await assert.rejects(db.transaction(tx=>tx.execute(statement)));
+    assert.deepEqual(await state(db),[1n,1n,3n,1n,1n]);
+  });
+  await t.test('[示例] conflict replacement cannot rewrite sealed history even with SQLite recursive triggers disabled',async()=>{
+    const prior=(await db.read(sql`SELECT * FROM idempotency WHERE posting_id=${posted.postingId}`))[0];
+    if (db.dialect==='sqlite') {
+      const fresh=await seed(db,sample,false);
+      const original=(await db.read(sql`SELECT doc_type,doc_no FROM doc_header WHERE id=${sample.headerId}`))[0];
+      const newPosting=randomUUID();
+      const newHash='f'.repeat(64);
+      const requests=[
+        sql`INSERT OR REPLACE INTO idempotency(posting_id,org_id,project_id,actor_id,operation,idem_key,request_hash)
+          SELECT posting_id,org_id,project_id,actor_id,operation,'REPLACED',${newHash} FROM idempotency WHERE posting_id=${posted.postingId}`,
+        sql`INSERT OR REPLACE INTO idempotency(posting_id,org_id,project_id,actor_id,operation,idem_key,request_hash)
+          SELECT ${newPosting},org_id,project_id,actor_id,operation,idem_key,${newHash} FROM idempotency WHERE posting_id=${posted.postingId}`,
+        sql`INSERT OR REPLACE INTO posting_event SELECT * FROM posting_event WHERE id=${posted.postingId}`,
+        sql`INSERT OR REPLACE INTO journal_event SELECT * FROM journal_event WHERE posting_id=${posted.postingId}`,
+        sql`INSERT OR REPLACE INTO journal_line SELECT * FROM journal_line WHERE posting_id=${posted.postingId} AND line_no=1`,
+        sql`INSERT OR REPLACE INTO journal_line(id,posting_id,org_id,project_id,line_no,account_code,currency,debit_cents,credit_cents)
+          SELECT id,${newPosting},org_id,project_id,line_no,account_code,currency,debit_cents,credit_cents FROM journal_line WHERE posting_id=${posted.postingId} AND line_no=1`,
+        sql`INSERT OR REPLACE INTO outbox SELECT * FROM outbox WHERE posting_id=${posted.postingId}`,
+        sql`INSERT OR REPLACE INTO doc_header SELECT * FROM doc_header WHERE id=${sample.headerId}`,
+        sql`INSERT OR REPLACE INTO doc_line SELECT * FROM doc_line WHERE id=${sample.sourceLineId}`,
+        sql`UPDATE OR REPLACE doc_header SET doc_type=${original.doc_type},doc_no=${original.doc_no} WHERE id=${fresh.headerId}`,
+        sql`UPDATE OR REPLACE doc_line SET id=${sample.sourceLineId} WHERE id=${fresh.sourceLineId}`
+      ];
+      for (const statement of requests) {
+        await assert.rejects(db.transaction(async tx=>{
+          await tx.execute(sql`PRAGMA recursive_triggers=OFF`);
+          assert.equal((await tx.query(sql`PRAGMA recursive_triggers`))[0].recursive_triggers,0n);
+          await tx.execute(statement);
+        }),/immutable conflict/);
+      }
+      assert.equal((await db.read(sql`PRAGMA recursive_triggers`))[0].recursive_triggers,1n);
+    } else {
+      await assert.rejects(db.transaction(tx=>tx.execute(sql`INSERT INTO idempotency SELECT * FROM idempotency WHERE posting_id=${posted.postingId}
+        ON CONFLICT (posting_id) DO UPDATE SET idem_key='REPLACED'`)),/posted record is immutable/);
+    }
+    const after=(await db.read(sql`SELECT * FROM idempotency WHERE posting_id=${posted.postingId}`))[0];
+    assert.deepEqual(after,prior);
+    assert.deepEqual(await recordFoundationPosting(db,sample),{...posted,reused:true});
     assert.deepEqual(await state(db),[1n,1n,3n,1n,1n]);
   });
   await t.test('[示例] accepted draft-child writes fully roll back after outbox failure; retry same key succeeds',async()=>{

@@ -1,5 +1,6 @@
 -- OA-010B: independent SQLite migration.
 -- Handwritten CHECK constraints and sealing triggers are intentional.
+PRAGMA recursive_triggers=ON;
 BEGIN;
 CREATE TABLE organization (
   id TEXT PRIMARY KEY NOT NULL CHECK (length(id)=36 AND substr(id,9,1)='-' AND substr(id,14,1)='-' AND substr(id,19,1)='-' AND substr(id,24,1)='-' AND length(replace(id,'-',''))=32 AND replace(id,'-','') NOT GLOB '*[^0-9a-f]*'),
@@ -134,4 +135,32 @@ BEGIN SELECT RAISE(ABORT,'posted document line is immutable'); END;
 CREATE TRIGGER frozen_doc_line_delete BEFORE DELETE ON doc_line
 WHEN EXISTS (SELECT 1 FROM posting_event e JOIN doc_line l ON l.id=e.source_line_id WHERE l.header_id=OLD.header_id)
 BEGIN SELECT RAISE(ABORT,'posted document line is immutable'); END;
+-- Reject conflicts before SQLite REPLACE can delete the existing row, even with recursive_triggers OFF.
+CREATE TRIGGER reject_replace_posting_event BEFORE INSERT ON posting_event
+WHEN EXISTS (SELECT 1 FROM posting_event WHERE id=NEW.id OR (org_id=NEW.org_id AND source_line_id=NEW.source_line_id AND event_kind=NEW.event_kind AND occurrence=NEW.occurrence))
+BEGIN SELECT RAISE(ABORT,'immutable conflict'); END;
+CREATE TRIGGER reject_replace_journal_event BEFORE INSERT ON journal_event
+WHEN EXISTS (SELECT 1 FROM journal_event WHERE posting_id=NEW.posting_id)
+BEGIN SELECT RAISE(ABORT,'immutable conflict'); END;
+CREATE TRIGGER reject_replace_journal_line BEFORE INSERT ON journal_line
+WHEN EXISTS (SELECT 1 FROM journal_line WHERE id=NEW.id OR (posting_id=NEW.posting_id AND line_no=NEW.line_no))
+BEGIN SELECT RAISE(ABORT,'immutable conflict'); END;
+CREATE TRIGGER reject_replace_idempotency BEFORE INSERT ON idempotency
+WHEN EXISTS (SELECT 1 FROM idempotency WHERE posting_id=NEW.posting_id OR (org_id=NEW.org_id AND project_id=NEW.project_id AND actor_id=NEW.actor_id AND operation=NEW.operation AND idem_key=NEW.idem_key))
+BEGIN SELECT RAISE(ABORT,'immutable conflict'); END;
+CREATE TRIGGER reject_replace_outbox BEFORE INSERT ON outbox
+WHEN EXISTS (SELECT 1 FROM outbox WHERE posting_id=NEW.posting_id)
+BEGIN SELECT RAISE(ABORT,'immutable conflict'); END;
+CREATE TRIGGER reject_replace_doc_header BEFORE INSERT ON doc_header
+WHEN EXISTS (SELECT 1 FROM doc_header h JOIN doc_line l ON l.header_id=h.id JOIN posting_event e ON e.source_line_id=l.id WHERE h.id=NEW.id OR (h.org_id=NEW.org_id AND h.doc_type=NEW.doc_type AND h.doc_no=NEW.doc_no))
+BEGIN SELECT RAISE(ABORT,'immutable conflict'); END;
+CREATE TRIGGER reject_replace_doc_line BEFORE INSERT ON doc_line
+WHEN EXISTS (SELECT 1 FROM doc_line l JOIN doc_line source ON source.header_id=l.header_id JOIN posting_event e ON e.source_line_id=source.id WHERE l.id=NEW.id OR (l.header_id=NEW.header_id AND l.line_no=NEW.line_no))
+BEGIN SELECT RAISE(ABORT,'immutable conflict'); END;
+CREATE TRIGGER reject_replace_doc_header_update BEFORE UPDATE ON doc_header
+WHEN EXISTS (SELECT 1 FROM doc_header h JOIN doc_line l ON l.header_id=h.id JOIN posting_event e ON e.source_line_id=l.id WHERE h.id<>OLD.id AND (h.id=NEW.id OR (h.org_id=NEW.org_id AND h.doc_type=NEW.doc_type AND h.doc_no=NEW.doc_no)))
+BEGIN SELECT RAISE(ABORT,'immutable conflict'); END;
+CREATE TRIGGER reject_replace_doc_line_update BEFORE UPDATE ON doc_line
+WHEN EXISTS (SELECT 1 FROM doc_line l JOIN doc_line source ON source.header_id=l.header_id JOIN posting_event e ON e.source_line_id=source.id WHERE l.id<>OLD.id AND (l.id=NEW.id OR (l.header_id=NEW.header_id AND l.line_no=NEW.line_no)))
+BEGIN SELECT RAISE(ABORT,'immutable conflict'); END;
 COMMIT;

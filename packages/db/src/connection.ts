@@ -35,10 +35,11 @@ function retryable(error: unknown): boolean {
 async function openSqlite(filename: string): Promise<Connection> {
   const db = new DatabaseSync(filename, { readOnly: false });
   try {
-    db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=100;');
+    db.exec('PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA busy_timeout=100;');
     if (db.prepare('PRAGMA foreign_keys').get()?.foreign_keys !== 1 ||
+        db.prepare('PRAGMA recursive_triggers').get()?.recursive_triggers !== 1 ||
         db.prepare('PRAGMA journal_mode').get()?.journal_mode !== 'wal') {
-      throw new Error('SQLite fixture requires foreign_keys and WAL');
+      throw new Error('SQLite fixture requires foreign_keys, recursive_triggers and WAL');
     }
     return {
       dialect: 'sqlite',
