@@ -8,6 +8,7 @@ import { registerFixturePartyRoutes } from './modules/core/party-routes.js';
 import { registerFixtureWarehouseRoutes } from './modules/core/warehouse-routes.js';
 
 import {registerFixtureEvidenceRoutes} from './modules/core/evidence-attachment-routes.js';
+import {registerFixtureEvidenceRegisterRoutes} from './modules/core/evidence-register-routes.js';
 import type {EvidenceFixtureStore} from '@xph/db';
 
 export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtureEvidence?:EvidenceFixtureStore}>={}): FastifyInstance {
@@ -34,7 +35,10 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtur
     registerFixtureSkuRoutes(app,options.fixtureAuth);
     registerFixturePartyRoutes(app,options.fixtureAuth);
     registerFixtureWarehouseRoutes(app,options.fixtureAuth);
-    if(options.fixtureEvidence)registerFixtureEvidenceRoutes(app,options.fixtureAuth,options.fixtureEvidence);
+    if(options.fixtureEvidence){
+      registerFixtureEvidenceRoutes(app,options.fixtureAuth,options.fixtureEvidence);
+      registerFixtureEvidenceRegisterRoutes(app,options.fixtureAuth,options.fixtureEvidence);
+    }
   }
   app.setNotFoundHandler((request, reply) => {
     return reply.code(404).send({ code: 'NOT_FOUND', message: 'Route not found', requestId: request.id });

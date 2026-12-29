@@ -168,6 +168,9 @@ model AppUser {
   @@map("app_user")
   uploadedAttachments Attachment[]
   attachmentAuditEvents AttachmentAuditEvent[]
+  evidenceVersions EvidenceVersion[]
+  evidenceEvents EvidenceEvent[]
+  evidenceDownloadAudits EvidenceDownloadAudit[]
 }
 model Role {
   code String @id
@@ -301,6 +304,7 @@ model ProjectProfile {
   // Partial unique system-kind constraint is in both handwritten SQL migrations.
   @@map("project_profile")
   attachments Attachment[]
+  evidenceRecords EvidenceRecord[]
 }
 model Customer {
   id String @id
@@ -437,6 +441,7 @@ model ProjectSku {
   @@index([org_id,sku_id],map: "project_sku_sku_idx")
   @@index([org_id,project_id,status,valid_from,valid_until_exclusive,sku_id],map: "project_sku_effective_idx")
   @@map("project_sku")
+  evidenceRecords EvidenceRecord[]
 }
 model SkuMasterAuditEvent {
   id String @id
@@ -523,6 +528,7 @@ model ProjectSupplier {
   @@index([org_id,supplier_id],map: "project_supplier_supplier_idx")
   @@index([org_id,project_id,status,valid_from,valid_until_exclusive,supplier_id],map: "project_supplier_effective_idx")
   @@map("project_supplier")
+  evidenceRecords EvidenceRecord[]
 }
 model SupplierManufacturer {
   org_id String
@@ -539,6 +545,7 @@ model SupplierManufacturer {
   @@index([org_id,manufacturer_id],map: "supplier_manufacturer_manufacturer_idx")
   @@index([org_id,supplier_id,status,valid_from,valid_until_exclusive,manufacturer_id],map: "supplier_manufacturer_effective_idx")
   @@map("supplier_manufacturer")
+  evidenceRecords EvidenceRecord[]
 }
 model PartyMasterAuditEvent {
   id String @id
@@ -666,6 +673,8 @@ model Attachment {
   @@unique([org_id,project_id,id,mime,byte_length])
   @@index([org_id,project_id,id],map:"attachment_project_idx")
   @@map("attachment")
+  evidenceVersions EvidenceVersion[]
+  @@unique([org_id,project_id,id,uploader_id],map:"attachment_owner_identity_idx")
 }
 model AttachmentAuditEvent {
   id String @id
@@ -697,4 +706,111 @@ model AttachmentCommand {
   audit AttachmentAuditEvent @relation(fields:[org_id,project_id,actor_id,operation,audit_id],references:[org_id,project_id,actor_id,operation,id],onDelete:Restrict,onUpdate:Restrict)
   @@id([org_id,actor_id,operation,idem_key])
   @@map("attachment_command")
+}
+
+
+// 00900: immutable registered evidence and version-specific review. SQL owns deferred cycles and transition guards.
+model EvidenceRecord {
+  id String @id
+  org_id String
+  project_id String
+  source_supplier_id String
+  scope_kind String
+  type String
+  manufacturer_id String?
+  sku_id String?
+  batch_no String?
+  production_date String?
+  initial_version BigInt
+  project ProjectProfile @relation(fields:[org_id,project_id],references:[org_id,project_id],onDelete:Restrict,onUpdate:Restrict)
+  supplier ProjectSupplier @relation(fields:[org_id,project_id,source_supplier_id],references:[org_id,project_id,supplier_id],onDelete:Restrict,onUpdate:Restrict)
+  channel SupplierManufacturer? @relation(fields:[org_id,source_supplier_id,manufacturer_id],references:[org_id,supplier_id,manufacturer_id],onDelete:Restrict,onUpdate:Restrict)
+  sku ProjectSku? @relation(fields:[org_id,project_id,sku_id],references:[org_id,project_id,sku_id],onDelete:Restrict,onUpdate:Restrict)
+  versions EvidenceVersion[] @relation("EvidenceRecordVersions")
+  initial EvidenceVersion @relation("EvidenceRecordInitial",fields:[org_id,project_id,id,initial_version],references:[org_id,project_id,record_id,version],onDelete:NoAction,onUpdate:NoAction)
+  @@unique([org_id,project_id,id])
+  @@index([org_id,project_id,id],map:"evidence_record_project_idx")
+  @@map("evidence_record")
+}
+model EvidenceVersion {
+  org_id String
+  project_id String
+  record_id String
+  version BigInt
+  maker_id String
+  attachment_id String
+  created_revision BigInt
+  document_no String
+  issuer String
+  issued_on String?
+  valid_from String?
+  end_date String?
+  end_boundary String?
+  end_exclusive String?
+  applicable_scope String
+  record EvidenceRecord @relation("EvidenceRecordVersions",fields:[org_id,project_id,record_id],references:[org_id,project_id,id],onDelete:Restrict,onUpdate:Restrict)
+  initialRecords EvidenceRecord[] @relation("EvidenceRecordInitial")
+  maker AppUser @relation(fields:[org_id,maker_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  attachment Attachment @relation(fields:[org_id,project_id,attachment_id,maker_id],references:[org_id,project_id,id,uploader_id],onDelete:Restrict,onUpdate:Restrict)
+  events EvidenceEvent[] @relation("EvidenceVersionEvents")
+  created EvidenceEvent @relation("EvidenceVersionCreation",fields:[org_id,project_id,record_id,version,created_revision],references:[org_id,project_id,record_id,version,revision],onDelete:NoAction,onUpdate:NoAction)
+  downloads EvidenceDownloadAudit[]
+  @@id([org_id,project_id,record_id,version])
+  @@unique([org_id,project_id,record_id,version,attachment_id])
+  @@index([org_id,project_id,attachment_id],map:"evidence_version_attachment_idx")
+  @@map("evidence_version")
+}
+model EvidenceEvent {
+  org_id String
+  project_id String
+  record_id String
+  version BigInt
+  revision BigInt
+  actor_id String
+  request_id String @unique
+  operation String
+  before_state String
+  after_state String
+  reason String?
+  occurred_ms BigInt
+  evidenceVersion EvidenceVersion @relation("EvidenceVersionEvents",fields:[org_id,project_id,record_id,version],references:[org_id,project_id,record_id,version],onDelete:Restrict,onUpdate:Restrict)
+  createdFor EvidenceVersion[] @relation("EvidenceVersionCreation")
+  actor AppUser @relation(fields:[org_id,actor_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  commands EvidenceCommand[]
+  @@id([org_id,project_id,record_id,revision])
+  @@unique([org_id,project_id,record_id,version,revision])
+  @@unique([org_id,project_id,actor_id,operation,record_id,version,revision])
+  @@index([org_id,project_id,record_id,version,revision],map:"evidence_event_version_revision_idx")
+  @@map("evidence_event")
+}
+model EvidenceCommand {
+  org_id String
+  project_id String
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  record_id String
+  version BigInt
+  revision BigInt
+  event EvidenceEvent @relation(fields:[org_id,project_id,actor_id,operation,record_id,version,revision],references:[org_id,project_id,actor_id,operation,record_id,version,revision],onDelete:Restrict,onUpdate:Restrict)
+  @@id([org_id,actor_id,operation,idem_key])
+  @@unique([org_id,project_id,record_id,revision])
+  @@map("evidence_command")
+}
+model EvidenceDownloadAudit {
+  id String @id
+  org_id String
+  project_id String
+  record_id String
+  version BigInt
+  attachment_id String
+  actor_id String
+  request_id String @unique
+  result String
+  occurred_ms BigInt
+  evidenceVersion EvidenceVersion @relation(fields:[org_id,project_id,record_id,version,attachment_id],references:[org_id,project_id,record_id,version,attachment_id],onDelete:Restrict,onUpdate:Restrict)
+  actor AppUser @relation(fields:[org_id,actor_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  @@index([org_id,project_id,record_id,version,id],map:"evidence_download_audit_record_idx")
+  @@map("evidence_download_audit")
 }

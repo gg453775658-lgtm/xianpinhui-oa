@@ -34,3 +34,7 @@ import {runEvidenceSuite,runEvidenceCapacity,runEvidenceUpgrade} from './core/ev
 test('PostgreSQL actual 00800 immutable safe evidence originals, scoped two-channel HTTP and offline copied references',async t=>runEvidenceSuite(t,await createPostgresFixture(),createPostgresFixture));
 test('PostgreSQL actual isolated bounded evidence store',async t=>runEvidenceCapacity(t,createPostgresFixture));
 test('PostgreSQL actual nonempty 00700 upgrade: existing records and precise OWNER/PURCHASER invalidation',async t=>runEvidenceUpgrade(t,await createPostgresFixture({throughWarehouse:true})));
+
+import {runRegisterSuite,runRegisterUpgrade} from './core/evidence-register-suite.mjs';
+test('PostgreSQL actual 00900 evidence register, independent review and verified version-bound original',async t=>runRegisterSuite(t,await createPostgresFixture(),createPostgresFixture));
+test('PostgreSQL populated 00800 to 00900 preservation and true 8/9 attachment manifest recovery',async t=>runRegisterUpgrade(t,await createPostgresFixture({throughEvidence:true}),createPostgresFixture));

@@ -1,4 +1,5 @@
 import {randomUUID,createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {authorize,projectAuthorizedRecord,type AuthenticatedSubject,type AccessGrant} from '../authorization.js';
 import {fieldBigInt,isUniqueViolation,type Transaction,type Database} from '../connection.js';
 import {sql} from '../sql.js';
@@ -16,10 +17,10 @@ function day():string{
 function id(value:unknown):string{if(typeof value!=='string'||value.length!==36||!UUID.test(value))throw new EvidenceError(400);return value;}
 function idem(value:unknown):string{if(typeof value!=='string'||value.length>128||!KEY.test(value)||/[\r\n]/.test(value))throw new EvidenceError(400);return value;}
 function text(v:unknown):string{if(typeof v!=='string')throw new EvidenceError(503);return v;}
-interface Attachment extends EvidenceObject {
+export interface Attachment extends EvidenceObject {
   readonly id:string;readonly orgId:string;readonly projectId:string;readonly uploaderId:string;readonly createdMs:string;readonly status:'UNVERIFIED';
 }
-function fromRow(row:Readonly<Record<string,unknown>>):Attachment {
+export function fromRow(row:Readonly<Record<string,unknown>>):Attachment {
   const d={id:id(row.id),orgId:id(row.org_id),projectId:id(row.project_id),uploaderId:id(row.uploader_id),objectKey:text(row.object_key),sha256:text(row.sha256),byteLength:Number(fieldBigInt(row.byte_length)),mime:row.mime,createdMs:fieldBigInt(row.created_ms).toString(),status:row.status};
   if(d.objectKey.length!==64||!HEX.test(d.objectKey)||d.sha256.length!==64||!HEX.test(d.sha256)||!isEvidenceMime(d.mime)||!Number.isSafeInteger(d.byteLength)||d.byteLength<1||d.byteLength>8*1024*1024||d.status!=='UNVERIFIED'||BigInt(d.createdMs)<0n||BigInt(d.createdMs)>8640000000000000n)throw new EvidenceError(503);
   return Object.freeze({...d,mime:d.mime,status:d.status});
@@ -146,25 +147,49 @@ export class EvidenceAttachments {
 // No HTTP, no full DB snapshot or production switch. The caller must stop both isolated fixture apps.
 const OFFLINE='ISOLATED_TEST_ONLY';
 interface SchemaEntry {readonly name:string;readonly checksum:string}
-export interface EvidenceManifest {
-  readonly format:'XPH_EVIDENCE_V1';readonly schema:readonly SchemaEntry[];
-  readonly waterpoint:string;readonly objects:readonly Attachment[];
+interface AttachmentManifestBase {
+  readonly schema:readonly SchemaEntry[];readonly waterpoint:string;readonly objects:readonly Attachment[];
 }
+interface EvidenceBinding {readonly orgId:string;readonly projectId:string;readonly recordId:string;readonly version:string;readonly attachmentId:string;readonly makerId:string}
+export type EvidenceManifest=(AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V1'})|
+  (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V2';readonly bindings:readonly EvidenceBinding[]});
 interface EvidenceReconciliation {readonly missingIds:readonly string[];readonly corruptIds:readonly string[];readonly orphanKeys:readonly string[]}
+const SUPPORTED_HISTORY=[
+  '20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer',
+  '20261230000500_core_sku_unit','20261230000600_core_supplier_manufacturer','20261230000700_core_warehouse_master',
+  '20261230000800_core_evidence_attachment','20261230000900_core_evidence_register_review',
+] as const;
 async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
+  // Read known local immutable migration SQL outside the DB transaction; no manifest-supplied paths.
+  const supported=SUPPORTED_HISTORY.map(name=>({name,checksum:createHash('sha256').update(readFileSync(new URL('../../prisma/'+db.dialect+'/migrations/'+name+'/migration.sql',import.meta.url))).digest('hex')}));
   return db.transaction(async tx=>{
     const history=await tx.query(sql`SELECT migration_name,checksum,finished_at,rolled_back_at FROM _prisma_migrations ORDER BY migration_name`);
     const schema=history.map(r=>{
       const name=text(r.migration_name),checksum=text(r.checksum);
-      if(!HEX.test(checksum)||r.finished_at===null||r.rolled_back_at!==null)throw new EvidenceError(503);
+      if(checksum.length!==64||!HEX.test(checksum)||r.finished_at==null||r.rolled_back_at!==null)throw new EvidenceError(503);
       return {name,checksum};
     });
-    if(schema.length!==8||schema[7]?.name!=='20261230000800_core_evidence_attachment')throw new EvidenceError(503);
+    if(![8,9].includes(schema.length)||schema.some((m,i)=>m.name!==supported[i]?.name||m.checksum!==supported[i]?.checksum))throw new EvidenceError(503);
     const rows=await tx.query(sql`SELECT * FROM attachment ORDER BY id LIMIT 129`);
     if(rows.length>128)throw new EvidenceError(503);
     const objects=rows.map(fromRow);
     if(objects.reduce((sum,a)=>sum+a.byteLength,0)>64*1024*1024)throw new EvidenceError(503);
-    return {format:'XPH_EVIDENCE_V1',schema,waterpoint:createHash('sha256').update(JSON.stringify({schema,objects})).digest('hex'),objects};
+    if(schema.length===8)return {format:'XPH_EVIDENCE_V1',schema,waterpoint:createHash('sha256').update(JSON.stringify({schema,objects})).digest('hex'),objects};
+    const versions=await tx.query(sql`SELECT v.org_id,v.project_id,v.record_id,v.version,v.attachment_id,v.maker_id,
+      a.id AS actual_attachment_id,r.id AS actual_record_id
+      FROM evidence_version v
+      LEFT JOIN evidence_record r ON r.org_id=v.org_id AND r.project_id=v.project_id AND r.id=v.record_id
+      LEFT JOIN attachment a ON a.org_id=v.org_id AND a.project_id=v.project_id AND a.id=v.attachment_id AND a.uploader_id=v.maker_id
+      ORDER BY v.org_id,v.project_id,v.record_id,v.version LIMIT 2049`);
+    if(versions.length>2048)throw new EvidenceError(503);
+    const stored=new Map(objects.map(a=>[a.id,a]));
+    const bindings=versions.map(r=>{
+      const b={orgId:id(r.org_id),projectId:id(r.project_id),recordId:id(r.record_id),version:fieldBigInt(r.version).toString(),attachmentId:id(r.attachment_id),makerId:id(r.maker_id)};
+      const a=stored.get(b.attachmentId);
+      if(BigInt(b.version)<1n||r.actual_record_id!==b.recordId||r.actual_attachment_id!==b.attachmentId||!a||a.orgId!==b.orgId||a.projectId!==b.projectId||a.uploaderId!==b.makerId)throw new EvidenceError(503);
+      return b;
+    });
+    return {format:'XPH_EVIDENCE_V2',schema,waterpoint:createHash('sha256').update(JSON.stringify({schema,objects,bindings})).digest('hex'),objects,bindings};
   });
 }
 function fixtureOnly(db:Database,store:EvidenceFixtureStore,confirm:string):void{
