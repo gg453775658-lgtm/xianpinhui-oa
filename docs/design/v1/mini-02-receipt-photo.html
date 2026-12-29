@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · 采购验收拍照 (375px) [示例] - 鲜品荟 OA (design-v1)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 微信小程序 375px 原型]</strong>
+      本页体现生产日期校验、厂家检测报告拍照上传及 <strong>上传报告 ≠ 审核通过（保持待复核隔离）</strong> 架构红线。
+    </div>
+    <div class="mono">design-v1 | mini-02-receipt-photo.html</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>小程序端 (375px)：</strong>
+      <a href="./mini-01-home.html">M1 工作台</a> ·
+      <a href="./mini-02-receipt-photo.html" class="fw-700">[M2 验收拍照]</a> ·
+      <a href="./mini-03-stockout-scan.html">M3 扫码出库</a> ·
+      <a href="./mini-04-project.html">M4 查项目账</a>
+      <span class="text-muted">|</span>
+      <strong>电脑端对应页：</strong>
+      <a href="./web-02-purchase-receipt.html">web-02 采购制单与验收</a>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px 视口">
+      <div class="wx-statusbar">
+        <span>09:48</span>
+        <span>4G · 96%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">&lt; 采购到货验收拍照 [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 状态覆盖：隔离提示条 (Quarantine - 上传文件不等于审核通过) -->
+        <div class="alert-bar alert-quarantine" style="padding:8px 10px;font-size:11px;">
+          <div>
+            <strong>[状态：隔离灰 Quarantine · 待质控复核]</strong><br>
+            随货检疫报告照片已上传，但<strong>传文件 ≠ 审核通过</strong>！当前状态为 <strong>【已上传·待复核】</strong>，入库后强制锁入 <strong>隔离桶 (QUARANTINE)</strong>，独立复核通过前严禁出库。
+          </div>
+        </div>
+
+        <!-- 验收关联单与货品信息（仓库视角：完全脱敏采购单价与金额！） -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>关联采购单：PO-202612-018</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">验收货品</span>
+            <span class="v fw-700">[示例] 冷鲜猪后腿肉 10kg/箱</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">渠道供应商</span>
+            <span class="v">[示例] 广西桂粮综合商贸</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">实际生产厂家 <span class="req"></span></span>
+            <span class="v">[示例] 南宁宏达肉联加工厂 <span class="badge badge-ok">证有效</span></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">收货仓库 / 采购单价</span>
+            <span class="v">江南主仓 | <span style="color:var(--color-text-muted);font-style:italic;">[仓库DTO不含价格]</span></span>
+          </div>
+        </div>
+
+        <!-- 批次、日期与实收/拒收录入表单 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>批次效期与实收登记</span>
+            <span class="badge badge-info">每次收货新成本层</span>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div class="field">
+              <label class="req" style="font-size:12px;">真实厂家批号 (包装原喷码)</label>
+              <input class="input mono" type="text" value="LOT-20261227-M2 [示例]">
+              <span class="field-hint">红线：若喷码污损未知须转“暂收保管”，严禁编造内部批号冒充</span>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div class="field">
+                <label class="req" style="font-size:12px;">生产日期</label>
+                <input class="input mono" type="text" value="2026-12-27">
+              </div>
+              <div class="field">
+                <label class="req" style="font-size:12px;">进货日期</label>
+                <input class="input mono" type="text" value="2026-12-29">
+              </div>
+            </div>
+            <div class="field-hint text-ok" style="margin-top:-4px;">
+              ✓ 校验通过：生产日期 (12-27) ≤ 进货日期 (12-29)
+            </div>
+
+            <div class="field">
+              <label class="req" style="font-size:12px;">包装有效至 (含当日 inclusive_date)</label>
+              <input class="input mono" type="text" value="2027-01-10">
+              <span class="field-hint">系统自动折算受控截止时刻：<span class="mono">2027-01-11 00:00</span>；描述模糊则隔离</span>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div class="field">
+                <label class="req" style="font-size:12px;">实收数量 (箱)</label>
+                <input class="input num" type="text" value="30.000">
+              </div>
+              <div class="field">
+                <label style="font-size:12px;color:var(--color-danger-text);">现场拒收量 (破损)</label>
+                <input class="input num" style="border-color:var(--color-danger-border);color:var(--color-danger-text);" type="text" value="5.000">
+              </div>
+            </div>
+            <div class="field-hint" style="margin-top:-4px;">
+              计划 35.000 箱 = 实收 30.000 + 破损拒收 5.000（拒收部分不入库、不生 AP）
+            </div>
+          </div>
+        </div>
+
+        <!-- 厂家报告与实物标签拍照上传区 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>原证拍照上传 (受控鉴权存储)</span>
+            <span class="badge badge-quarantine">已传 · 待复核</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+            <div style="border:1px solid var(--color-border-strong);border-radius:4px;padding:8px;background:#f8fafc;font-size:11px;">
+              <div class="fw-700">[图1] 动检合格证 [示例]</div>
+              <div class="mono text-muted" style="font-size:10px;margin:3px 0;">sha256: 4a8e...c120 (JPG)</div>
+              <span class="badge badge-quarantine">状态：待独立质控复核</span>
+            </div>
+            <div style="border:1px dashed var(--color-brand-700);border-radius:4px;padding:8px;background:var(--color-brand-50);font-size:11px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;color:var(--color-brand-800);font-weight:600;">
+              <span>+ 补拍外箱喷码 / 破损照</span>
+              <span style="font-size:10px;font-weight:400;color:var(--color-text-muted);margin-top:2px;">校验真实文件头·限10MB</span>
+            </div>
+          </div>
+          <div style="font-size:11px;color:var(--color-text-muted);line-height:1.4;">
+            相机权限按需申请：若设备拒绝相机授权，支持降级从本地受控相册选图或先保存暂收记录。所有附件通过内部对象键鉴权读取，无公开 URL。
+          </div>
+        </div>
+
+        <!-- 提交操作按钮组 -->
+        <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:4px;">
+          <button type="button" class="btn btn-primary btn-disabled" style="height:38px;width:100%;" disabled>
+            提交隔离验收登记 (锁入 QUARANTINE) [示例禁过账]
+          </button>
+          <button type="button" class="btn" style="height:34px;width:100%;">
+            批号/权属未明 → 仅登记【暂收保管】(不入库/不生AP) [示例]
+          </button>
+        </div>
+      </div>
+
+      <nav class="wx-tabbar">
+        <a href="./mini-01-home.html"><span>○</span><span>工作台</span></a>
+        <a href="./mini-02-receipt-photo.html" class="active"><span>●</span><span>验收拍照</span></a>
+        <a href="./mini-03-stockout-scan.html"><span>○</span><span>扫码出库</span></a>
+        <a href="./mini-04-project.html"><span>○</span><span>查项目账</span></a>
+      </nav>
+    </div>
+
+    <!-- 每页必含：底部交互注释与六角色字段差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-02-receipt-photo 采购验收拍照 · 375px）</span>
+        <span class="mono">对应架构文档：01-ADR03/04 · 03-正向事件1~2 · 04-附件与相机权限</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 关键操作与现场防呆机制：</strong>
+          <ul>
+            <li><strong>上传报告 ≠ 放行可售：</strong>仓管员或采购员在手机端拍传厂家检测报告/动检证后，证据状态仅变为 <code>PENDING_REVIEW（已上传·待复核）</code>，且页面置顶展示<strong>隔离灰提示条</strong>。未经另一名有权限的质控/行政人员复核通过前，该批库存固定落在 <code>QUARANTINE</code> 隔离桶。</li>
+            <li><strong>相机降级与附件安全：</strong>按需请求微信相机权限，用户拒绝后不白屏卡死，允许手工录入关键批次信息转暂收待补；上传附件服务端校验真实 MIME/文件头与 SHA256，使用内部对象键存储而非原始文件名，下载需再次鉴权。</li>
+            <li><strong>状态覆盖定位：</strong>手机视口内完整呈现 <strong>【隔离态 Quarantine】</strong>（报告待复核隔离提示条与锁入隔离桶提交态）及 <strong>【拒绝/拒收态】</strong>（5.000 箱现场破损拒收不入库记录）。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>小程序验收拍照页可执行动作与可见字段</th>
+                <th>必须隐藏 / 拒绝项</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>仓库</strong></td>
+                <td>在授权仓录入真实厂家批号、生产日/进货日/到期日、实收与拒收数量，拍照上传随货报告与破损照片</td>
+                <td><strong>成本彻底脱敏：</strong>页面及接口返回体均不含采购单价 <code>price_e4</code>、行金额及应付 AP；无权复核通过报告</td>
+              </tr>
+              <tr>
+                <td><strong>采购</strong></td>
+                <td>可为本人职责采购单远程补传电子版/拍照版厂家检测报告（状态进待复核）</td>
+                <td>不可代替仓库登记实物到货数量；<strong>禁止自审自己上传的报告</strong></td>
+              </tr>
+              <tr>
+                <td><strong>行政 / 独立质控</strong></td>
+                <td>审阅已上传的报告原图与生产批号/有效期一致性（M1 主要在 Web 端复核）</td>
+                <td><strong>不授财权：</strong>隐藏采购单价、成本金额与供应商应付余额</td>
+              </tr>
+              <tr>
+                <td><strong>老板 / 财务</strong></td>
+                <td>可调阅验收现场照片与拒收证据链</td>
+                <td><strong>老板亦不可特批跳过报告复核</strong>直接将缺证/待核批次改为合格可售</td>
+              </tr>
+              <tr>
+                <td><strong>业务员</strong></td>
+                <td><strong>无本页访问权（403 默认拒绝）</strong></td>
+                <td>隔离上游供应商与采购验收信息</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

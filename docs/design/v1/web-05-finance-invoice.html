@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>财务收付核销与发票勾稽额度 [示例] - 鲜品荟 OA (design-v1)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 仅内账凭证登记]</strong>
+      本页不发起任何真实网银转账指令、不替代税控开票操作；全部往来、回单与发票号均为 <strong>[示例]</strong> 数据，演示态禁止正式过账。
+    </div>
+    <div class="mono">基线: arch-v1.1 (ADR-05/07/08) | design-v1 (2026-12-30)</div>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v1 [示例]</span>
+      </div>
+      <div class="nav-group-title">电脑端核心原型 (Web)</div>
+      <ul class="nav-list">
+        <li><a href="./web-01-dashboard.html"><span>01 工作台</span><span class="nav-badge">7</span></a></li>
+        <li><a href="./web-02-purchase-receipt.html"><span>02 采购制单与验收</span><span class="nav-badge">3</span></a></li>
+        <li><a href="./web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="./web-04-import-delivery.html"><span>04 观麦导入与送货单</span><span class="nav-badge">2</span></a></li>
+        <li><a href="./web-05-finance-invoice.html" class="active"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="./web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+      </ul>
+      <div class="nav-group-title">微信小程序原型 (375px)</div>
+      <ul class="nav-list">
+        <li><a href="./mini-01-home.html"><span>M1 小程序工作台</span></a></li>
+        <li><a href="./mini-02-receipt-photo.html"><span>M2 采购验收拍照</span></a></li>
+        <li><a href="./mini-03-stockout-scan.html"><span>M3 扫码出库核验</span></a></li>
+        <li><a href="./mini-04-project.html"><span>M4 查项目账(移动端)</span></a></li>
+      </ul>
+      <div class="sidebar-footer">
+        唯一勾稽目标：AR/AP 原子项 (open_item)<br>
+        双轨独立计量：现金核销 ≠ 发票额度
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>财务收付核销 + 发票勾稽双轨额度管理</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-info">会计期：2026-12 (OPEN 开放期 · 已关闭期禁回写)</span>
+        </div>
+        <div class="topbar-meta">
+          <span class="badge badge-ok">试算校验：收款登记总额 = 已核销 + 未核预收</span>
+          <span class="text-muted mono">当前操作角色：苏财务 [示例]</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖：超额态 Over-limit / Exceeded (HTTP 422 发票超额勾稽拒绝) -->
+        <div class="alert-bar alert-danger">
+          <div>
+            <strong>[状态示例：超额拒绝 Over-limit · HTTP 422 额度越界阻断]</strong>
+            尝试将蓝字发票 <span class="mono">INV-202612-908812 [示例]</span>（项目甲分录行金额 <strong>¥18,000.00</strong>）勾稽至应收原子项 <span class="mono">AR-202612-008</span> 被拒绝：该应收原子项签收原额 <span class="mono">¥84,000.00</span>，历史已勾稽发票 <span class="mono">¥72,000.00</span>，<strong>当前剩余可勾稽发票额度仅为 ¥12,000.00（本次超额 ¥6,000.00）</strong>。双端均不得超额，事务已拦截。
+          </div>
+          <span class="mono">err: INVOICE_MATCH_QUOTA_EXCEEDED</span>
+        </div>
+
+        <!-- 4 列财务与票据双轨汇总 KPI -->
+        <section class="grid-4">
+          <div class="kpi-card kpi-brand">
+            <div class="kpi-label">
+              <span>未核销应收 AR 余额 (已签收确权)</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">¥186,420.00</div>
+            <div class="kpi-sub">仅含签收过账生成 AR；发运在途 ¥24,860.00 未签收不入此列</div>
+          </div>
+
+          <div class="kpi-card kpi-ok">
+            <div class="kpi-label">
+              <span>未核收款 · 项目预收余额 (单列)</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">¥15,000.00</div>
+            <div class="kpi-sub">客户多付或未指明部分单列项目预收，<strong>严禁计入当期收入或跨项目挪用</strong></div>
+          </div>
+
+          <div class="kpi-card kpi-warn">
+            <div class="kpi-label">
+              <span>应收 AR 剩余待开票勾稽额度</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">¥70,500.00</div>
+            <div class="kpi-sub">与现金核销独立统计（已收齐现金但未开票项仍保留待开票额度）</div>
+          </div>
+
+          <div class="kpi-card kpi-quarantine">
+            <div class="kpi-label">
+              <span>未核销供应商应付 AP (含确权隔离)</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">¥60,840.00</div>
+            <div class="kpi-sub">含金样 AP ¥55.00 (C批隔离补证释放转可售时<strong>不再重复生 AP</strong>)</div>
+          </div>
+        </section>
+
+        <!-- 主表一：应收/应付原子债权债务项 (open_item) —— 现金核销与发票额度并列双轨大表 -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              一、应收/应付原子债权债务台账 (<span class="mono">open_item</span> · 发票金额勾稽唯一合法目标)
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <div class="filter-group">
+              <span class="badge badge-quarantine">订单/送货单/银行回单仅作只读引用，不承载二次额度</span>
+            </div>
+          </div>
+
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>原子项 ID / 方向</th>
+                  <th>归属项目 / 往来主体</th>
+                  <th>只读关联证据引用<br>(订单/送货/签收/入库)</th>
+                  <th>发生日 / 到期日</th>
+                  <th class="num">确认原额<br>(退折冲减后净基数)</th>
+                  <th class="num">【轨道A：现金核销】<br>已核金额 / 未核余额</th>
+                  <th class="num">【轨道B：发票勾稽】<br>已勾稽额 / 剩余额度</th>
+                  <th>状态与受控操作 (已过账禁删改)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- 行 1：架构金样 AR-GOLD-001 (收款 20+40 已清，发票 30+30 已清) -->
+                <tr>
+                  <td class="mono">
+                    <strong>AR-GOLD-001</strong><br>
+                    <span class="badge badge-info">应收 AR</span>
+                  </td>
+                  <td>
+                    [示例] 项目甲 (PRJ-2026-A)<br>
+                    <span class="text-muted">客: [示例] 南宁市第一中学</span>
+                  </td>
+                  <td class="mono text-muted">
+                    [只读] SO-GOLD-01<br>
+                    [只读] DLV-GOLD-01 / SIG-01
+                  </td>
+                  <td class="mono">
+                    2026-12-26<br>
+                    到期 2027-01-25
+                  </td>
+                  <td class="num"><strong>¥60.00</strong><br><span class="text-muted">(12件×¥5.00)</span></td>
+                  <td class="num">
+                    已核: ¥60.00 (20+40)<br>
+                    <strong class="text-ok">未核: ¥0.00</strong>
+                    <div class="quota-bar"><div class="quota-fill-cash" style="width:100%;"></div></div>
+                  </td>
+                  <td class="num">
+                    已勾: ¥60.00 (30+30)<br>
+                    <strong class="text-ok">剩余: ¥0.00</strong>
+                    <div class="quota-bar"><div class="quota-fill-inv" style="width:100%;"></div></div>
+                  </td>
+                  <td>
+                    <span class="badge badge-ok">现金已结清 · 发票已满额</span><br>
+                    <span class="text-muted">金样对账基准 · 纠错仅走反核销/红字负匹配</span>
+                  </td>
+                </tr>
+
+                <!-- 行 2：超额拒绝演示目标项 AR-202612-008 -->
+                <tr class="row-danger">
+                  <td class="mono">
+                    <strong>AR-202612-008</strong><br>
+                    <span class="badge badge-info">应收 AR</span>
+                  </td>
+                  <td>
+                    [示例] 项目甲 (PRJ-2026-A)<br>
+                    <span class="text-muted">客: [示例] 南宁市第一中学</span>
+                  </td>
+                  <td class="mono text-muted">
+                    [只读] SO-202612-041<br>
+                    [只读] SIG-202612-041 (实签确认)
+                  </td>
+                  <td class="mono">
+                    2026-12-18<br>
+                    到期 2027-01-17
+                  </td>
+                  <td class="num"><strong>¥84,000.00</strong></td>
+                  <td class="num">
+                    已核: ¥50,000.00<br>
+                    <strong>未核: ¥34,000.00</strong>
+                    <div class="quota-bar"><div class="quota-fill-cash" style="width:59.5%;"></div></div>
+                  </td>
+                  <td class="num">
+                    已勾: ¥72,000.00<br>
+                    <strong class="text-danger">剩余: ¥12,000.00</strong>
+                    <div class="quota-bar"><div class="quota-fill-over" style="width:85.7%;"></div></div>
+                  </td>
+                  <td>
+                    <span class="badge badge-danger">发票超额拦截中 (申请¥18,000 &gt; 剩¥12,000)</span><br>
+                    <span class="text-muted">现金与开票进度不同步属正常双轨态</span>
+                  </td>
+                </tr>
+
+                <!-- 行 3：已收齐款项但尚未开票（证明现金核销不等于发票勾稽） -->
+                <tr>
+                  <td class="mono">
+                    <strong>AR-202612-012</strong><br>
+                    <span class="badge badge-info">应收 AR</span>
+                  </td>
+                  <td>
+                    [示例] 项目乙 (PRJ-2026-B)<br>
+                    <span class="text-muted">客: [示例] 某机关后勤服务中心</span>
+                  </td>
+                  <td class="mono text-muted">
+                    [只读] SO-202612-046<br>
+                    [只读] SIG-202612-046
+                  </td>
+                  <td class="mono">
+                    2026-12-22<br>
+                    到期 2027-01-21
+                  </td>
+                  <td class="num"><strong>¥28,500.00</strong></td>
+                  <td class="num">
+                    已核: ¥28,500.00<br>
+                    <strong class="text-ok">未核: ¥0.00</strong>
+                    <div class="quota-bar"><div class="quota-fill-cash" style="width:100%;"></div></div>
+                  </td>
+                  <td class="num">
+                    已勾: ¥0.00<br>
+                    <strong class="text-warn">剩余: ¥28,500.00</strong>
+                    <div class="quota-bar"><div class="quota-fill-inv" style="width:0%;"></div></div>
+                  </td>
+                  <td>
+                    <span class="badge badge-warn">款已收齐 · 票未开(待勾稽)</span><br>
+                    <span class="text-muted">禁与项目甲回单或发票交叉借额度</span>
+                  </td>
+                </tr>
+
+                <!-- 行 4：架构金样供应商应付 AP-GOLD-001 (¥55.00 含 C 批隔离 ¥5.00) -->
+                <tr>
+                  <td class="mono">
+                    <strong>AP-GOLD-001</strong><br>
+                    <span class="badge badge-quarantine">应付 AP</span>
+                  </td>
+                  <td>
+                    公共备货池 COMMON_POOL<br>
+                    <span class="text-muted">供: [示例] 桂南乳业渠道商</span>
+                  </td>
+                  <td class="mono text-muted">
+                    [只读] PO-GOLD-01<br>
+                    [只读] SIN-GOLD-01 (入库过账)
+                  </td>
+                  <td class="mono">
+                    2026-12-20<br>
+                    到期 2027-01-19
+                  </td>
+                  <td class="num"><strong>¥55.00</strong><br><span class="text-muted">(A20+B30+C隔离5)</span></td>
+                  <td class="num">
+                    已核: ¥0.00<br>
+                    <strong>未核: ¥55.00</strong>
+                    <div class="quota-bar"><div class="quota-fill-cash" style="width:0%;"></div></div>
+                  </td>
+                  <td class="num">
+                    已勾进项: ¥0.00<br>
+                    <strong>剩余: ¥55.00</strong>
+                    <div class="quota-bar"><div class="quota-fill-inv" style="width:0%;"></div></div>
+                  </td>
+                  <td>
+                    <span class="badge badge-info">采购入库已确权一次 AP</span><br>
+                    <span class="text-muted">C批补报告放行仅转可售桶，<strong>AP 恒为 ¥55.00</strong></span>
+                  </td>
+                </tr>
+
+                <!-- 行 5：大额粮油采购应付 AP -->
+                <tr>
+                  <td class="mono">
+                    <strong>AP-202612-015</strong><br>
+                    <span class="badge badge-quarantine">应付 AP</span>
+                  </td>
+                  <td>
+                    公共备货池 COMMON_POOL<br>
+                    <span class="text-muted">供: [示例] 广西桂粮商贸有限公司</span>
+                  </td>
+                  <td class="mono text-muted">
+                    [只读] PO-202612-015<br>
+                    [只读] SIN-202612-015
+                  </td>
+                  <td class="mono">
+                    2026-12-15<br>
+                    到期 2027-01-14
+                  </td>
+                  <td class="num"><strong>¥60,785.00</strong></td>
+                  <td class="num">
+                    已核: ¥40,000.00<br>
+                    <strong>未核: ¥20,785.00</strong>
+                    <div class="quota-bar"><div class="quota-fill-cash" style="width:65.8%;"></div></div>
+                  </td>
+                  <td class="num">
+                    已勾进项: ¥60,785.00<br>
+                    <strong class="text-ok">剩余: ¥0.00</strong>
+                    <div class="quota-bar"><div class="quota-fill-inv" style="width:100%;"></div></div>
+                  </td>
+                  <td>
+                    <span class="badge badge-ok">进项专票已满额勾稽</span><br>
+                    <span class="text-muted">待付尾款 ¥20,785.00 (仅登记付款回单)</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 下半区双栏：左「一笔回单多项目显式拆分核销」，右「发票勾稽与超额阻断表单」 -->
+        <div class="grid-2">
+          <!-- 左栏：银行回单登记与一收多项目拆分 -->
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                二、银行回单多项目拆分与核销 (<span class="mono">cash_entry + project_parts</span>)
+                <span class="demo-tag">[示例]</span>
+              </h2>
+              <span class="badge badge-quarantine">仅录凭证 · 不发银行转账</span>
+            </div>
+            <div class="panel-body">
+              <div style="font-size:12px;margin-bottom:10px;padding:8px;background:var(--color-bg-subtle);border:1px solid var(--color-border-subtle);">
+                <strong>回单登记号：</strong><span class="mono">CSH-202612-033 [示例]</span> |
+                <strong>打款客户：</strong>[示例] 南宁市第一中学 |
+                <strong>到账总额：</strong><strong class="mono">¥65,000.00</strong><br>
+                <span class="text-muted">规则 (ADR-07)：一笔收款涉多项目或含余款时，必须在同一回单总额内先拆项目行，禁止跨项目/跨往来挪用余额。</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>拆分行</th>
+                      <th>指定项目 <span class="req"></span></th>
+                      <th class="num">拆分金额 <span class="req"></span></th>
+                      <th>核销目标 / 预收落位</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">#P1</td>
+                      <td>[示例] 项目甲 (<span class="mono">PRJ-2026-A</span>)</td>
+                      <td class="num">¥50,000.00</td>
+                      <td>已核销 <span class="mono">AR-202612-008</span> <span class="badge badge-ok">同币/同客/同项目</span></td>
+                    </tr>
+                    <tr>
+                      <td class="mono">#P2</td>
+                      <td>[示例] 项目甲 (<span class="mono">PRJ-2026-A</span>)</td>
+                      <td class="num">¥15,000.00</td>
+                      <td>转入<strong>项目甲专用预收款</strong> <span class="mono">PRE-AR-09</span> (不计新收入)</td>
+                    </tr>
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colspan="2">项目拆分汇总（必须 ≤ 回单总额 ¥65,000.00）</td>
+                      <td class="num text-ok">¥65,000.00</td>
+                      <td>未拆待认领余额：¥0.00</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- 右栏：发票登记与原子项勾稽（超额拒绝表单现场态） -->
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                三、发票登记与原子项勾稽 (<span class="mono">invoice + invoice_match</span>)
+                <span class="demo-tag">[示例]</span>
+              </h2>
+              <span class="badge badge-danger">当前校验：422 超额拒绝</span>
+            </div>
+            <div class="panel-body">
+              <div class="form-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+                <div class="field">
+                  <label class="req">发票号码 + 代码(归一化)</label>
+                  <input class="input mono" type="text" value="26952000000090881288 [示例]" readonly>
+                  <span class="field-hint">号码+代码+开票方+票制全局唯一；不代税控开票</span>
+                </div>
+                <div class="field">
+                  <label class="req">发票项目税率行总额</label>
+                  <input class="input num" type="text" value="¥18,000.00 (项目甲 · 9%税率行)" readonly>
+                  <span class="field-hint">票面明确税额以实票登记为准，差异待核不擅改</span>
+                </div>
+                <div class="field">
+                  <label class="req">唯一勾稽目标 (仅限 open_item)</label>
+                  <select class="input">
+                    <option selected>AR-202612-008 (项目甲 | 剩余可勾稽票额: ¥12,000.00) [示例]</option>
+                  </select>
+                  <span class="field-hint">只读关联引用: SO-202612-041 / SIG-202612-041 (不扣二次额度)</span>
+                </div>
+                <div class="field">
+                  <label class="req">本次申请勾稽价税金额</label>
+                  <input class="input num" style="border-color:var(--color-danger-border);background:#fff5f5;color:var(--color-danger-text);font-weight:700;" type="text" value="¥18,000.00">
+                  <span class="field-hint" style="color:var(--color-danger-text);font-weight:600;">
+                    阻断：超出目标 AR 剩余额度 ¥12,000.00 达 ¥6,000.00！
+                  </span>
+                </div>
+              </div>
+              <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="text-muted" style="font-size:12px;">
+                  提示：多出的 ¥6,000.00 须勾稽同客户同项目下另一未满额 AR 原子项，禁止单点超额。
+                </span>
+                <button type="button" class="btn btn-primary btn-disabled" disabled>
+                  提交发票勾稽 POST /invoices/:id/matches (超额已阻断)
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 每页必含：底部交互注释与六角色字段差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-05-finance-invoice 财务核销与发票勾稽）</span>
+            <span class="mono">对应架构文档：01-ADR07/08 · 02-open_item/invoice · 03-正向事件6~7</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 关键操作与账务不变量：</strong>
+              <ul>
+                <li><strong>唯一勾稽靶点（防多单重核）：</strong>发票行勾稽（<code>invoice_match</code>）的唯一外键目标是 <code>open_item</code>（应收 AR / 应付 AP 原子债权债务项或其批准冲减行）。销售订单、送货单、银行回单在界面上仅显示为 <code>[只读]</code> 证据引用，绝不允许既在订单上核一遍发票、又在送货单或回款单上核同一张发票。</li>
+                <li><strong>双轨额度正交统计：</strong>每个 <code>open_item</code> 分别维护「现金核销余额」与「发票勾稽余额」。先收款后开票、先开票后收款、部分收款全额开票均互不覆盖；任一轨道两端均执行非负不超额事务约束。</li>
+                <li><strong>解消与红冲不删历史：</strong>已过账核销或发票匹配禁止 <code>DELETE</code> 或直接改数字；反核销/取消勾稽均通过写入带审计原因的<strong>负匹配冲减记录</strong>实现，红字发票须通过 <code>red_invoice_ref</code> 关联原蓝票与原业务冲减项；已锁账期禁止回写。</li>
+                <li><strong>状态覆盖定位：</strong>本页显式呈现 <strong>【超额态 Over-limit 422】</strong>（顶部告警条 + 行 <code>AR-202612-008</code> 红框拦截申请 ¥18,000.00 &gt; 剩余额度 ¥12,000.00）。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>财务核销与发票页权限</th>
+                    <th>必须拒绝与越权隔离边界</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>财务</strong></td>
+                    <td>登记银行收付回单、执行一收多项目拆分、AR/AP 核销与反核销、登记进销项发票并勾稽额度、锁账期检查</td>
+                    <td>不发起真实网银转账、不代替税控系统开票、不可自授管理员权限、不可越过锁账期直接回改历史分录</td>
+                  </tr>
+                  <tr>
+                    <td><strong>老板</strong></td>
+                    <td>全公司 AR/AP 双轨额度只读审阅、高敏跨期调整或大额冲正审批</td>
+                    <td>遵循制审过账分离，不直接篡改已过账核销明细</td>
+                  </tr>
+                  <tr>
+                    <td><strong>业务员</strong></td>
+                    <td><strong>无核销与发票勾稽写权限；</strong>仅可在项目账页只读查看本人授权项目的应收/已收/已开进度</td>
+                    <td>403 拒绝访问本财务核销操作台、拒绝查看供应商应付 AP 及他项目客户回款</td>
+                  </tr>
+                  <tr>
+                    <td><strong>采购</strong></td>
+                    <td>仅在采购视角只读查看本人职责采购单对应的应付 AP 与进项票进度</td>
+                    <td>403 拒绝查看客户销售应收 AR、公司现金池余额及执行财务核销过账</td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库 / 行政</strong></td>
+                    <td><strong>无本页访问权（403 默认拒绝）</strong></td>
+                    <td>仓库与成本/资金彻底隔离；<strong>行政不授财权</strong>，不可查看任何付款回单、总账分录或发票台账</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

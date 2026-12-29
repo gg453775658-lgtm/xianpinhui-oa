@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · 扫码出库核验 (375px) [示例] - 鲜品荟 OA (design-v1)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 微信小程序 375px 原型]</strong>
+      本页体现 FEFO 批次指引、扫码命中隔离/过期批次 <strong>422 硬阻断（无特批）</strong>、冷库<strong>弱网</strong>暂存及<strong>出库只转在途不生应收</strong>红线。
+    </div>
+    <div class="mono">design-v1 | mini-03-stockout-scan.html</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>小程序端 (375px)：</strong>
+      <a href="./mini-01-home.html">M1 工作台</a> ·
+      <a href="./mini-02-receipt-photo.html">M2 验收拍照</a> ·
+      <a href="./mini-03-stockout-scan.html" class="fw-700">[M3 扫码出库]</a> ·
+      <a href="./mini-04-project.html">M4 查项目账</a>
+      <span class="text-muted">|</span>
+      <strong>电脑端对应页：</strong>
+      <a href="./web-03-batch-stock.html">web-03 仓库批次库存(FEFO)</a>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px 视口">
+      <div class="wx-statusbar">
+        <span>10:15</span>
+        <span>2G/弱网 · 84%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">&lt; 扫码出库核验 [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 状态覆盖 1：弱网提示条 (Weak Network) -->
+        <div class="alert-bar alert-warn" style="padding:8px 10px;font-size:11px;flex-direction:column;gap:6px;">
+          <div>
+            <strong>[状态示例：弱网 Weak Network · 冷库信号受限]</strong><br>
+            当前 RTT &gt; 2,400ms，已启用本地离线草稿暂存（绑定幂等键 <span class="mono">idem_out_77c2</span> 防重记）。<strong>注意：恢复网络提交时，服务端出库事务内将重新执行全套效期/报告状态校验，移动端缓存绝不能绕过禁发门禁！</strong>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-xs">立即重试联网</button>
+            <button type="button" class="btn btn-xs">相机受限时手工输批号</button>
+          </div>
+        </div>
+
+        <!-- 配货任务头 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>配货单：SOU-202612-092</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">目标业务项目</span>
+            <span class="v fw-700">[示例] 项目甲 (南宁一中食堂)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">客户效期门槛</span>
+            <span class="v text-warn">合同要求剩余保质期 ≥ 30 天 [示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">待拣货品 / 需求量</span>
+            <span class="v">[示例] 金样标品 SKU-GOLD-01 · <strong>2.000 件</strong></span>
+          </div>
+        </div>
+
+        <!-- FEFO 系统推荐应拣批次 -->
+        <div class="wx-card" style="border-left:4px solid var(--color-ok-border);">
+          <div class="wx-card-title">
+            <span>系统 FEFO 首选应拣批次</span>
+            <span class="badge badge-ok">合格可发</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">推荐批号 / 货位</span>
+            <span class="v mono fw-700">GOLD-LOT-B | 江南仓 A-02</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">有效至 / 剩余天数</span>
+            <span class="v mono text-ok">2027-04-20 (剩 111 天 ≥ 30天)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">报告复核状态</span>
+            <span class="v"><span class="badge badge-ok">RPT-G02 已复核通过</span></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">本批应拣 / 可用余量</span>
+            <span class="v mono">应拣 <strong>2.000</strong> / 可用 8.000 件</span>
+          </div>
+        </div>
+
+        <!-- 状态覆盖 2：拒绝态 (扫码命中禁发批次 422 硬阻断弹窗/面板) -->
+        <div class="wx-card" style="background:#fff5f5;border:2px solid var(--color-danger-border);">
+          <div class="wx-card-title" style="color:var(--color-danger-text);">
+            <span>[状态：拒绝 Rejected] 422 禁止出库！</span>
+            <span class="badge badge-danger">硬阻断</span>
+          </div>
+          <div style="font-size:12px;color:var(--color-danger-text);line-height:1.45;margin-bottom:8px;">
+            您刚扫描的实物条码为 <strong class="mono">GOLD-LOT-C [示例]</strong>，触发食安门禁拦截，<strong>禁止加入出库单</strong>：
+          </div>
+          <ul style="margin:0 0 8px 0;padding-left:16px;font-size:11px;color:#7f1d1d;line-height:1.45;">
+            <li><strong>本次命中原因：</strong>该批次<strong>缺批次检测报告</strong>，处于质量桶 <span class="mono">QUARANTINE (隔离灰)</span>。</li>
+            <li><strong>同级禁发规则提示：</strong>报告处于「已上传·待复核」、已过 <span class="mono">exclusive_cutoff</span> 过期（如 <span class="mono">LOT-20261210-E9</span>）、或剩余天数低于项目甲 30 天门槛（如鸡胸肉 <span class="mono">13天</span>）同样一律 422 阻断。</li>
+            <li><strong>无特批通道：</strong>系统内<strong>无任何角色（含老板）可特批放行</strong>上述禁发批次。</li>
+          </ul>
+          <button type="button" class="btn btn-danger" style="width:100%;height:32px;font-size:12px;">
+            已知悉 · 放回隔离区并重扫 FEFO 推荐批 (GOLD-LOT-B)
+          </button>
+        </div>
+
+        <!-- 出库过账物权与账务边界声明 + 主按钮 -->
+        <div style="background:#eff6ff;border:1px solid #93c5fd;border-radius:4px;padding:7px 9px;font-size:11px;color:#1e3a8a;line-height:1.4;">
+          <strong>账务边界提示：</strong>执行出库过账仅将实物转为<strong>发运在途库存 (IN_TRANSIT)</strong> 并生成正式送货单号，<strong>此时不确认销售收入、不产生应收账款 (AR = ¥0.00)</strong>；待客户签收过账后才确认实签收入与应收。
+        </div>
+
+        <button type="button" class="btn btn-primary btn-disabled" style="height:40px;width:100%;" disabled>
+          确认出库转在途 (阻断批次未清除 · 示例禁过账)
+        </button>
+      </div>
+
+      <nav class="wx-tabbar">
+        <a href="./mini-01-home.html"><span>○</span><span>工作台</span></a>
+        <a href="./mini-02-receipt-photo.html"><span>○</span><span>验收拍照</span></a>
+        <a href="./mini-03-stockout-scan.html" class="active"><span>●</span><span>扫码出库</span></a>
+        <a href="./mini-04-project.html"><span>○</span><span>查项目账</span></a>
+      </nav>
+    </div>
+
+    <!-- 每页必含：底部交互注释与六角色字段差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-03-stockout-scan 扫码出库核验 · 375px）</span>
+        <span class="mono">对应架构文档：01-ADR04/05 · 03-正向事件4~5 · 04-弱网与脱敏</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 关键操作与架构红线：</strong>
+          <ul>
+            <li><strong>移动端缓存绝不绕过服务端事务：</strong>冷库弱网下允许暂存扫码草稿并绑定唯一 <code>Idempotency-Key</code>（防止信号闪断重复点击造成双扣库存）；但真正提交 <code>POST /stock-outs/:id/post</code> 时，服务端在同一数据库写事务内重新检验批次质量桶、截止时刻、报告有效性与可用余额（若期间报告被撤销或批次刚跨零点过期，立即返回 <code>422</code> 拒绝；若他人并发扣完余额，返回 <code>409</code> 冲突）。</li>
+            <li><strong>出库只转在途：</strong>按钮及底部提示明确声明「出库转在途库存，不产生应收 AR」，严禁写成“出库即产生客户欠款/应收”。</li>
+            <li><strong>状态覆盖定位：</strong>手机视口内完整呈现 <strong>【弱网态 Weak Network】</strong>（顶部琥珀色离线幂等暂存栏）与 <strong>【拒绝态 Rejected 422】</strong>（误扫隔离批次深红阻断卡片及无特批说明）。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>扫码出库核验页操作权限与可见字段</th>
+                <th>必须隐藏 / 拒绝项</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>仓库</strong></td>
+                <td>仅限<strong>已授权仓库</strong>扫码核验批次、查看 FEFO 推荐货位/批号/效期/报告状态/禁发理由、提交出库转在途</td>
+                <td><strong>全链路成本与价格脱敏：</strong>DTO 不返回批次购入成本 <code>price_e4</code>、销售单价及毛利；禁止越仓过账；无特批权</td>
+              </tr>
+              <tr>
+                <td><strong>老板 / 财务</strong></td>
+                <td>只读查看出库批次追溯记录</td>
+                <td><strong>老板同样无特批放行按钮</strong>（ADR-04 食安铁律对全角色一视同仁）</td>
+              </tr>
+              <tr>
+                <td><strong>业务员 / 采购 / 行政</strong></td>
+                <td>无仓库实物出库过账权限（业务员仅可查本人项目发运在途状态与登记有凭证签收）</td>
+                <td>403 拒绝调用 <code>POST /stock-outs/:id/post</code>；业务员与行政均不可见批次成本</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
