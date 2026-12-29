@@ -3,7 +3,7 @@ PRAGMA recursive_triggers=ON;
 BEGIN;
 CREATE TABLE project_profile (
   org_id TEXT NOT NULL, project_id TEXT NOT NULL,
-  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120 AND trim(name)=name AND instr(name,char(0))=0),
+  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120 AND trim(name)=name AND instr(name,char(0))=0 AND instr(name,char(1))=0 AND instr(name,char(2))=0 AND instr(name,char(3))=0 AND instr(name,char(4))=0 AND instr(name,char(5))=0 AND instr(name,char(6))=0 AND instr(name,char(7))=0 AND instr(name,char(8))=0 AND instr(name,char(9))=0 AND instr(name,char(10))=0 AND instr(name,char(11))=0 AND instr(name,char(12))=0 AND instr(name,char(13))=0 AND instr(name,char(14))=0 AND instr(name,char(15))=0 AND instr(name,char(16))=0 AND instr(name,char(17))=0 AND instr(name,char(18))=0 AND instr(name,char(19))=0 AND instr(name,char(20))=0 AND instr(name,char(21))=0 AND instr(name,char(22))=0 AND instr(name,char(23))=0 AND instr(name,char(24))=0 AND instr(name,char(25))=0 AND instr(name,char(26))=0 AND instr(name,char(27))=0 AND instr(name,char(28))=0 AND instr(name,char(29))=0 AND instr(name,char(30))=0 AND instr(name,char(31))=0 AND instr(name,char(127))=0),
   kind TEXT NOT NULL CHECK(kind IN ('BUSINESS','COMMON_POOL','OVERHEAD')),
   status TEXT NOT NULL CHECK(status IN ('ACTIVE','INACTIVE')),
   valid_from TEXT NOT NULL CHECK(length(valid_from)=10 AND valid_from>='0001-01-01' AND valid_from<='9999-12-31' AND COALESCE(strftime('%Y-%m-%d',valid_from,'+0 days')=valid_from,0)),
@@ -18,7 +18,7 @@ CREATE TABLE customer (
   id TEXT PRIMARY KEY NOT NULL CHECK(length(id)=36 AND substr(id,9,1)='-' AND substr(id,14,1)='-' AND substr(id,19,1)='-' AND substr(id,24,1)='-' AND length(replace(id,'-',''))=32 AND replace(id,'-','') NOT GLOB '*[^0-9a-f]*'),
   org_id TEXT NOT NULL REFERENCES organization(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   code TEXT NOT NULL CHECK(length(code) BETWEEN 1 AND 64 AND substr(code,1,1) GLOB '[A-Za-z0-9]' AND code NOT GLOB '*[^A-Za-z0-9_.:-]*'),
-  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120 AND trim(name)=name AND instr(name,char(0))=0),
+  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120 AND trim(name)=name AND instr(name,char(0))=0 AND instr(name,char(1))=0 AND instr(name,char(2))=0 AND instr(name,char(3))=0 AND instr(name,char(4))=0 AND instr(name,char(5))=0 AND instr(name,char(6))=0 AND instr(name,char(7))=0 AND instr(name,char(8))=0 AND instr(name,char(9))=0 AND instr(name,char(10))=0 AND instr(name,char(11))=0 AND instr(name,char(12))=0 AND instr(name,char(13))=0 AND instr(name,char(14))=0 AND instr(name,char(15))=0 AND instr(name,char(16))=0 AND instr(name,char(17))=0 AND instr(name,char(18))=0 AND instr(name,char(19))=0 AND instr(name,char(20))=0 AND instr(name,char(21))=0 AND instr(name,char(22))=0 AND instr(name,char(23))=0 AND instr(name,char(24))=0 AND instr(name,char(25))=0 AND instr(name,char(26))=0 AND instr(name,char(27))=0 AND instr(name,char(28))=0 AND instr(name,char(29))=0 AND instr(name,char(30))=0 AND instr(name,char(31))=0 AND instr(name,char(127))=0),
   status TEXT NOT NULL CHECK(status IN ('ACTIVE','INACTIVE')),
   version BIGINT NOT NULL CHECK(typeof(version)='integer' AND version>=1),
   UNIQUE(org_id,id), UNIQUE(org_id,code)
@@ -95,9 +95,9 @@ CREATE TRIGGER guard_customer_update BEFORE UPDATE ON customer WHEN NEW.org_id I
 BEGIN SELECT RAISE(ABORT,'Master identity immutable / CAS version'); END;
 CREATE TRIGGER guard_customer_delete BEFORE DELETE ON customer
 BEGIN SELECT RAISE(ABORT,'Disable master data instead of deleting'); END;
-CREATE TRIGGER guard_project_customer_insert BEFORE INSERT ON project_customer WHEN NEW.version<>1 OR EXISTS(SELECT 1 FROM project_customer c WHERE c.org_id=NEW.org_id AND c.project_id=NEW.project_id AND c.customer_id=NEW.customer_id) OR NOT EXISTS(SELECT 1 FROM project_profile p WHERE p.org_id=NEW.org_id AND p.project_id=NEW.project_id AND p.kind='BUSINESS')
+CREATE TRIGGER guard_project_customer_insert BEFORE INSERT ON project_customer WHEN NEW.version<>1 OR EXISTS(SELECT 1 FROM project_customer c WHERE c.org_id=NEW.org_id AND c.project_id=NEW.project_id AND c.customer_id=NEW.customer_id) OR NOT EXISTS(SELECT 1 FROM project_profile p WHERE p.org_id=NEW.org_id AND p.project_id=NEW.project_id AND p.kind='BUSINESS' AND p.status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM customer c WHERE c.org_id=NEW.org_id AND c.id=NEW.customer_id AND c.status='ACTIVE')
 BEGIN SELECT RAISE(ABORT,'Master identity conflict or invalid initial version/scope'); END;
-CREATE TRIGGER guard_project_customer_update BEFORE UPDATE ON project_customer WHEN NEW.org_id IS NOT OLD.org_id OR NEW.project_id IS NOT OLD.project_id OR NEW.customer_id IS NOT OLD.customer_id OR NEW.version<>OLD.version+1
+CREATE TRIGGER guard_project_customer_update BEFORE UPDATE ON project_customer WHEN NEW.org_id IS NOT OLD.org_id OR NEW.project_id IS NOT OLD.project_id OR NEW.customer_id IS NOT OLD.customer_id OR NEW.version<>OLD.version+1 OR (NEW.status='ACTIVE' AND (NOT EXISTS(SELECT 1 FROM project_profile p WHERE p.org_id=NEW.org_id AND p.project_id=NEW.project_id AND p.kind='BUSINESS' AND p.status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM customer c WHERE c.org_id=NEW.org_id AND c.id=NEW.customer_id AND c.status='ACTIVE')))
 BEGIN SELECT RAISE(ABORT,'Master identity immutable / CAS version'); END;
 CREATE TRIGGER guard_project_customer_delete BEFORE DELETE ON project_customer
 BEGIN SELECT RAISE(ABORT,'Disable master data instead of deleting'); END;

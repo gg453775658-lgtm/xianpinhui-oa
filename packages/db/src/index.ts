@@ -6,4 +6,4 @@ export { ACTION_CODES, ROLE_CODES, definition, type ActionCode, type RoleCode } 
 export { authorize, requireAccess, loadEnabledSubject, projectAuthorizedRecord, AuthorizationDenied, type AuthenticatedSubject, type AccessRequest, type AccessGrant } from './authorization.js';
 export { readAuthorizedHeader, listAuthorizedHeaders, type DocumentKind } from './authorized-documents.js';
 export { AuthSessions, SessionUnauthorized, type SessionChannel, type LoginInput, type RequestContext } from './session.js';
-export { executeMasterCommand,MasterError,readMasterProject,listMasterProjects,listMasterCustomers,listProjectCustomers,readProjectCustomer,type MasterOperation } from './core/project-customer.js';
+export { executeMasterCommand,MasterError,readMasterProject,listMasterProjects,listMasterCustomers,listProjectCustomers,readProjectCustomer,listMasterProjectLinks,readMasterProjectLink,type MasterOperation } from './core/project-customer.js';

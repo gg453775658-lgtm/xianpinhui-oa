@@ -213,6 +213,45 @@ export async function readProjectCustomer(tx:Transaction,subject:AuthenticatedSu
   if(!row)fail(404);
   return customerDto(tx,grant,row,false,projectId);
 }
+/** Independent OWNER maintenance view. Both ORG actions must be granted in
+ * this transaction; ordinary effective project/customer lookups never use this.
+ */
+async function linkMaintenanceProject(tx:Transaction,subject:AuthenticatedSubject,projectId:string):Promise<void>{
+  const org=subject.orgId;
+  await requireAccess(tx,subject,{orgId:org,action:'master.project.maintain'});
+  await requireAccess(tx,subject,{orgId:org,action:'master.customer.maintain'});
+  const p=await projectRow(tx,org,id(projectId));
+  if(p.kind!=='BUSINESS')fail(404);
+}
+function linkMaintenanceDto(row:Row){
+  // Fixed maintenance view, no raw row or generic project/ORG scope expansion.
+  return Object.freeze({
+    id:text(row,'id'),code:text(row,'code'),name:text(row,'name'),status:text(row,'status'),
+    version:formatInt64(fieldBigInt(row.version)),linkStatus:text(row,'link_status'),
+    linkVersion:formatInt64(fieldBigInt(row.link_version)),linkValidFrom:text(row,'link_from'),
+    linkValidUntilExclusive:nullable(row,'link_until'),
+  });
+}
+export async function listMasterProjectLinks(tx:Transaction,subject:AuthenticatedSubject,projectId:string,limit=20,after=''){
+  page(limit,after);
+  await linkMaintenanceProject(tx,subject,projectId);
+  const org=subject.orgId;
+  const rows=await tx.query(sql`SELECT c.id,c.code,c.name,c.status,c.version,l.status AS link_status,l.version AS link_version,l.valid_from AS link_from,l.valid_until_exclusive AS link_until
+    FROM project_customer l JOIN customer c ON c.org_id=l.org_id AND c.id=l.customer_id
+    WHERE l.org_id=${org} AND l.project_id=${projectId} AND c.id>${after} ORDER BY c.id LIMIT ${limit}`);
+  const total=(await tx.query(sql`SELECT COUNT(*) AS n FROM project_customer l JOIN customer c ON c.org_id=l.org_id AND c.id=l.customer_id
+    WHERE l.org_id=${org} AND l.project_id=${projectId}`))[0];
+  return {items:rows.map(linkMaintenanceDto),total:formatInt64(fieldBigInt(total?.n))};
+}
+export async function readMasterProjectLink(tx:Transaction,subject:AuthenticatedSubject,projectId:string,customerId:string){
+  await linkMaintenanceProject(tx,subject,projectId);
+  const org=subject.orgId;id(customerId);
+  const row=(await tx.query(sql`SELECT c.id,c.code,c.name,c.status,c.version,l.status AS link_status,l.version AS link_version,l.valid_from AS link_from,l.valid_until_exclusive AS link_until
+    FROM project_customer l JOIN customer c ON c.org_id=l.org_id AND c.id=l.customer_id
+    WHERE l.org_id=${org} AND l.project_id=${projectId} AND c.id=${customerId}`))[0];
+  if(!row)fail(404);
+  return linkMaintenanceDto(row);
+}
 type Changed=Readonly<{projectId:string|null;customerId:string|null;kind:string|null;beforeVersion:bigint;afterVersion:bigint;beforeStatus:string;afterStatus:string;mask:number}>;
 function receipt(change:{projectId:string|null;customerId:string|null;afterVersion:bigint},replayed:boolean){
   return {id:change.customerId??change.projectId,projectId:change.projectId,customerId:change.customerId,version:formatInt64(change.afterVersion),replayed};

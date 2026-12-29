@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes,randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { buildApp } from '../../apps/api/dist/app.js';
-import { AuthSessions,ROLE_CODES,loadEnabledSubject,sql,fieldBigInt,recordFoundationPosting } from '../../packages/db/dist/index.js';
+import { AuthSessions,ROLE_CODES,loadEnabledSubject,sql,fieldBigInt,recordFoundationPosting,authorize,listMasterProjectLinks,readMasterProjectLink } from '../../packages/db/dist/index.js';
 import { setFixturePassword } from '../../packages/db/dist/fixture.js';
 
 const CONFIRM='ISOLATED_TEST_ONLY';
@@ -206,12 +206,15 @@ export async function runMasterSuite(t,fixture){
     assert.equal((await write('OWNER','POST',base,linkBody(ids.c4,{validFrom:'2025-04-31'}))).status,422);
     assert.equal(ok(await write('OWNER','POST',base,linkBody(ids.c4,{validFrom:'9999-01-01'}))).version,'1');
     assert.equal(ok(await write('OWNER','POST',projects+'/'+p2+'/customer-links',linkBody(ids.c2))).version,'1');
+    assert.equal(ok(await write('OWNER','POST',base,linkBody(ids.c2,{validUntilExclusive:'2001-01-01'}))).version,'1');
     assert.equal(ok(await write('FOREIGN','POST',projects+'/'+foreignP+'/customer-links',linkBody(ids.fc),key(),'MINI')).version,'1');
     assert.equal(ok(await write('OWNER','PATCH',base+'/'+ids.c1,{expectedVersion:'1',status:'INACTIVE'})).version,'2');
     assert.equal((await read('SALESPERSON',projects+'/'+p1+'/customers/'+ids.c1)).status,404);
     assert.equal((await write('OWNER','POST',base,linkBody(ids.c1))).status,409);
-    assert.equal((await write('OWNER','PATCH',base+'/'+ids.c1,{expectedVersion:'1',status:'ACTIVE'})).status,409);
-    assert.equal(ok(await write('OWNER','PATCH',base+'/'+ids.c1,{expectedVersion:'2',status:'ACTIVE'})).version,'3');
+    const maintenance=ok(await read('OWNER',base+'/'+ids.c1,'MINI')).item;
+    assert.equal(maintenance.linkStatus,'INACTIVE');assert.equal(maintenance.linkVersion,'2');
+    assert.equal((await write('OWNER','PATCH',base+'/'+ids.c1,{expectedVersion:first.version,status:'ACTIVE'})).status,409);
+    assert.equal(ok(await write('OWNER','PATCH',base+'/'+ids.c1,{expectedVersion:maintenance.linkVersion,status:'ACTIVE'})).version,'3');
   });
 
   await t.test('[示例] six-role Web/Mini scoped customer reads, role-specific scope (mixed-role user), valid-only pagination and uniform private 404',async()=>{
@@ -242,6 +245,84 @@ export async function runMasterSuite(t,fixture){
     assert.equal((await read('SALESPERSON',detail+'?orgId='+foreignOrg)).status,400);
   });
 
+  await t.test('[示例] approved OWNER-only dual-right link maintenance recovers live versions across clients; ordinary reads unchanged and GET does not audit',async()=>{
+    const base=projects+'/'+p1+'/customer-links',ordinary=projects+'/'+p1+'/customers';
+    const expectedIds=[ids.c1,ids.c2,ids.c4].sort(),beforeAudit=await auditCounts(),beforeLedger=await historicalLedger(db);
+    const list=ok(await read('OWNER',base+'?limit=200','MINI'));assert.equal(list.total,'3');
+    assert.deepEqual(list.items.map(x=>x.id),expectedIds);
+    assert(list.items.every(x=>Object.keys(x).sort().join(',')===['id','code','name','status','version','linkStatus','linkVersion','linkValidFrom','linkValidUntilExclusive'].sort().join(',')));
+    const first=ok(await read('OWNER',base+'?limit=1'));
+    const second=ok(await read('OWNER',base+'?limit=1&after='+first.items[0].id,'MINI'));
+    const third=ok(await read('OWNER',base+'?limit=1&after='+second.items[0].id));
+    assert.deepEqual([first,second,third].map(x=>x.items[0].id),expectedIds);
+    assert([first,second,third].every(x=>x.total==='3'));
+    assert.equal((await read('OWNER',base+'?limit=201')).status,400);
+    assert.equal((await read('OWNER',base+'/'+ids.c1+'?orgId='+foreignOrg)).status,400);
+    for(const role of [...ROLE_CODES.filter(x=>x!=='OWNER'),'DUAL'])for(const channel of ['WEB','MINI']){
+      assert.equal((await read(role,base,channel)).status,403);
+      assert.equal((await read(role,base+'/'+ids.c1,channel)).status,403);
+    }
+    for(const pid of [badAnchor,ids.pool,ids.overhead,foreignP,randomUUID()]){
+      assert.equal((await read('OWNER',projects+'/'+pid+'/customer-links')).status,404);
+      assert.equal((await read('OWNER',projects+'/'+pid+'/customer-links/'+ids.c1)).status,404);
+    }
+    for(const cid of [ids.fc,ids.c3,randomUUID()])assert.equal((await read('OWNER',base+'/'+cid,'MINI')).status,404);
+    assert.equal((await read('FOREIGN',base)).status,404);
+    assert.equal(ok(await read('FOREIGN',projects+'/'+foreignP+'/customer-links')).items[0].id,ids.fc);
+    // Deliberately remove only one catalogue edge within a disposable transaction,
+    // prove BOTH action checks independently reject, then rollback the DDL/data.
+    for(const missing of ['master.project.maintain','master.customer.maintain']){
+      await assert.rejects(db.transaction(async tx=>{
+        if(db.dialect==='sqlite')await tx.execute(sql`DROP TRIGGER guard_role_permission_delete`);
+        else await tx.execute(sql`DROP TRIGGER guard_role_permission_catalog ON role_permission`);
+        await tx.execute(sql`DELETE FROM role_permission WHERE role_code='OWNER' AND permission_code=${missing}`);
+        const subject=await loadEnabledSubject(tx,org,roleIds.OWNER);
+        const retained=missing==='master.project.maintain'?'master.customer.maintain':'master.project.maintain';
+        assert(await authorize(tx,subject,{orgId:org,action:retained}));
+        assert.equal(await authorize(tx,subject,{orgId:org,action:missing}),null);
+        await assert.rejects(listMasterProjectLinks(tx,subject,p1),err=>err.statusCode===403);
+        await assert.rejects(readMasterProjectLink(tx,subject,p1,ids.c1),err=>err.statusCode===403);
+        throw new Error('fixture rollback permission edge');
+      }),/fixture rollback permission edge/);
+    }
+    assert.equal(ok(await read('OWNER',base)).total,'3');
+    const expired=ok(await read('OWNER',base+'/'+ids.c2,'MINI')).item;
+    const futureLink=ok(await read('OWNER',base+'/'+ids.c4)).item;
+    assert.equal(expired.linkStatus,'ACTIVE');assert.equal(expired.linkValidUntilExclusive,'2001-01-01');
+    assert.equal(futureLink.linkValidFrom,'9999-01-01');
+    for(const cid of [ids.c2,ids.c4])assert.equal((await read('OWNER',ordinary+'/'+cid)).status,404);
+    assert.equal(ok(await read('SALESPERSON',ordinary)).total,'1');
+    assert.deepEqual(await auditCounts(),beforeAudit);
+    assert.deepEqual(await historicalLedger(db),beforeLedger);
+    // The other client uses the returned version, not a hard-coded version.
+    const fixedExpired=ok(await write('OWNER','PATCH',base+'/'+ids.c2,{expectedVersion:expired.linkVersion,validUntilExclusive:null},key(),'WEB'));
+    const fixedFuture=ok(await write('OWNER','PATCH',base+'/'+ids.c4,{expectedVersion:futureLink.linkVersion,validFrom:'2000-01-01'},key(),'MINI'));
+    assert.equal((await write('OWNER','PATCH',base+'/'+ids.c2,{expectedVersion:expired.linkVersion,status:'INACTIVE'},key(),'MINI')).status,409);
+    assert.equal((await write('OWNER','PATCH',base+'/'+ids.c4,{expectedVersion:futureLink.linkVersion,status:'INACTIVE'})).status,409);
+    assert.equal(ok(await read('OWNER',ordinary+'/'+ids.c2)).item.linkVersion,fixedExpired.version);
+    assert.equal(ok(await read('SALESPERSON',ordinary+'/'+ids.c4)).item.linkVersion,fixedFuture.version);
+    assert.equal(ok(await read('SALESPERSON',ordinary)).total,'3');
+    // A CUSTOMER may be disabled, leaving its historical link. DB must reject
+    // an ACTIVE final link (including a date edit), yet permit explicit stop.
+    const disabled=ok(await write('OWNER','PATCH',customers+'/'+ids.c2,{expectedVersion:expired.version,status:'INACTIVE'}));
+    const blocked=ok(await read('OWNER',base+'/'+ids.c2,'MINI')).item;
+    assert.equal(blocked.status,'INACTIVE');assert.equal(blocked.linkStatus,'ACTIVE');
+    assert.equal((await read('OWNER',ordinary+'/'+ids.c2)).status,404);
+    await assert.rejects(db.transaction(tx=>tx.execute(sql`UPDATE project_customer SET valid_from='2000-02-01',version=version+1 WHERE org_id=${org} AND project_id=${p1} AND customer_id=${ids.c2}`)));
+    assert.equal((await write('OWNER','PATCH',base+'/'+ids.c2,{expectedVersion:blocked.linkVersion,validFrom:'2000-02-01'})).status,422);
+    const stopped=ok(await write('OWNER','PATCH',base+'/'+ids.c2,{expectedVersion:blocked.linkVersion,status:'INACTIVE'}));
+    await assert.rejects(db.transaction(tx=>tx.execute(sql`UPDATE project_customer SET status='ACTIVE',version=version+1 WHERE org_id=${org} AND project_id=${p1} AND customer_id=${ids.c2}`)));
+    const stoppedView=ok(await read('OWNER',base+'/'+ids.c2)).item;
+    assert.equal(stoppedView.linkStatus,'INACTIVE');assert.equal(stoppedView.linkVersion,stopped.version);
+    assert.equal((await write('OWNER','PATCH',base+'/'+ids.c2,{expectedVersion:stoppedView.linkVersion,status:'ACTIVE'},key(),'MINI')).status,422);
+    ok(await write('OWNER','PATCH',customers+'/'+ids.c2,{expectedVersion:disabled.version,status:'ACTIVE'},key(),'MINI'));
+    const recoveredParent=ok(await read('OWNER',base+'/'+ids.c2,'MINI')).item;
+    assert.equal(recoveredParent.status,'ACTIVE');assert.equal(recoveredParent.linkStatus,'INACTIVE');
+    assert.equal((await read('OWNER',ordinary+'/'+ids.c2)).status,404);
+    ok(await write('OWNER','PATCH',base+'/'+ids.c2,{expectedVersion:recoveredParent.linkVersion,status:'ACTIVE'}));
+    assert.equal(ok(await read('SALESPERSON',ordinary+'/'+ids.c2)).item.id,ids.c2);
+  });
+
   await t.test('[示例] state writes require exclusive channel, origin/CSRF and idempotency; disable, re-enable and scope revocation preserve history',async()=>{
     const body={expectedVersion:'2',status:'INACTIVE'},path=projects+'/'+p1;
     assert.equal((await request('PATCH',path,{cookie:web.OWNER.cookie,origin,'idempotency-key':key()},body)).status,403);
@@ -253,8 +334,17 @@ export async function runMasterSuite(t,fixture){
     assert.equal((await read('SALESPERSON',path)).status,404);
     assert.equal((await read('SALESPERSON',path+'/customers')).status,404);
     assert.equal((await read('OWNER',path+'/customers')).status,404);
+    const maint=path+'/customer-links/'+ids.c1;
+    const projectStopped=ok(await read('OWNER',maint,'MINI')).item;assert.equal(projectStopped.linkStatus,'ACTIVE');
+    await assert.rejects(db.transaction(tx=>tx.execute(sql`UPDATE project_customer SET valid_from='2000-03-01',version=version+1 WHERE org_id=${org} AND project_id=${p1} AND customer_id=${ids.c1}`)));
+    ok(await write('OWNER','PATCH',maint,{expectedVersion:projectStopped.linkVersion,status:'INACTIVE'}));
+    await assert.rejects(db.transaction(tx=>tx.execute(sql`UPDATE project_customer SET status='ACTIVE',version=version+1 WHERE org_id=${org} AND project_id=${p1} AND customer_id=${ids.c1}`)));
     assert.equal((await read('SALESPERSON','/api/v1/core/document-headers/'+historical)).status,200);
     assert.equal(ok(await write('OWNER','PATCH',path,{expectedVersion:'3',status:'ACTIVE'},key(),'MINI')).version,'4');
+    const stoppedLink=ok(await read('OWNER',maint)).item;assert.equal(stoppedLink.linkStatus,'INACTIVE');
+    assert.equal((await read('OWNER',path+'/customers/'+ids.c1)).status,404);
+    ok(await write('OWNER','PATCH',maint,{expectedVersion:stoppedLink.linkVersion,status:'ACTIVE'},key(),'MINI'));
+
     assert.equal((await read('SALESPERSON',path)).status,200);
     assert.equal(ok(await write('OWNER','PATCH',customers+'/'+ids.c1,{expectedVersion:'1',status:'INACTIVE'})).version,'2');
     assert.equal((await read('SALESPERSON',path+'/customers/'+ids.c1)).status,404);
@@ -321,6 +411,35 @@ export async function runMasterSuite(t,fixture){
       sql`INSERT INTO project_customer(org_id,project_id,customer_id,status,valid_from,version) VALUES(${org},${p1},${ids.fc},'ACTIVE','2000-01-01',1)`,
       sql`INSERT INTO project_profile(org_id,project_id,name,kind,status,valid_from,version) VALUES(${org},${badAnchor},'[示例] 错日期','BUSINESS','ACTIVE','2025-02-29',1)`,
     ])await assert.rejects(db.transaction(tx=>tx.execute(statement)));
+    // Initial links require BOTH active parents even when the new link is INACTIVE.
+    for(const linkStatus of ['ACTIVE','INACTIVE']){
+      await assert.rejects(db.transaction(tx=>tx.execute(sql`INSERT INTO project_customer(org_id,project_id,customer_id,status,valid_from,version)
+        VALUES(${org},${old},${ids.c1},${linkStatus},'2000-01-01',1)`)));
+      await assert.rejects(db.transaction(tx=>tx.execute(sql`INSERT INTO project_customer(org_id,project_id,customer_id,status,valid_from,version)
+        VALUES(${org},${p1},${ids.c3},${linkStatus},'2000-01-01',1)`)));
+    }
+    // Direct DB C0/DEL negative INSERT and UPDATE checks on both master names.
+    for(const control of [0,1,9,10,13,31,127]){
+      const bad='示例'+String.fromCharCode(control)+'名称';
+      for(const statement of [
+        sql`INSERT INTO project_profile(org_id,project_id,name,kind,status,valid_from,version) VALUES(${org},${badAnchor},${bad},'BUSINESS','ACTIVE','2000-01-01',1)`,
+        sql`INSERT INTO customer(id,org_id,code,name,status,version) VALUES(${randomUUID()},${org},${'EXAMPLE_CTRL_'+randomUUID()},${bad},'ACTIVE',1)`,
+        sql`UPDATE project_profile SET name=${bad},version=version+1 WHERE org_id=${org} AND project_id=${p1}`,
+        sql`UPDATE customer SET name=${bad},version=version+1 WHERE org_id=${org} AND id=${ids.c1}`,
+      ])await assert.rejects(db.transaction(tx=>tx.execute(statement)));
+    }
+    // Positive direct Chinese inserts/updates in a transaction explicitly rolled
+    // back (never leave unaudited business records in the fixture).
+    await assert.rejects(db.transaction(async tx=>{
+      const newCustomer=randomUUID();
+      await tx.execute(sql`INSERT INTO project_profile(org_id,project_id,name,kind,status,valid_from,version) VALUES(${org},${badAnchor},'示例项目甲','BUSINESS','ACTIVE','2000-01-01',1)`);
+      await tx.execute(sql`UPDATE project_profile SET name='示例项目乙',version=2 WHERE org_id=${org} AND project_id=${badAnchor}`);
+      await tx.execute(sql`INSERT INTO customer(id,org_id,code,name,status,version) VALUES(${newCustomer},${org},'EXAMPLE_CN','示例客户甲','ACTIVE',1)`);
+      await tx.execute(sql`UPDATE customer SET name='示例客户乙',version=2 WHERE org_id=${org} AND id=${newCustomer}`);
+      assert.equal((await tx.query(sql`SELECT name FROM project_profile WHERE project_id=${badAnchor}`))[0].name,'示例项目乙');
+      assert.equal((await tx.query(sql`SELECT name FROM customer WHERE id=${newCustomer}`))[0].name,'示例客户乙');
+      throw new Error('fixture positive rollback');
+    }),/fixture positive rollback/);
     if(db.dialect==='sqlite'){
       for(const statement of [
         sql`INSERT OR REPLACE INTO project(id,org_id,code) VALUES(${badAnchor},${org},'EXAMPLE_UNCONFIG')`,

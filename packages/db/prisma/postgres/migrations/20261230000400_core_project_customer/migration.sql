@@ -2,7 +2,7 @@
 BEGIN;
 CREATE TABLE project_profile (
   org_id TEXT NOT NULL, project_id TEXT NOT NULL,
-  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120 AND btrim(name)=name AND name !~ '[[:cntrl:]]'),
+  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120 AND btrim(name)=name AND name !~ '[[:cntrl:]]' AND strpos(name,chr(1))=0 AND strpos(name,chr(2))=0 AND strpos(name,chr(3))=0 AND strpos(name,chr(4))=0 AND strpos(name,chr(5))=0 AND strpos(name,chr(6))=0 AND strpos(name,chr(7))=0 AND strpos(name,chr(8))=0 AND strpos(name,chr(9))=0 AND strpos(name,chr(10))=0 AND strpos(name,chr(11))=0 AND strpos(name,chr(12))=0 AND strpos(name,chr(13))=0 AND strpos(name,chr(14))=0 AND strpos(name,chr(15))=0 AND strpos(name,chr(16))=0 AND strpos(name,chr(17))=0 AND strpos(name,chr(18))=0 AND strpos(name,chr(19))=0 AND strpos(name,chr(20))=0 AND strpos(name,chr(21))=0 AND strpos(name,chr(22))=0 AND strpos(name,chr(23))=0 AND strpos(name,chr(24))=0 AND strpos(name,chr(25))=0 AND strpos(name,chr(26))=0 AND strpos(name,chr(27))=0 AND strpos(name,chr(28))=0 AND strpos(name,chr(29))=0 AND strpos(name,chr(30))=0 AND strpos(name,chr(31))=0 AND strpos(name,chr(127))=0),
   kind TEXT NOT NULL CHECK(kind IN ('BUSINESS','COMMON_POOL','OVERHEAD')),
   status TEXT NOT NULL CHECK(status IN ('ACTIVE','INACTIVE')),
   valid_from TEXT NOT NULL CHECK(valid_from ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND valid_from>='0001-01-01' AND valid_from<='9999-12-31' AND to_char(valid_from::date,'YYYY-MM-DD')=valid_from),
@@ -17,7 +17,7 @@ CREATE TABLE customer (
   id TEXT PRIMARY KEY NOT NULL CHECK(id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
   org_id TEXT NOT NULL REFERENCES organization(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   code TEXT NOT NULL CHECK(code ~ '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$'),
-  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120 AND btrim(name)=name AND name !~ '[[:cntrl:]]'),
+  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120 AND btrim(name)=name AND name !~ '[[:cntrl:]]' AND strpos(name,chr(1))=0 AND strpos(name,chr(2))=0 AND strpos(name,chr(3))=0 AND strpos(name,chr(4))=0 AND strpos(name,chr(5))=0 AND strpos(name,chr(6))=0 AND strpos(name,chr(7))=0 AND strpos(name,chr(8))=0 AND strpos(name,chr(9))=0 AND strpos(name,chr(10))=0 AND strpos(name,chr(11))=0 AND strpos(name,chr(12))=0 AND strpos(name,chr(13))=0 AND strpos(name,chr(14))=0 AND strpos(name,chr(15))=0 AND strpos(name,chr(16))=0 AND strpos(name,chr(17))=0 AND strpos(name,chr(18))=0 AND strpos(name,chr(19))=0 AND strpos(name,chr(20))=0 AND strpos(name,chr(21))=0 AND strpos(name,chr(22))=0 AND strpos(name,chr(23))=0 AND strpos(name,chr(24))=0 AND strpos(name,chr(25))=0 AND strpos(name,chr(26))=0 AND strpos(name,chr(27))=0 AND strpos(name,chr(28))=0 AND strpos(name,chr(29))=0 AND strpos(name,chr(30))=0 AND strpos(name,chr(31))=0 AND strpos(name,chr(127))=0),
   status TEXT NOT NULL CHECK(status IN ('ACTIVE','INACTIVE')),
   version BIGINT NOT NULL CHECK(version>=1),
   UNIQUE(org_id,id), UNIQUE(org_id,code)
@@ -110,9 +110,10 @@ CREATE FUNCTION guard_project_customer_transition() RETURNS trigger LANGUAGE plp
  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Disable master data instead of deleting'; END IF;
  IF TG_OP='INSERT' THEN
   IF NEW.version<>1 THEN RAISE EXCEPTION 'Master initial version must be one'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM project_profile p WHERE p.org_id=NEW.org_id AND p.project_id=NEW.project_id AND p.kind='BUSINESS') THEN RAISE EXCEPTION 'Only business project may link customer'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM project_profile p WHERE p.org_id=NEW.org_id AND p.project_id=NEW.project_id AND p.kind='BUSINESS' AND p.status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM customer c WHERE c.org_id=NEW.org_id AND c.id=NEW.customer_id AND c.status='ACTIVE') THEN RAISE EXCEPTION 'New link requires active business project and customer'; END IF;
  ELSE
   IF NEW.org_id IS DISTINCT FROM OLD.org_id OR NEW.project_id IS DISTINCT FROM OLD.project_id OR NEW.customer_id IS DISTINCT FROM OLD.customer_id OR NEW.version<>OLD.version+1 THEN RAISE EXCEPTION 'Master identity immutable / CAS version'; END IF;
+  IF NEW.status='ACTIVE' AND (NOT EXISTS(SELECT 1 FROM project_profile p WHERE p.org_id=NEW.org_id AND p.project_id=NEW.project_id AND p.kind='BUSINESS' AND p.status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM customer c WHERE c.org_id=NEW.org_id AND c.id=NEW.customer_id AND c.status='ACTIVE')) THEN RAISE EXCEPTION 'Active link requires active business project and customer'; END IF;
  END IF;
  RETURN NEW;
 END; $$;

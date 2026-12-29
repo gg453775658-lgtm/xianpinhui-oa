@@ -1,5 +1,5 @@
 import type { FastifyInstance,FastifyRequest } from 'fastify';
-import { executeMasterCommand,MasterError,isUniqueViolation,readMasterProject,listMasterProjects,listMasterCustomers,listProjectCustomers,readProjectCustomer,type MasterOperation } from '@xph/db';
+import { executeMasterCommand,MasterError,isUniqueViolation,readMasterProject,listMasterProjects,listMasterCustomers,listProjectCustomers,readProjectCustomer,listMasterProjectLinks,readMasterProjectLink,type MasterOperation } from '@xph/db';
 import { type FixtureAuthConfig,channelOf,webOrigin,csrf,requireJson,pageLimit } from './auth-routes.js';
 
 const UUID={type:'string',minLength:36,maxLength:36,pattern:'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'} as const;
@@ -55,6 +55,14 @@ export function registerFixtureMasterRoutes(app:FastifyInstance,config:FixtureAu
   app.get<{Params:CustomerParams}>(base+'/projects/:projectId/customers/:customerId',{schema:{params:scopedCustomerParam,querystring:emptyQuery}},async request=>{
     const a=channelOf(request),p=request.params;
     return {item:await service.withReadSession(a.channel,a.token,(tx,s)=>readProjectCustomer(tx,s,p.projectId,p.customerId)),requestId:request.id};
+  });
+  app.get<{Params:Params;Querystring:PageQuery}>(base+'/projects/:id/customer-links',{schema:{params:singleParam,querystring}},async request=>{
+    const a=channelOf(request),q=request.query;
+    return {...await service.withReadSession(a.channel,a.token,(tx,s)=>listMasterProjectLinks(tx,s,request.params.id,pageLimit(q.limit),q.after??'')),requestId:request.id};
+  });
+  app.get<{Params:{id:string;customerId:string}}>(base+'/projects/:id/customer-links/:customerId',{schema:{params:linkParam,querystring:emptyQuery}},async request=>{
+    const a=channelOf(request),p=request.params;
+    return {item:await service.withReadSession(a.channel,a.token,(tx,s)=>readMasterProjectLink(tx,s,p.id,p.customerId)),requestId:request.id};
   });
   app.get<{Querystring:PageQuery}>(base+'/customers',{schema:{querystring}},async request=>{
     const a=channelOf(request),q=request.query;
