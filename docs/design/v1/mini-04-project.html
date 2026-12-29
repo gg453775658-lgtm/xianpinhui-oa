@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · 查项目账 (375px) [示例] - 鲜品荟 OA (design-v1)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body class="role-mask-cost">
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 微信小程序 375px 原型]</strong>
+      默认以<strong>业务员视角（成本与毛利已 DTO 脱敏）</strong>展示，可在上方切换老板/财务视角比对字段差异。
+    </div>
+    <div class="mono">design-v1 | mini-04-project.html</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>小程序端 (375px)：</strong>
+      <a href="./mini-01-home.html">M1 工作台</a> ·
+      <a href="./mini-02-receipt-photo.html">M2 验收拍照</a> ·
+      <a href="./mini-03-stockout-scan.html">M3 扫码出库</a> ·
+      <a href="./mini-04-project.html" class="fw-700">[M4 查项目账]</a>
+      <span class="text-muted">|</span>
+      <label for="miniRole"><strong>切换移动端角色预览：</strong></label>
+      <select id="miniRole" onchange="toggleMiniRole(this.value)" style="font-size:12px;padding:2px 6px;">
+        <option value="sales" selected>业务员视角 (陈业务 [示例] · 仅项目甲 · 成本与毛利已脱敏)</option>
+        <option value="boss">老板 / 财务视角 (吴总/苏财务 [示例] · 显原层成本与项目毛利)</option>
+      </select>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px 视口">
+      <div class="wx-statusbar">
+        <span>10:30</span>
+        <span>5G · 92%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">&lt; 查项目账 [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 当前授权项目选择器 -->
+        <div class="wx-card" style="background:var(--color-brand-900);color:#ffffff;border-color:var(--color-brand-800);">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="mono" style="font-size:11px;color:#93c5fd;">PRJ-2026-A (已授权项目)</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div style="font-size:14px;font-weight:700;margin:3px 0;">
+            [示例] 项目甲（南宁一中食堂配送）
+          </div>
+          <div style="font-size:11px;color:#cbd5e1;">
+            业务员：陈业务 [示例] | 口径：仅客户签收过账确认收入与应收 AR
+          </div>
+        </div>
+
+        <!-- 应收 / 已收 / 未收 & 已开 / 未开 核心指标宫格（右对齐千分位） -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>应收回款与开票进度 (双轨独立)</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">已签收确认收入 (净额)</span>
+            <span class="v num fw-700">¥168,480.00</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">应收确认原额 (扣销退后)</span>
+            <span class="v num">¥168,480.00</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">已收核销金额</span>
+            <span class="v num text-ok">¥50,060.00</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k fw-700">未收应收余额 (未核 AR)</span>
+            <span class="v num text-warn fw-700" style="font-size:14px;">¥118,420.00</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">客户预收款单列 (未核·不计收入)</span>
+            <span class="v num text-info">¥15,000.00</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">已开发票勾稽 / <strong>未开票余额</strong></span>
+            <span class="v num">¥126,480.00 / <strong>¥42,000.00</strong></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">发运在途待签收 (未确收·AR=0)</span>
+            <span class="v num text-muted">(备查 ¥14,060.00)</span>
+          </div>
+        </div>
+
+        <!-- 成本与项目毛利区块（业务员角色 DTO 严格脱敏隐藏，老板/财务可见） -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>项目成本与销售毛利核算</span>
+            <span class="badge badge-quarantine">角色权限受控</span>
+          </div>
+          <div class="cost-field">
+            <div class="wx-kv">
+              <span class="k">实签结转原层批次成本</span>
+              <span class="v num">¥131,846.00</span>
+            </div>
+            <div class="wx-kv">
+              <span class="k">项目销售毛利 / 毛利率</span>
+              <span class="v num text-ok fw-700">¥36,634.00 (21.74%)</span>
+            </div>
+            <div style="font-size:11px;color:var(--color-text-muted);margin-top:4px;">
+              注：权责毛利 = 实签收入 - 实签原层成本；严禁将回款或预收款视作利润。
+            </div>
+          </div>
+          <div class="masked-cost" style="width:100%;padding:8px;text-align:center;">
+            [当前为业务员视角：服务端正向 DTO 已剔除采购成本与项目毛利字段]
+          </div>
+        </div>
+
+        <!-- 最近项目履约与台账流水（移动端卡片流） -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>近期签收 / 销退 / 在途明细</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+
+          <div style="padding:6px 0;border-bottom:1px solid var(--color-border-subtle);font-size:12px;">
+            <div style="display:flex;justify-content:space-between;">
+              <span class="mono fw-700">DLV-202612-058</span>
+              <span class="badge badge-info">发运在途 (AR=¥0.00)</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;color:var(--color-text-muted);font-size:11px;margin-top:2px;">
+              <span>2026-12-30 · 待客户实签过账</span>
+              <span class="num">在途货值 ¥14,060.00</span>
+            </div>
+          </div>
+
+          <div style="padding:6px 0;border-bottom:1px solid var(--color-border-subtle);font-size:12px;">
+            <div style="display:flex;justify-content:space-between;">
+              <span class="mono fw-700">RET-202612-003</span>
+              <span class="badge badge-danger">销退冲减 (已冻结)</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;margin-top:2px;">
+              <span class="text-muted">2026-12-27 · 实物回隔离桶</span>
+              <span class="num text-danger">-¥2,120.00</span>
+            </div>
+          </div>
+
+          <div style="padding:6px 0;border-bottom:1px solid var(--color-border-subtle);font-size:12px;">
+            <div style="display:flex;justify-content:space-between;">
+              <span class="mono fw-700">SIG-GOLD-01 (金样)</span>
+              <span class="badge badge-ok">款票双清 · 冻结</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;margin-top:2px;">
+              <span class="text-muted">2026-12-26 · 实签12件(A10+B2)</span>
+              <span class="num fw-700">¥60.00</span>
+            </div>
+          </div>
+
+          <div style="padding:6px 0 2px;font-size:12px;">
+            <div style="display:flex;justify-content:space-between;">
+              <span class="mono fw-700">SIG-202612-041</span>
+              <span class="badge badge-warn">未收 ¥34,000.00</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;margin-top:2px;">
+              <span class="text-muted">2026-12-18 · 已开 ¥72,000</span>
+              <span class="num fw-700">¥84,000.00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="wx-tabbar">
+        <a href="./mini-01-home.html"><span>○</span><span>工作台</span></a>
+        <a href="./mini-02-receipt-photo.html"><span>○</span><span>验收拍照</span></a>
+        <a href="./mini-03-stockout-scan.html"><span>○</span><span>扫码出库</span></a>
+        <a href="./mini-04-project.html" class="active"><span>●</span><span>查项目账</span></a>
+      </nav>
+    </div>
+
+    <!-- 每页必含：底部交互注释与六角色字段差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-04-project 小程序查项目账 · 375px）</span>
+        <span class="mono">对应架构文档：01-ADR05/07/09 · 04-业务员权限边界 · 05-MVP查项目应收</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 关键交互与口径一致性：</strong>
+          <ul>
+            <li><strong>与 Web 桌面端零口径偏差：</strong>小程序端所有汇总数字（收入 ¥168,480.00、已收 ¥50,060.00、未收 ¥118,420.00、预收单列 ¥15,000.00、已开 ¥126,480.00、未开 ¥42,000.00、在途备查 ¥14,060.00）调用与 Web 端同一版本化只读查询 API <code>/api/v1/projects/:id/ledger-summary</code>，服务端统一按过账流水聚合导出。</li>
+            <li><strong>越项目硬隔离：</strong>业务员请求未授权项目（如项目乙 <code>PRJ-2026-B</code>）时，服务端按会话权限交集直接返回 <code>403/404</code>，不存在任何跨项目汇总或深链泄露。</li>
+            <li><strong>已过账只读保护：</strong>移动端项目账纯只读查阅，不提供任何删除、修改已过账单据或手机端直接核销过账入口。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>小程序「查项目账」可见范围与字段</th>
+                <th>必须脱敏 / 拒绝边界</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>业务员</strong></td>
+                <td>仅限<strong>已授权项目</strong>的实签收入、应收原额、已收/未收、预收单列、已开/未开票进度及在途待签收进度</td>
+                <td><strong>成本与毛利彻底脱敏：</strong>DTO 不返回原层采购成本、毛利额及毛利率；严禁查看他项目列表/总额；无核销过账权</td>
+              </tr>
+              <tr>
+                <td><strong>老板 / 财务</strong></td>
+                <td>可切换全公司项目，查看完整应收/开票进度 + 实签原层成本与项目销售毛利</td>
+                <td>只读查阅，不在此页修改历史过账金额</td>
+              </tr>
+              <tr>
+                <td><strong>仓库 / 采购 / 行政</strong></td>
+                <td><strong>无本页访问权（403 默认拒绝）</strong></td>
+                <td>仓库禁看一切价格/应收/成本；采购禁看销售应收与现金；<strong>行政不授财权</strong>禁看项目账</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    function toggleMiniRole(role) {
+      if (role === 'sales') {
+        document.body.classList.add('role-mask-cost');
+      } else {
+        document.body.classList.remove('role-mask-cost');
+      }
+    }
+  </script>
+</body>
+</html>
