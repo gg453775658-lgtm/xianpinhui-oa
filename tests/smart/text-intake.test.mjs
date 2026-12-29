@@ -238,3 +238,34 @@ test('OA-015C [示例] single headings and supported one-line price/subtotal lab
     assert.equal(line.confidence, 'UNKNOWN');
   }
 });
+
+test('OA-015C [示例] inline totals with optional colon cannot be swallowed by customer or date labels', () => {
+  for (const text of ['客户：示例甲 合计20.00元', '客户：示例甲总计20.00元',
+    '送达：明早 总计 20.00 元', '项目：示例甲 合计 20.00',
+    '客户：示例甲 合计20.00元 总计:30.00元', '合计20.00元 总计30.00元']) {
+    const result = parse('土豆2斤\r\n' + text);
+    assert.equal(result.disposition, 'NEEDS_MANUAL', text);
+    const line = result.lines[1];
+    assert.equal(line.kind, 'MANUAL', text);
+    assert.deepEqual(line.reasons, ['MULTIPLE_INLINE_HEADINGS']);
+    assert.equal(line.raw, text);
+    assert.equal(result.source.slice(line.start, line.end), text);
+    assert.equal(line.requiresHumanReview, true);
+    assert.equal(line.confidence, 'UNKNOWN');
+    for (const key of ['label', 'dateIso', 'observedCents']) assert.equal(Object.hasOwn(line, key), false);
+  }
+});
+
+test('OA-015C [示例] one standalone total with or without colon remains a review-only amount hint', () => {
+  for (const text of ['合计20.00元', '总计 20.00元', '合计:20.00', '总计：20.00']) {
+    const result = parse('土豆2kg 单价:4.00元 小计:8.00元\n' + text);
+    assert.equal(result.disposition, 'NEEDS_REVIEW', text);
+    assert.equal(result.lines[0].kind, 'ITEM_HINT');
+    assert.equal(result.lines[0].observedSubtotalCents, '800');
+    assert.equal(result.lines[1].kind, 'TOTAL_HINT');
+    assert.equal(result.lines[1].observedCents, '2000');
+    assert.equal(result.lines[1].requiresHumanReview, true);
+    assert.equal(result.lines[1].confidence, 'UNKNOWN');
+    assert.equal(result.lines[1].raw, text);
+  }
+});

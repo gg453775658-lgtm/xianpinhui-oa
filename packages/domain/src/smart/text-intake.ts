@@ -78,7 +78,9 @@ const TOTAL = /^(?:合计|总计)[：:]?[ \t]*(\d+(?:\.\d+)?)[ \t]*元?$/u;
 
 // These are explicit scope/order headings, not the legitimate single-item
 // optional unit price and subtotal labels. Check before wide scope/date captures.
-const INLINE_HEADING = /(?:客户|项目|配送日期|送达日期|交付日期|配送|送达|日期|合计|总计|商品)[ \t\u3000]*[：:]/gu;
+// TOTAL also accepts an explicit number without a colon; count that form as
+// a heading, otherwise a preceding customer/date label could swallow it.
+const INLINE_HEADING = /(?:客户|项目|配送日期|送达日期|交付日期|配送|送达|日期|商品)[ \t\u3000]*[：:]|(?:合计|总计)[ \t\u3000]*(?:[：:]|(?=[0-9]))/gu;
 // A trailing allocation word before the numeric quantity does not belong to
 // the item name. Keep the whole line manual instead of guessing how to split it.
 const ALLOCATION_END = /(?:各(?: *(?:自|要|来|取|买|需要))?|分别(?: *(?:要|来|取|买|需要))?|(?:一|总|合)?共(?: *(?:计|要|来|买|需要))?|每 *(?:样|种|类|款|份|件|个|斤)(?: *(?:要|来|买|需要))?|合计|总计|均|都|一起|一并)$/u;
