@@ -140,7 +140,7 @@ export class AuthSessions {
         RETURNING hits`);
       if(rows.length===0) {
         // One throttling audit per exhausted bucket/window, not an unbounded write per blocked request.
-        const marked=await tx.query(sql`UPDATE login_rate_bucket SET reported=1 WHERE kind=${kind} AND key_hash=${hash} AND reported=0 RETURNING kind`);
+        const marked=await tx.query(sql`UPDATE login_rate_bucket SET reported=1 WHERE kind=${kind} AND key_hash=${hash} AND window_start=${window} AND hits>=${max} AND reported=0 RETURNING kind`);
         if(marked.length) await writeAudit(tx,channel,'LOGIN_LIMITED',context,now,null,null);
         return false;
       }
@@ -171,7 +171,7 @@ export class AuthSessions {
     this.#inFlight++;
     try {
       const normalized={...input,login:canonical};
-      const snapshot=await this.#db.transaction(async tx=>{
+      const snapshot=await this.#db.loginRateTransaction(async tx=>{
         if(!await this.#reserve(tx,channel,normalized,context,this.#now())) return null;
         return this.#credential(tx,normalized.orgCode,normalized.login);
       });
