@@ -24,6 +24,8 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Architecture document gate (retained)
         run: python3 scripts/check_architecture_docs.py
+      - name: Approved design v1 gate (retained)
+        run: python3 scripts/check_design_v1.py
       - name: Typecheck
         run: pnpm run typecheck
       - name: Lint

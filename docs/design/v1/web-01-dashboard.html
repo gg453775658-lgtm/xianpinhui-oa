@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>工作台 [示例] - 鲜品荟 OA 内部业务系统 (design-v1)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <!-- 演示环境与不可过账强约束顶条 -->
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 禁正式开账]</strong>
+      当前页面全部客户、项目、批次与金额均为架构验收 <strong>[示例]</strong> 数据；税率/账期/临期警戒天数属待确认配置，演示单据禁止写入生产账套。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 设计版号: design-v1 (2026-12-30)</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 左侧统一业务导航 -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v1 [示例]</span>
+      </div>
+
+      <div class="nav-group-title">电脑端核心原型 (Web)</div>
+      <ul class="nav-list">
+        <li><a href="./web-01-dashboard.html" class="active"><span>01 工作台</span><span class="nav-badge">7</span></a></li>
+        <li><a href="./web-02-purchase-receipt.html"><span>02 采购制单与验收</span><span class="nav-badge">3</span></a></li>
+        <li><a href="./web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="./web-04-import-delivery.html"><span>04 观麦导入与送货单</span><span class="nav-badge">2</span></a></li>
+        <li><a href="./web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="./web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">微信小程序原型 (375px)</div>
+      <ul class="nav-list">
+        <li><a href="./mini-01-home.html"><span>M1 小程序工作台</span></a></li>
+        <li><a href="./mini-02-receipt-photo.html"><span>M2 采购验收拍照</span></a></li>
+        <li><a href="./mini-03-stockout-scan.html"><span>M3 扫码出库核验</span></a></li>
+        <li><a href="./mini-04-project.html"><span>M4 查项目账(移动端)</span></a></li>
+      </ul>
+
+      <div class="sidebar-footer">
+        主体：广西鲜品荟供应链服务有限公司 <span class="demo-tag">[示例]</span><br>
+        业务日：2026-12-30 (Asia/Shanghai)<br>
+        内控红线：默认拒绝 · 制审过账三分离
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>业务工作台</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-info">授权作用域：全公司 (2 仓 / 2 业务项目 + 公共池)</span>
+        </div>
+        <div class="topbar-meta">
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>预览角色视角(DTO 过滤)：</strong></label>
+            <select id="roleSelect" onchange="switchRole(this.value)">
+              <option value="boss">老板 (吴总 [示例] · 全视图/禁特批食安/禁自审)</option>
+              <option value="finance">财务 (苏财务 [示例] · 应收应付/核销/成本可见)</option>
+              <option value="warehouse">仓库 (李仓 [示例] · 成本与财务应收已脱敏)</option>
+              <option value="purchase">采购 (周采 [示例] · 仅本人采购与报告待办/禁应收)</option>
+              <option value="sales">业务员 (陈业务 [示例] · 仅项目甲应收/成本毛利脱敏)</option>
+              <option value="admin">行政 (赵质控 [示例] · 证照复核与人事/不授财权)</option>
+            </select>
+          </div>
+          <span class="text-muted mono">会话: srv_sess_98a1 [可撤销]</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 4 列核心业务 KPI -->
+        <section class="grid-4">
+          <div class="kpi-card kpi-brand">
+            <div class="kpi-label">
+              <span>待办审批与质检复核</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">7 <span style="font-size:13px;font-weight:500;">项待处理</span></div>
+            <div class="kpi-sub">含报告待复核 3 · PO 待批 2 · 观麦差异 1 · 待录实签 1</div>
+          </div>
+
+          <div class="kpi-card kpi-danger">
+            <div class="kpi-label">
+              <span>食安批次预警 (禁特批)</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">
+              <span class="text-warn">2 临期</span> / <span class="text-danger">1 过期</span> / <span style="color:#334155;">3 隔离</span>
+            </div>
+            <div class="kpi-sub">过期/隔离/报告待复核硬阻断出库，无角色可特批放行</div>
+          </div>
+
+          <div class="kpi-card kpi-ok finance-only-block">
+            <div class="kpi-label">
+              <span>应收 AR 净额 (仅计已签收过账)</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">
+              <span class="cost-field">¥186,420.00</span>
+              <span class="masked-cost">[非授权角色不返回 AR 汇总]</span>
+            </div>
+            <div class="kpi-sub">AR净额 = 签收原额 - 退货折让 - 已核销；未核预收 ¥15,000.00 单列</div>
+          </div>
+
+          <div class="kpi-card kpi-quarantine finance-only-block">
+            <div class="kpi-label">
+              <span>发运在途待签收 (未生应收)</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">
+              <span class="cost-field">¥24,860.00</span>
+              <span class="masked-cost">3 单在途 (金额按角色脱敏)</span>
+            </div>
+            <div class="kpi-sub"><strong>红线：</strong>出库只转在途库存，当前对应已确认收入与 AR = ¥0.00</div>
+          </div>
+        </section>
+
+        <!-- 主体双栏：左主表（待办 + 临期/隔离预警），右侧栏（应收概览 + 加载态 + 空状态） -->
+        <div class="grid-main-side">
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <!-- 待办事项面板 -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  待办业务队列（制单 / 复核 / 过账分离）
+                  <span class="demo-tag">[示例]</span>
+                </h2>
+                <div class="filter-group">
+                  <span class="badge badge-quarantine">规则：actor_id 同人禁自审</span>
+                  <a href="./web-02-purchase-receipt.html" class="btn btn-xs">去验收复核</a>
+                </div>
+              </div>
+              <div class="panel-body tight table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>任务单号</th>
+                      <th>业务域</th>
+                      <th>归属项目 / 仓库</th>
+                      <th>事项摘要 (全部 [示例])</th>
+                      <th>当前状态</th>
+                      <th class="num">版本</th>
+                      <th>发起人</th>
+                      <th>动作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="row-quarantine">
+                      <td class="mono">EVD-202612-031</td>
+                      <td>食安质检</td>
+                      <td>南宁江南主仓 <span class="demo-tag">[示例]</span></td>
+                      <td>冷鲜猪后腿肉批 <span class="mono">LOT-20261227-M2</span> 动检证已传图，待独立复核</td>
+                      <td><span class="badge badge-quarantine">已上传·待复核(隔离中)</span></td>
+                      <td class="num">v1</td>
+                      <td>周采 <span class="demo-tag">[示例]</span></td>
+                      <td><a href="./web-02-purchase-receipt.html" class="btn btn-xs btn-primary">质控复核</a></td>
+                    </tr>
+                    <tr class="row-quarantine">
+                      <td class="mono">LOT-HOLD-009</td>
+                      <td>批次冲突</td>
+                      <td>南宁江南主仓 <span class="demo-tag">[示例]</span></td>
+                      <td>东北珍珠米包装批号污损不清，暂收保管待厂家书面确认（禁内部造号）</td>
+                      <td><span class="badge badge-quarantine">暂收待核(未生AP)</span></td>
+                      <td class="num">v1</td>
+                      <td>李仓 <span class="demo-tag">[示例]</span></td>
+                      <td><a href="./web-02-purchase-receipt.html" class="btn btn-xs">核验处理</a></td>
+                    </tr>
+                    <tr>
+                      <td class="mono">PO-202612-022</td>
+                      <td>采购审批</td>
+                      <td>公共备货池 <span class="mono">COMMON_POOL</span></td>
+                      <td>向 [示例] 广西桂粮商贸采购一级大豆油 150.000 桶（计划单，未入库不生AP）</td>
+                      <td><span class="badge badge-info">SUBMITTED 待批</span></td>
+                      <td class="num">v1</td>
+                      <td>周采 <span class="demo-tag">[示例]</span></td>
+                      <td><a href="./web-02-purchase-receipt.html" class="btn btn-xs">审阅(非本人)</a></td>
+                    </tr>
+                    <tr class="row-danger">
+                      <td class="mono">IMP-20261230-02</td>
+                      <td>观麦导入</td>
+                      <td>[示例] 项目甲 (一中食堂)</td>
+                      <td>12-30 配送导出表含 2 行单位/金额差异与 1 行重复单，整批阻断待确认</td>
+                      <td><span class="badge badge-danger">预检差异阻断</span></td>
+                      <td class="num">v2</td>
+                      <td>陈业务 <span class="demo-tag">[示例]</span></td>
+                      <td><a href="./web-04-import-delivery.html" class="btn btn-xs btn-danger">排错映射</a></td>
+                    </tr>
+                    <tr>
+                      <td class="mono">DLV-202612-051</td>
+                      <td>签收确权</td>
+                      <td>[示例] 项目甲 (一中食堂)</td>
+                      <td>金样标品 12.000 件 (A批10+B批2) 已出库在途，待录客户签收单确认收入/AR</td>
+                      <td><span class="badge badge-info">发运在途(AR=0)</span></td>
+                      <td class="num">v1</td>
+                      <td>李仓 <span class="demo-tag">[示例]</span></td>
+                      <td><a href="./web-04-import-delivery.html" class="btn btn-xs">登记实签</a></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- 临期 / 过期 / 隔离批次重点预警 -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  批次临期 / 过期 / 隔离食安监控（FEFO 强门禁）
+                  <span class="demo-tag">[示例]</span>
+                </h2>
+                <a href="./web-03-batch-stock.html" class="btn btn-xs">查看全部批次库存</a>
+              </div>
+              <div class="panel-body tight table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>预警分级</th>
+                      <th>货品名称 / SKU</th>
+                      <th>实际生产厂家 / 真实批号</th>
+                      <th>所在仓 / 质量桶</th>
+                      <th>生产日 / 有效至(含当日)</th>
+                      <th class="num">剩余天数</th>
+                      <th class="num">在库数量(qty_e3)</th>
+                      <th>报告状态 &amp; 受控处置规则</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="row-danger">
+                      <td><span class="badge badge-danger">过期红 · 禁发</span></td>
+                      <td>[示例] 巴氏鲜牛奶 1L/盒<br><span class="mono text-muted">SKU-MLK-004</span></td>
+                      <td>[示例] 桂南乳业有限公司<br><span class="mono">LOT-20261210-E9</span></td>
+                      <td>江南主仓 · 冷藏区<br><span class="badge badge-danger">过期锁定</span></td>
+                      <td class="mono">2026-12-10<br>至 2026-12-28</td>
+                      <td class="num text-danger">-2 天</td>
+                      <td class="num">16.000 盒</td>
+                      <td>已过 <span class="mono">2026-12-29 00:00</span> 截止点；<strong>严禁销售出库</strong>，仅走报损/有据退供</td>
+                    </tr>
+                    <tr class="row-warn">
+                      <td><span class="badge badge-warn">临期黄 · 限发</span></td>
+                      <td>[示例] 冷鲜鸡胸肉 10kg/箱<br><span class="mono text-muted">SKU-CHK-012</span></td>
+                      <td>[示例] 桂北禽业食品厂<br><span class="mono">LOT-20261215-C1</span></td>
+                      <td>江南主仓 · 冷链A<br><span class="badge badge-ok">合格桶</span></td>
+                      <td class="mono">2026-12-15<br>至 2027-01-12</td>
+                      <td class="num text-warn">13 天</td>
+                      <td class="num">24.000 箱</td>
+                      <td>报告已复核；低于 [示例] 项目甲客户要求(≥30天)<strong>对该客禁发</strong></td>
+                    </tr>
+                    <tr class="row-warn">
+                      <td><span class="badge badge-warn">临期黄 · 预警</span></td>
+                      <td>[示例] 非转基因菜籽油 5L/瓶<br><span class="mono text-muted">SKU-OIL-009</span></td>
+                      <td>[示例] 北海粮油工业<br><span class="mono">LOT-20250801-R3</span></td>
+                      <td>五象分仓 · 常温区<br><span class="badge badge-ok">合格桶</span></td>
+                      <td class="mono">2025-08-01<br>至 2027-01-25</td>
+                      <td class="num text-warn">26 天</td>
+                      <td class="num">40.000 瓶</td>
+                      <td>报告已复核；已入全局 30 天临期警戒 [示例配置]，FEFO 置顶优先配货</td>
+                    </tr>
+                    <tr class="row-quarantine">
+                      <td><span class="badge badge-quarantine">隔离灰 · 锁止</span></td>
+                      <td>[示例] 金样标品 SKU-GOLD-01<br><span class="mono text-muted">架构金样 C 批</span></td>
+                      <td>[示例] 桂南乳业有限公司<br><span class="mono">GOLD-LOT-C</span></td>
+                      <td>江南主仓 · 隔离区<br><span class="badge badge-quarantine">QUARANTINE</span></td>
+                      <td class="mono">2026-11-15<br>至 2027-05-15</td>
+                      <td class="num">136 天</td>
+                      <td class="num">5.000 件</td>
+                      <td><strong>缺批次检验报告</strong>；隔离入库已记 AP ¥5.00，补证复核前禁止出库</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <!-- 右侧分栏：应收概览 + 状态示例（加载态 + 空状态） -->
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <!-- 项目应收与未开票概览 -->
+            <section class="panel finance-only-block">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  项目应收 AR 与未开票概览
+                  <span class="demo-tag">[示例]</span>
+                </h2>
+                <a href="./web-05-finance-invoice.html" class="btn btn-xs">去核销/勾稽</a>
+              </div>
+              <div class="panel-body tight table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>业务项目</th>
+                      <th class="num">已签收未核 AR</th>
+                      <th class="num">未勾稽发票额</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>[示例] 项目甲 (一中食堂)<br><span class="text-muted mono">PRJ-2026-A</span></td>
+                      <td class="num">
+                        <span class="cost-field">¥118,420.00</span>
+                        <span class="masked-cost">[脱敏]</span>
+                      </td>
+                      <td class="num">
+                        <span class="cost-field">¥42,000.00</span>
+                        <span class="masked-cost">[脱敏]</span>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>[示例] 项目乙 (机关团餐)<br><span class="text-muted mono">PRJ-2026-B</span></td>
+                      <td class="num">
+                        <span class="cost-field">¥68,000.00</span>
+                        <span class="masked-cost">[越项目隐藏]</span>
+                      </td>
+                      <td class="num">
+                        <span class="cost-field">¥28,500.00</span>
+                        <span class="masked-cost">[越项目隐藏]</span>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>[示例] 金样已清分对照组<br><span class="text-muted mono">签收¥60/收款¥60/票¥60</span></td>
+                      <td class="num text-ok">¥0.00</td>
+                      <td class="num text-ok">¥0.00</td>
+                    </tr>
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td>全公司已签收 AR 合计</td>
+                      <td class="num"><span class="cost-field">¥186,420.00</span><span class="masked-cost">--</span></td>
+                      <td class="num"><span class="cost-field">¥70,500.00</span><span class="masked-cost">--</span></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <div class="panel-body" style="border-top:1px solid var(--color-border-subtle);font-size:12px;color:var(--color-text-muted);">
+                注：现金核销额度与发票勾稽额度独立双轨统计；公共备货池 <span class="mono">COMMON_POOL</span> 禁止对客销售，无销售 AR。
+              </div>
+            </section>
+
+            <!-- 状态覆盖示例 1：加载态 (Loading) -->
+            <section class="panel" aria-busy="true">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  每日账实恒等式巡检
+                  <span class="badge badge-info">状态示例：加载中 Loading</span>
+                </h2>
+              </div>
+              <div class="panel-body">
+                <div class="alert-bar alert-info" style="margin-bottom:10px;">
+                  <div>
+                    <strong>正在从过账流水重算导出实时校验集...</strong><br>
+                    校验 <span class="mono">onhand = 合格未锁 + 合格已锁 + 隔离</span> 及管理分录借贷平衡（不信赖缓存）<br>
+                    <span class="mono text-muted">GET /api/v1/reconciliations/daily-check | requestId: req_demo_0108</span>
+                  </div>
+                </div>
+                <div class="skeleton-line" style="width:92%;"></div>
+                <div class="skeleton-line" style="width:78%;"></div>
+                <div class="skeleton-line" style="width:64%;margin-bottom:0;"></div>
+              </div>
+            </section>
+
+            <!-- 状态覆盖示例 2：空状态 (Empty) -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  待处理红冲与跨期调整
+                  <span class="badge badge-quarantine">状态示例：空状态 Empty</span>
+                </h2>
+              </div>
+              <div class="panel-body">
+                <div class="empty-state">
+                  <strong>当前无待审红冲或反核销申请 [示例]</strong>
+                  已过账单据均已冻结（禁删禁改）。若发生录错，须先按下游依赖逆序解除收款核销与发票勾稽，再发起 <span class="mono">POST /documents/:id/reverse</span> 红冲凭证。
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- 每页必含：底部交互注释与六角色字段差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-01-dashboard 工作台）</span>
+            <span class="mono">对应架构文档：01-ADR04/05/09 · 02-校验集合 · 04-六角色表</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 关键交互与口径约束：</strong>
+              <ul>
+                <li><strong>出库与应收严格分界：</strong>顶部 KPI 第 3 卡「应收 AR 净额」仅统计已完成客户签收过账（<code>POST /deliveries/:id/sign</code>）的债权净额；第 4 卡「发运在途待签收」单列已出库未签收实物，明确标注尚未产生收入与 AR，彻底杜绝“出库即应收”误导。</li>
+                <li><strong>服务端计算与分页：</strong>所有 KPI 汇总、账龄及待办计数均由服务端按登录会话 <code>身份 ∩ 公司 ∩ 已授权项目/仓库</code> 实时计算返回，<code>GET</code> 请求绝不触发任何库存或账务状态变更。</li>
+                <li><strong>状态覆盖定位：</strong>本页右侧固定呈现 <strong>【加载态 Loading】</strong>（流水重算骨架屏与 requestId）与 <strong>【空状态 Empty】</strong>（无待审红冲任务区块）。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>工作台可见模块与数据范围</th>
+                    <th>必须隐藏 / 脱敏 / 拒绝项（服务端正向 DTO 强约束）</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>老板</strong></td>
+                    <td>全公司待办审批、全仓临期/过期/隔离预警、全项目已签收 AR 概览与在途总额</td>
+                    <td><strong>禁止自审</strong>本人发起单据；<strong>无权特批放行</strong>任何过期/隔离/缺报告批次</td>
+                  </tr>
+                  <tr>
+                    <td><strong>财务</strong></td>
+                    <td>全公司应收/应付概览、未核预收、未开票额度、红冲待办、每日借贷与账实试算校验</td>
+                    <td>不可代替行政/老板授予角色权限；不可绕过仓库食安复核；无真实网银转账指令</td>
+                  </tr>
+                  <tr>
+                    <td><strong>行政</strong></td>
+                    <td>主体证照到期提醒、授权范围内的批次报告/资质归档复核待办、员工组织待办</td>
+                    <td><strong>不授财权：</strong>隐藏全部 AR/AP 金额卡片、采购成本、项目毛利及收付款核销入口；禁止自授财务/管理员</td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库</strong></td>
+                    <td><strong>仅限已授权仓库</strong>的待验收单、临期/过期/隔离预警批次数量、待配货与在途数量</td>
+                    <td><strong>成本与财权脱敏：</strong>DTO 不下发任何采购单价、库存成本金额、销售价、应收 AR 及项目利润卡片</td>
+                  </tr>
+                  <tr>
+                    <td><strong>采购</strong></td>
+                    <td>本人职责供应商/厂家资质提醒、本人采购 PO 进度、待补传检验报告待办、本人采购 AP 进度</td>
+                    <td>隐藏客户销售应收 AR、现金流水与公司整体毛利；<strong>禁止独自批准自己上传的报告成为合格凭证</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>业务员</strong></td>
+                    <td><strong>仅限已授权项目</strong>（如陈业务仅见项目甲）的观麦差异待办、在途待签收单、本项目应收进度</td>
+                    <td><strong>成本脱敏与项目隔离：</strong>隐藏他项目（如项目乙）一切记录与汇总，隐藏采购成本、库存层单价与全部毛利</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function switchRole(role) {
+      document.body.classList.remove('role-mask-cost', 'role-no-finance');
+      if (role === 'warehouse' || role === 'admin' || role === 'purchase') {
+        document.body.classList.add('role-mask-cost', 'role-no-finance');
+      } else if (role === 'sales') {
+        document.body.classList.add('role-mask-cost');
+      }
+    }
+  </script>
+</body>
+</html>

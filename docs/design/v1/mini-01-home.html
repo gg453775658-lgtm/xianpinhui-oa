@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · 工作台 (375px) [示例] - 鲜品荟 OA (design-v1)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 微信小程序 375px 原型]</strong>
+      手机框内严格采用 375px 基准宽度（对应 750rpx），全部人员、批次与待办均为 <strong>[示例]</strong> 演示数据。
+    </div>
+    <div class="mono">design-v1 | mini-01-home.html</div>
+  </div>
+
+  <div class="mini-stage">
+    <!-- 跨端快速跳转导航条 -->
+    <nav class="mini-QuickNav">
+      <strong>小程序端 (375px)：</strong>
+      <a href="./mini-01-home.html" class="fw-700">[M1 工作台]</a> ·
+      <a href="./mini-02-receipt-photo.html">M2 验收拍照</a> ·
+      <a href="./mini-03-stockout-scan.html">M3 扫码出库</a> ·
+      <a href="./mini-04-project.html">M4 查项目账</a>
+      <span class="text-muted">|</span>
+      <strong>电脑端：</strong>
+      <a href="./web-01-dashboard.html">Web-01~06 返回桌面工作台</a>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px 视口">
+      <div class="wx-statusbar">
+        <span>09:42</span>
+        <span>5G · 100%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">鲜品荟 OA 工作台 [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 演示环境与员工身份绑定条 -->
+        <div class="wx-card" style="background:#0f233c;color:#ffffff;border-color:#1e3a5f;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <span style="font-weight:700;font-size:13px;">李仓 <span class="demo-tag">[示例]</span> · 仓管员</span>
+            <span class="badge badge-info" style="font-size:10px;">短期令牌已绑定</span>
+          </div>
+          <div style="font-size:11px;color:#cbd5e1;line-height:1.45;">
+            授权仓库：[示例] 南宁江南主仓 (WH-NN-01)<br>
+            <span style="color:#fde68a;">[演示环境] 成本与财务字段已按服务端 DTO 脱敏，不可正式过账</span>
+          </div>
+        </div>
+
+        <!-- 状态覆盖示例：加载态 (Loading 增量同步条) -->
+        <div class="alert-bar alert-info" style="padding:7px 10px;font-size:11px;">
+          <div>
+            <strong>[状态：加载中 Loading]</strong> 正在同步江南主仓最新 FEFO 配货与复核状态... <span class="mono">(req_m01_82)</span>
+          </div>
+        </div>
+
+        <!-- 便携现场 4 大核心动作金刚区（紧凑高对比，无营销装饰图） -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>现场高频作业 (MVP)</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <a href="./mini-02-receipt-photo.html" style="display:block;padding:9px;border:1px solid var(--color-border-default);border-radius:4px;background:var(--color-bg-subtle);text-decoration:none;">
+              <div style="font-weight:700;color:var(--color-brand-800);font-size:13px;">采购验收拍照</div>
+              <div style="font-size:11px;color:var(--color-text-muted);margin-top:2px;">录生产日/传报告/隔离</div>
+            </a>
+            <a href="./mini-03-stockout-scan.html" style="display:block;padding:9px;border:1px solid var(--color-border-default);border-radius:4px;background:var(--color-bg-subtle);text-decoration:none;">
+              <div style="font-weight:700;color:var(--color-brand-800);font-size:13px;">扫码出库核验</div>
+              <div style="font-size:11px;color:var(--color-text-muted);margin-top:2px;">FEFO校验/禁发硬拦截</div>
+            </a>
+            <a href="./mini-03-stockout-scan.html" style="display:block;padding:9px;border:1px solid var(--color-border-default);border-radius:4px;background:var(--color-bg-subtle);text-decoration:none;">
+              <div style="font-weight:700;color:var(--color-text-primary);font-size:13px;">扫码查批 / 签收</div>
+              <div style="font-size:11px;color:var(--color-text-muted);margin-top:2px;">批号追溯·实签确权入口</div>
+            </a>
+            <a href="./mini-04-project.html" style="display:block;padding:9px;border:1px solid var(--color-border-default);border-radius:4px;background:var(--color-bg-subtle);text-decoration:none;">
+              <div style="font-weight:700;color:var(--color-text-primary);font-size:13px;">查项目账进度</div>
+              <div style="font-size:11px;color:var(--color-text-muted);margin-top:2px;">仅限已授权业务/管理角色</div>
+            </a>
+          </div>
+        </div>
+
+        <!-- 本仓食安批次预警分级速览 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>江南主仓 · 食安批次预警</span>
+            <span class="badge badge-danger">禁特批放行</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;">
+            <div style="padding:6px 4px;background:var(--color-warn-bg);border:1px solid var(--color-warn-border);border-radius:4px;">
+              <div class="mono fw-700" style="font-size:15px;color:var(--color-warn-text);">2 批</div>
+              <div style="font-size:11px;color:var(--color-warn-text);">临期黄(限发)</div>
+            </div>
+            <div style="padding:6px 4px;background:var(--color-danger-bg);border:1px solid var(--color-danger-border);border-radius:4px;">
+              <div class="mono fw-700" style="font-size:15px;color:var(--color-danger-text);">1 批</div>
+              <div style="font-size:11px;color:var(--color-danger-text);">过期红(锁死)</div>
+            </div>
+            <div style="padding:6px 4px;background:var(--color-quarantine-bg);border:1px solid var(--color-quarantine-border);border-radius:4px;">
+              <div class="mono fw-700" style="font-size:15px;color:var(--color-quarantine-text);">3 批</div>
+              <div style="font-size:11px;color:var(--color-quarantine-text);">隔离灰(待核)</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 待办现场任务列表（不含任何采购单价与成本金额） -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>待办仓储作业 (3)</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k"><span class="badge badge-quarantine">待复核隔离</span> 猪后腿肉 30.000 箱</span>
+            <span class="v mono">LOT-20261227-M2</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k"><span class="badge badge-info">待配货出库</span> 项目甲大豆油 20.000 桶</span>
+            <span class="v"><a href="./mini-03-stockout-scan.html">去扫码 &gt;</a></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k"><span class="badge badge-info">发运在途</span> 金样标品 12.000 件 (待签)</span>
+            <span class="v mono">DLV-202612-051</span>
+          </div>
+        </div>
+
+        <!-- 状态覆盖：空状态 (Empty) -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>跨仓调拨待收队列</span>
+            <span class="badge badge-quarantine">状态：空 Empty</span>
+          </div>
+          <div class="empty-state" style="padding:12px 8px;font-size:11px;">
+            <strong>当前江南主仓无待签收调拨入库单 [示例]</strong>
+            未授权分仓（五象分仓）单据服务端不予下发。
+          </div>
+        </div>
+      </div>
+
+      <!-- 小程序底部 TabBar -->
+      <nav class="wx-tabbar">
+        <a href="./mini-01-home.html" class="active"><span>●</span><span>工作台</span></a>
+        <a href="./mini-02-receipt-photo.html"><span>○</span><span>验收拍照</span></a>
+        <a href="./mini-03-stockout-scan.html"><span>○</span><span>扫码出库</span></a>
+        <a href="./mini-04-project.html"><span>○</span><span>查项目账</span></a>
+      </nav>
+    </div>
+
+    <!-- 每页必含：底部交互注释与六角色字段差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-01-home 微信小程序工作台 · 375px）</span>
+        <span class="mono">对应架构文档：04-小程序会话与鉴权 · 05-MVP小程序范围</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 关键操作与移动端安全规则：</strong>
+          <ul>
+            <li><strong>身份换码与即时吊销：</strong>小程序登录凭服务端换码并仅允许绑定后台已核准在职员工，绝不凭前端微信头像/手机号判断角色；员工离职或改岗后短期会话立即失效，且撤销后不再后台补发私有请求。</li>
+            <li><strong>MVP 边界诚实标注：</strong>小程序 MVP 聚焦现场高频便携动作（登录、扫码查批、验收拍报告、扫码出库核验、签收、查项目应收）；移动复杂审批流与移动盘点按 <code>05-delivery-acceptance.md</code> 归入 M2 阶段，本页不虚画未定稿移动审批台。</li>
+            <li><strong>状态覆盖定位：</strong>手机视口内包含 <strong>【加载态 Loading】</strong>（顶部增量同步状态条）与 <strong>【空状态 Empty】</strong>（跨仓调拨待收空状态块）。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>小程序工作台可见卡片与入口</th>
+                <th>必须隐藏 / 脱敏 / 403 拒绝项</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>仓库</strong></td>
+                <td>仅见<strong>已授权仓库</strong>的临期/过期/隔离批次计数、验收拍照入口、扫码出库核验与现场签收登记</td>
+                <td><strong>成本与财权彻底脱敏：</strong>不显示任何采购单价、库存金额、客户应收总额；点击「查项目账」返回 403 无权限</td>
+              </tr>
+              <tr>
+                <td><strong>业务员</strong></td>
+                <td>可见<strong>本人已授权项目</strong>的在途待签收提醒、实签凭证录入与「查项目账（仅应收进度）」入口</td>
+                <td><strong>成本与毛利脱敏：</strong>隐藏采购验收单价、全部批次成本及项目毛利；不可见他项目数据</td>
+              </tr>
+              <tr>
+                <td><strong>采购</strong></td>
+                <td>可见本人采购单到货提醒、待补拍/补传厂家检验报告快捷入口</td>
+                <td>不可执行出库过账，不可见销售项目应收回款，不可自审本人上传报告</td>
+              </tr>
+              <tr>
+                <td><strong>老板 / 财务</strong></td>
+                <td>可查看全仓食安预警计数与全项目「查项目账」经营摘要</td>
+                <td>移动端亦<strong>无特批放行过期/隔离批次功能</strong>；复杂核销与发票勾稽统一在 Web 桌面端大表操作</td>
+              </tr>
+              <tr>
+                <td><strong>行政</strong></td>
+                <td>仅在授予质控职责时查看待复核主体证照提醒</td>
+                <td><strong>不授财权：</strong>隐藏一切应收应付、成本、毛利与出入库财务数据</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

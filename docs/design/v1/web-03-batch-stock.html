@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>仓库批次库存与 FEFO 门禁 [示例] - 鲜品荟 OA (design-v1)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 禁正式开账]</strong>
+      本页完整包含 <span class="mono">05-delivery-acceptance.md</span> <strong>[示例] 对账金样 (A10+B2 在途、B8+C5 留仓)</strong> 及多品类食安门禁演示数据。
+    </div>
+    <div class="mono">基线: arch-v1.1 (ADR-03/04/05) | design-v1 (2026-12-30)</div>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v1 [示例]</span>
+      </div>
+      <div class="nav-group-title">电脑端核心原型 (Web)</div>
+      <ul class="nav-list">
+        <li><a href="./web-01-dashboard.html"><span>01 工作台</span><span class="nav-badge">7</span></a></li>
+        <li><a href="./web-02-purchase-receipt.html"><span>02 采购制单与验收</span><span class="nav-badge">3</span></a></li>
+        <li><a href="./web-03-batch-stock.html" class="active"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="./web-04-import-delivery.html"><span>04 观麦导入与送货单</span><span class="nav-badge">2</span></a></li>
+        <li><a href="./web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="./web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+      </ul>
+      <div class="nav-group-title">微信小程序原型 (375px)</div>
+      <ul class="nav-list">
+        <li><a href="./mini-01-home.html"><span>M1 小程序工作台</span></a></li>
+        <li><a href="./mini-02-receipt-photo.html"><span>M2 采购验收拍照</span></a></li>
+        <li><a href="./mini-03-stockout-scan.html"><span>M3 扫码出库核验</span></a></li>
+        <li><a href="./mini-04-project.html"><span>M4 查项目账(移动端)</span></a></li>
+      </ul>
+      <div class="sidebar-footer">
+        FEFO 排序：截止日 ↑ → 进货日 ↑ → 层ID ↑<br>
+        在途库存：独立单列，签收前 AR = 0
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>仓库批次库存、隔离桶与在途单列台账</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-ok">恒等式校验通过：onhand = 合格未锁 + 合格已锁 + 隔离</span>
+        </div>
+        <div class="topbar-meta">
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>预览角色视角：</strong></label>
+            <select id="roleSelect" onchange="switchRole(this.value)">
+              <option value="finance">财务 / 老板视角 (显示成本层单价 price_e4 与库存总值)</option>
+              <option value="warehouse">仓库视角 (李仓 [示例] · 成本单价与库存金额全部 DTO 脱敏)</option>
+              <option value="sales">业务员视角 (陈业务 [示例] · 仅见项目甲可用量 · 成本全脱敏)</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖：并发冲突态 (HTTP 409 Conflict) -->
+        <div class="alert-bar alert-danger">
+          <div>
+            <strong>[状态示例：并发冲突 Concurrency Conflict · HTTP 409]</strong>
+            出库单 <span class="mono">SOU-202612-089 [示例]</span> 请求扣减成本层 <span class="mono">LYR-GOLD-02</span> 时返回 <strong>409 Conflict</strong>：提交载荷 <span class="mono">version=3</span> 与服务端当前 <span class="mono">version=4</span> 不一致（另一终端仓管员李仓 <span class="demo-tag">[示例]</span> 已于 <span class="mono">10:14:08</span> 过账发出 <span class="mono">2.000 件</span>）。数据库事务已原子回滚，杜绝超卖与负库存，请刷新重算 FEFO 批次分配。
+          </div>
+          <button type="button" class="btn btn-xs btn-danger">刷新水位并重算 FEFO</button>
+        </div>
+
+        <!-- 4 列库存分桶与在途单列 KPI（严格对应 02-data-model 校验集合） -->
+        <section class="grid-4">
+          <div class="kpi-card kpi-ok">
+            <div class="kpi-label">
+              <span>在库 · 合格未锁可售 (AVAILABLE)</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">140.000 <span style="font-size:13px;font-weight:500;">基础件/桶/箱</span></div>
+            <div class="kpi-sub">
+              证照+批次报告均已复核且未过期 |
+              <span class="cost-field">层成本: ¥13,584.00</span>
+              <span class="masked-cost">[成本脱敏]</span>
+            </div>
+          </div>
+
+          <div class="kpi-card kpi-brand">
+            <div class="kpi-label">
+              <span>在库 · 合格预留已锁 (RESERVED)</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">12.000 <span style="font-size:13px;font-weight:500;">桶</span></div>
+            <div class="kpi-sub">预留不扣实存、带超时释放；<strong>出库事务内仍须重验报告与效期</strong></div>
+          </div>
+
+          <div class="kpi-card kpi-quarantine">
+            <div class="kpi-label">
+              <span>在库 · 隔离桶 + 过期锁止 (禁发)</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">55.000 <span style="font-size:13px;font-weight:500;">件/箱/桶/盒</span></div>
+            <div class="kpi-sub">隔离桶 39.000 (缺报告/待复核/销退待检) + 已过期锁定 16.000</div>
+          </div>
+
+          <div class="kpi-card kpi-warn">
+            <div class="kpi-label">
+              <span>在途单列 (IN_TRANSIT · 非在库可售)</span>
+              <span class="demo-tag">[示例]</span>
+            </div>
+            <div class="kpi-value">22.000 <span style="font-size:13px;font-weight:500;">件/桶</span></div>
+            <div class="kpi-sub">
+              销售在途 12.000 (<strong>签收前 AR=¥0.00</strong>) + 调拨在途 10.000 |
+              <span class="cost-field">在途成本: ¥1,106.00</span>
+              <span class="masked-cost">[成本脱敏]</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 主表一：在库批次与成本层明细（FEFO 顺序 + 禁发理由） -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              一、在库生产批 (<span class="mono">production_lot</span>) × 到货成本层 (<span class="mono">cost_layer</span>) × 仓位质量桶 (<span class="mono">stock_bin</span>)
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <div class="filter-group">
+              <select class="input" style="height:26px;">
+                <option>全部授权仓库 (江南主仓 + 五象分仓) [示例]</option>
+                <option>WH-NN-01 南宁江南主仓</option>
+              </select>
+              <select class="input" style="height:26px;">
+                <option>排序：严格 FEFO (截止日→进货日→层ID)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>FEFO 顺位</th>
+                  <th>货品 / 归属项目维度</th>
+                  <th>实际厂家 &amp; 真实批号<br>成本层 ID</th>
+                  <th>仓库 / 货位<br>质量桶</th>
+                  <th>生产日 / 进货日<br>有效至(受控截止)</th>
+                  <th class="num">剩余效期</th>
+                  <th class="num">合格未锁<br>预留已锁</th>
+                  <th class="num">隔离/禁发量</th>
+                  <th class="num">购入单价(e4)<br>留仓层总值</th>
+                  <th>报告状态 &amp; 出库门禁 / 禁发理由</th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- 金样 A 批：最先到期，已按 FEFO 优先发完 10 件在途，留仓 0 -->
+                <tr>
+                  <td><span class="badge badge-info">FEFO #0 (已发完在途)</span></td>
+                  <td>
+                    <strong>[示例] 金样标品 SKU-GOLD-01</strong><br>
+                    <span class="text-muted">归属: 公共备货池 COMMON_POOL</span>
+                  </td>
+                  <td class="mono">
+                    [示例] 桂南乳业<br>
+                    批: GOLD-LOT-A<br>
+                    层: LYR-GOLD-01
+                  </td>
+                  <td>
+                    江南主仓 A-01<br>
+                    <span class="badge badge-ok">AVAILABLE</span>
+                  </td>
+                  <td class="mono">
+                    产: 2026-10-01 | 进: 2026-11-01<br>
+                    至: 2027-02-15 (截止02-16 00:00)
+                  </td>
+                  <td class="num">47 天</td>
+                  <td class="num">0.000 件<br><span class="text-muted">锁: 0.000</span></td>
+                  <td class="num text-muted">0.000</td>
+                  <td class="num">
+                    <span class="cost-field">¥2.0000<br><strong>¥0.00</strong></span>
+                    <span class="masked-cost">[脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-ok">报告已复核</span><br>
+                    <span class="text-muted">原 10.000 件已按 FEFO 第一顺位全数发往项目甲(在途)</span>
+                  </td>
+                </tr>
+
+                <!-- FEFO #1：临期黄（对高要求客户禁发） -->
+                <tr class="row-warn">
+                  <td><span class="badge badge-warn">FEFO #1 (临期黄)</span></td>
+                  <td>
+                    <strong>[示例] 冷鲜鸡胸肉 10kg/箱</strong><br>
+                    <span class="text-muted">归属: 公共备货池 COMMON_POOL</span>
+                  </td>
+                  <td class="mono">
+                    [示例] 桂北禽业<br>
+                    批: LOT-20261215-C1<br>
+                    层: LYR-202612-004
+                  </td>
+                  <td>
+                    江南主仓 冷链-02<br>
+                    <span class="badge badge-ok">AVAILABLE</span>
+                  </td>
+                  <td class="mono">
+                    产: 2026-12-15 | 进: 2026-12-17<br>
+                    至: 2027-01-12 (截止01-13 00:00)
+                  </td>
+                  <td class="num text-warn">13 天</td>
+                  <td class="num"><strong>24.000 箱</strong><br><span class="text-muted">锁: 0.000</span></td>
+                  <td class="num text-muted">0.000</td>
+                  <td class="num">
+                    <span class="cost-field">¥96.0000<br><strong>¥2,304.00</strong></span>
+                    <span class="masked-cost">[脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-warn">临期受限禁发特定客户</span><br>
+                    <span class="text-warn">对 [示例] 项目甲(合同要求剩余≥30天) <strong>422 禁止发运</strong></span>
+                  </td>
+                </tr>
+
+                <!-- FEFO #2：金样 B 批（原10件，已补足发出2件，留仓8件×¥3.00 = ¥24.00） -->
+                <tr>
+                  <td><span class="badge badge-ok">FEFO #2 (合格首拣)</span></td>
+                  <td>
+                    <strong>[示例] 金样标品 SKU-GOLD-01</strong><br>
+                    <span class="text-muted">归属: 公共备货池 COMMON_POOL</span>
+                  </td>
+                  <td class="mono">
+                    [示例] 桂南乳业<br>
+                    批: GOLD-LOT-B<br>
+                    层: LYR-GOLD-02
+                  </td>
+                  <td>
+                    江南主仓 A-02<br>
+                    <span class="badge badge-ok">AVAILABLE</span>
+                  </td>
+                  <td class="mono">
+                    产: 2026-11-01 | 进: 2026-12-01<br>
+                    至: 2027-04-20 (截止04-21 00:00)
+                  </td>
+                  <td class="num text-ok">111 天</td>
+                  <td class="num"><strong>8.000 件</strong><br><span class="text-muted">锁: 0.000</span></td>
+                  <td class="num text-muted">0.000</td>
+                  <td class="num">
+                    <span class="cost-field">¥3.0000<br><strong>¥24.00</strong></span>
+                    <span class="masked-cost">[脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-ok">报告已复核 · 可正常出库</span><br>
+                    <span class="text-muted">原 10.000 件已随 A 批拼发 2.000 件，留仓 8.000 件</span>
+                  </td>
+                </tr>
+
+                <!-- FEFO #3：绑定具体项目的直采库存（不可跨项目挪用） -->
+                <tr>
+                  <td><span class="badge badge-ok">FEFO #3 (项目专库)</span></td>
+                  <td>
+                    <strong>[示例] 一级大豆油 20L/桶</strong><br>
+                    <span class="badge badge-info">直采专属: [示例] 项目甲 (禁项目乙挪用)</span>
+                  </td>
+                  <td class="mono">
+                    [示例] 北海粮油工业<br>
+                    批: LOT-20261005-A1<br>
+                    层: LYR-202612-018
+                  </td>
+                  <td>
+                    江南主仓 B-05<br>
+                    <span class="badge badge-ok">AVAILABLE</span>
+                  </td>
+                  <td class="mono">
+                    产: 2026-10-05 | 进: 2026-12-28<br>
+                    至: 2028-04-04 (截止04-05 00:00)
+                  </td>
+                  <td class="num text-ok">461 天</td>
+                  <td class="num"><strong>68.000 桶</strong><br><span class="text-info">锁: 12.000 桶</span></td>
+                  <td class="num text-muted">0.000</td>
+                  <td class="num">
+                    <span class="cost-field">¥108.0000<br><strong>¥8,640.00</strong></span>
+                    <span class="masked-cost">[脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-ok">报告已复核 · 仅限项目甲出库</span><br>
+                    <span class="text-muted">未经独立授权项目转移过账，项目乙禁止领用</span>
+                  </td>
+                </tr>
+
+                <!-- 禁发行 1：金样 C 批（缺报告，隔离灰，留仓价值 ¥5.00，与 B批 ¥24.00 合计留仓 ¥29.00 = 2900分！） -->
+                <tr class="row-quarantine">
+                  <td><span class="badge badge-quarantine">隔离排除 FEFO</span></td>
+                  <td>
+                    <strong>[示例] 金样标品 SKU-GOLD-01</strong><br>
+                    <span class="text-muted">归属: 公共备货池 (金样 C 批)</span>
+                  </td>
+                  <td class="mono">
+                    [示例] 桂南乳业<br>
+                    批: GOLD-LOT-C<br>
+                    层: LYR-GOLD-03
+                  </td>
+                  <td>
+                    江南主仓 隔离区-Q1<br>
+                    <span class="badge badge-quarantine">QUARANTINE</span>
+                  </td>
+                  <td class="mono">
+                    产: 2026-11-15 | 进: 2026-12-20<br>
+                    至: 2027-05-15 (截止05-16 00:00)
+                  </td>
+                  <td class="num">136 天</td>
+                  <td class="num text-muted">0.000<br>锁: 0.000</td>
+                  <td class="num"><strong>5.000 件</strong></td>
+                  <td class="num">
+                    <span class="cost-field">¥1.0000<br><strong>¥5.00</strong></span>
+                    <span class="masked-cost">[脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-danger">禁发：缺批次检测报告</span><br>
+                    <span class="text-danger">调拨/领料均不得洗白为可售；无角色可特批放行</span>
+                  </td>
+                </tr>
+
+                <!-- 禁发行 2：已上传报告但待复核（隔离灰） -->
+                <tr class="row-quarantine">
+                  <td><span class="badge badge-quarantine">隔离排除 FEFO</span></td>
+                  <td>
+                    <strong>[示例] 冷鲜猪后腿肉 10kg/箱</strong><br>
+                    <span class="text-muted">归属: 公共备货池 COMMON_POOL</span>
+                  </td>
+                  <td class="mono">
+                    [示例] 南宁宏达肉联<br>
+                    批: LOT-20261227-M2<br>
+                    层: LYR-202612-019
+                  </td>
+                  <td>
+                    江南主仓 冷链隔离-Q2<br>
+                    <span class="badge badge-quarantine">QUARANTINE</span>
+                  </td>
+                  <td class="mono">
+                    产: 2026-12-27 | 进: 2026-12-29<br>
+                    至: 2027-01-10 (截止01-11 00:00)
+                  </td>
+                  <td class="num text-warn">11 天</td>
+                  <td class="num text-muted">0.000<br>锁: 0.000</td>
+                  <td class="num"><strong>30.000 箱</strong></td>
+                  <td class="num">
+                    <span class="cost-field">¥178.0000<br><strong>¥5,340.00</strong></span>
+                    <span class="masked-cost">[脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-quarantine">禁发：报告已上传·待质控复核</span><br>
+                    <span class="text-muted">传文件≠审核通过；复核放行前禁止扫码出库</span>
+                  </td>
+                </tr>
+
+                <!-- 禁发行 3：销退回仓强制先进隔离桶 -->
+                <tr class="row-quarantine">
+                  <td><span class="badge badge-quarantine">隔离排除 FEFO</span></td>
+                  <td>
+                    <strong>[示例] 一级大豆油 20L/桶 (销退回仓)</strong><br>
+                    <span class="text-muted">原项目: [示例] 项目甲 退回</span>
+                  </td>
+                  <td class="mono">
+                    [示例] 北海粮油工业<br>
+                    批: LOT-20260901-R1<br>
+                    层: LYR-202611-007
+                  </td>
+                  <td>
+                    江南主仓 退货隔离-Q3<br>
+                    <span class="badge badge-quarantine">QUARANTINE</span>
+                  </td>
+                  <td class="mono">
+                    产: 2026-09-01 | 进: 2026-10-12<br>
+                    至: 2028-03-01 (截止03-02 00:00)
+                  </td>
+                  <td class="num">427 天</td>
+                  <td class="num text-muted">0.000<br>锁: 0.000</td>
+                  <td class="num"><strong>4.000 桶</strong></td>
+                  <td class="num">
+                    <span class="cost-field">¥106.0000<br><strong>¥424.00</strong></span>
+                    <span class="masked-cost">[脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-quarantine">禁发：销售退货待二次质检</span><br>
+                    <span class="text-muted">ADR-04：销退及客户拒收实物一律先进隔离桶复检</span>
+                  </td>
+                </tr>
+
+                <!-- 禁发行 4：已过期红（严禁销售，仅报损/有据退供） -->
+                <tr class="row-danger">
+                  <td><span class="badge badge-danger">过期硬阻断</span></td>
+                  <td>
+                    <strong>[示例] 巴氏鲜牛奶 1L/盒</strong><br>
+                    <span class="text-muted">归属: 公共备货池 COMMON_POOL</span>
+                  </td>
+                  <td class="mono">
+                    [示例] 桂南乳业<br>
+                    批: LOT-20261210-E9<br>
+                    层: LYR-202612-001
+                  </td>
+                  <td>
+                    江南主仓 不合格锁区<br>
+                    <span class="badge badge-danger">EXPIRED_HOLD</span>
+                  </td>
+                  <td class="mono">
+                    产: 2026-12-10 | 进: 2026-12-11<br>
+                    <span class="text-danger">至: 2026-12-28 (已过 12-29 00:00)</span>
+                  </td>
+                  <td class="num text-danger">-2 天 (已过期)</td>
+                  <td class="num text-muted">0.000<br>锁: 0.000</td>
+                  <td class="num text-danger"><strong>16.000 盒</strong></td>
+                  <td class="num">
+                    <span class="cost-field">¥8.5000<br><strong>¥136.00</strong></span>
+                    <span class="masked-cost">[脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-danger">422 严禁出库（无特批通道）</span><br>
+                    <span class="text-danger">即使先前存在预留亦作废；仅允许发起非销售报损/退供</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 主表二：在途库存独立单列台账 (transit_line) -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              二、在途库存独立台账 (<span class="mono">transit_line</span> · 不计入仓库可售量，保留原生产批与原成本层溯源链)
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <span class="badge badge-info">架构红线：销售发运仅转在途，客户签收过账才确认收入与应收 AR</span>
+          </div>
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>在途单号 / 类型</th>
+                  <th>来源仓 → 目标项目/目标仓</th>
+                  <th>货品与拆批明细 (lot + cost_layer 不断链)</th>
+                  <th class="num">在途数量 (qty_e3)</th>
+                  <th class="num">承继原层成本</th>
+                  <th>当前财务与物权状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono">
+                    DLV-202612-051<br>
+                    <span class="badge badge-info">销售发运在途</span>
+                  </td>
+                  <td>
+                    南宁江南主仓 → <strong>[示例] 项目甲 (一中食堂)</strong>
+                  </td>
+                  <td class="mono">
+                    [示例] 金样标品 SKU-GOLD-01：<br>
+                    · GOLD-LOT-A (LYR-GOLD-01): 10.000 件<br>
+                    · GOLD-LOT-B (LYR-GOLD-02): 2.000 件
+                  </td>
+                  <td class="num">12.000 件</td>
+                  <td class="num">
+                    <span class="cost-field">¥26.00<br><span class="text-muted">(10×¥2 + 2×¥3)</span></span>
+                    <span class="masked-cost">[脱敏]</span>
+                  </td>
+                  <td>
+                    <strong>实物在途 · 待客户签收过账</strong><br>
+                    <span class="text-info">当前已确认销售收入 = ¥0.00 | 应收 AR = ¥0.00</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="mono">
+                    TRF-202612-009<br>
+                    <span class="badge badge-quarantine">跨仓调拨在途</span>
+                  </td>
+                  <td>
+                    南宁江南主仓 → 南宁五象分仓 <span class="demo-tag">[示例]</span>
+                  </td>
+                  <td class="mono">
+                    [示例] 一级大豆油 20L/桶：<br>
+                    · LOT-20261005-A1 (LYR-202612-018): 10.000 桶
+                  </td>
+                  <td class="num">10.000 桶</td>
+                  <td class="num">
+                    <span class="cost-field">¥1,080.00</span>
+                    <span class="masked-cost">[脱敏]</span>
+                  </td>
+                  <td>
+                    调拨途中保留原批号与原成本层；若搬运隔离品，入分仓后<strong>仍为隔离桶</strong>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 每页必含：底部交互注释与六角色字段差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-03-batch-stock 仓库批次库存）</span>
+            <span class="mono">对应架构文档：01-ADR03/04/05 · 02-stock_bin/transit · 05-对账金样</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 关键操作与架构规则：</strong>
+              <ul>
+                <li><strong>对账金样 100% 吻合核验：</strong>表中 <code>SKU-GOLD-01</code> 完整复现 <code>05-delivery-acceptance.md</code> 金样：入库 A(10×¥2)+B(10×¥3)+C隔离(5×¥1)=25件/¥55.00；向项目甲发 12 件严格按 FEFO 取 <code>A10 + B2</code>（在途成本 ¥26.00，签收前 AR=¥0.00），留仓 <code>B8(¥24.00) + C隔离5(¥5.00) = ¥29.00 (2900分)</code>，C 批隔离不可发运。</li>
+                <li><strong>出库事务二次门禁：</strong>预留（<code>reserve_line</code>）不扣减物理库存且不豁免出库检查；真正执行 <code>POST /stock-outs/:id/post</code> 时，在数据库同一写事务内再次校验「合格桶 + 未过 <code>exclusive_cutoff</code> + 报告/主体证照当前有效 + 满足客户最低剩余保质期 + 项目库存归属匹配」。</li>
+                <li><strong>状态覆盖定位：</strong>本页显式覆盖 <strong>【并发冲突 Concurrency Conflict 409】</strong>（顶部版本冲突回滚提示条）、<strong>【隔离态 Quarantine】</strong>（缺报告、报告待复核、销退回仓三类隔离行）与 <strong>【拒绝态 Rejected 422】</strong>（过期红硬阻断与临期低于客户阈值禁发）。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>可见批次范围与字段</th>
+                    <th>必须拒绝与成本脱敏约束</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>老板 / 财务</strong></td>
+                    <td>全仓批次数量、质量桶、在途台账、<code>cost_layer</code> 购入单价 <code>price_e4</code> 及留仓/在途成本总值</td>
+                    <td><strong>禁止特批放行</strong>过期/隔离/缺报告批次；禁止直接手改库存数字（盘点盈亏须走有水位的盘点过账单）</td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库</strong></td>
+                    <td><strong>仅限已授权仓库</strong>的批次号、货位、效期、报告状态、FEFO 顺位、可售/隔离/在途数量；可执行配货、调拨、盘点录入</td>
+                    <td><strong>成本彻底脱敏：</strong>服务端 DTO 剥离购入单价、层总值与在途成本金额（页面、导出 Excel、追溯弹窗均不返回）；越仓操作 403</td>
+                  </tr>
+                  <tr>
+                    <td><strong>采购</strong></td>
+                    <td>与本职责品类/供应商相关的批次报告状态、证照临期与隔离待补证清单</td>
+                    <td>不可执行出库或库存调整；不可见销售客户流向及非职责范围财务汇总</td>
+                  </tr>
+                  <tr>
+                    <td><strong>业务员</strong></td>
+                    <td><strong>仅限已授权项目</strong>专属库存及公共池可配货数量汇总（用于评估能否接单排配）</td>
+                    <td><strong>成本全脱敏 + 跨项目隔离：</strong>隐藏所有购入单价与层成本，隐藏他项目（如项目乙）专属批次明细</td>
+                  </tr>
+                  <tr>
+                    <td><strong>行政</strong></td>
+                    <td>仅在质控授权下查阅批次关联的证照与检测报告状态</td>
+                    <td>不授财权、不授出入库过账权，隐藏全部库存成本金额</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function switchRole(role) {
+      document.body.classList.remove('role-mask-cost');
+      if (role === 'warehouse' || role === 'sales') {
+        document.body.classList.add('role-mask-cost');
+      }
+    }
+  </script>
+</body>
+</html>

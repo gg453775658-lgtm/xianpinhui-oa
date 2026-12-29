@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>观麦导入逐行差异与送货单 [示例] - 鲜品荟 OA (design-v1)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 模板映射待校准]</strong>
+      真实观麦脱敏样本尚未收齐，本页导入源文件与送货单全部为 <strong>[示例]</strong> 数据；确认导入仅生成送货草稿，不动库存、不产生应收 AR。
+    </div>
+    <div class="mono">基线: arch-v1.1 (ADR-05/06/10) | design-v1 (2026-12-30)</div>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v1 [示例]</span>
+      </div>
+      <div class="nav-group-title">电脑端核心原型 (Web)</div>
+      <ul class="nav-list">
+        <li><a href="./web-01-dashboard.html"><span>01 工作台</span><span class="nav-badge">7</span></a></li>
+        <li><a href="./web-02-purchase-receipt.html"><span>02 采购制单与验收</span><span class="nav-badge">3</span></a></li>
+        <li><a href="./web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="./web-04-import-delivery.html" class="active"><span>04 观麦导入与送货单</span><span class="nav-badge">2</span></a></li>
+        <li><a href="./web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="./web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+      </ul>
+      <div class="nav-group-title">微信小程序原型 (375px)</div>
+      <ul class="nav-list">
+        <li><a href="./mini-01-home.html"><span>M1 小程序工作台</span></a></li>
+        <li><a href="./mini-02-receipt-photo.html"><span>M2 采购验收拍照</span></a></li>
+        <li><a href="./mini-03-stockout-scan.html"><span>M3 扫码出库核验</span></a></li>
+        <li><a href="./mini-04-project.html"><span>M4 查项目账(移动端)</span></a></li>
+      </ul>
+      <div class="sidebar-footer">
+        观麦两阶段：预检差异 → 送货草稿<br>
+        防重口径：外部单号 + 源单行 + 修订号
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>观麦导入逐行差异预检 + 送货单快照</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-warn">模板映射待校准 (真实样表未入库)</span>
+        </div>
+        <div class="topbar-meta">
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>预览角色视角：</strong></label>
+            <select id="roleSelect" onchange="switchRole(this.value)">
+              <option value="sales">业务员 / 财务 / 老板视角 (陈业务 [示例] · 仅限已授权项目甲)</option>
+              <option value="warehouse">仓库配货打单视角 (李仓 [示例] · 采购成本全脱敏)</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖：错误态 Error (422 行级映射/金额不符阻断确认) + 重复态 Duplicate -->
+        <div class="alert-bar alert-danger">
+          <div>
+            <strong>[状态示例：错误 Error &amp; 重复 Duplicate · 整批确认已阻断]</strong>
+            导入任务 <span class="mono">IMP-20261230-02 [示例]</span>（源文件：<span class="mono">观麦导出_1230早配_改名重排副本[示例].xlsx</span>，SHA256: <span class="mono">9f2c...81a4</span>，纯文本安全解析，禁宏与公式）共解析 5 行：<strong>2 行通过、1 行重复已拦截复用、2 行存在映射/金额错误</strong>。错误未消解前 <span class="mono">POST /imports/:id/confirm</span> 已锁定禁用。
+          </div>
+          <span class="mono">映射版本: map_v0_demo</span>
+        </div>
+
+        <!-- 第一部分：观麦导入逐行差异对照大表 -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              一、观麦导入原始快照与逐行差异核对表 (<span class="mono">import_source_line</span>)
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <div class="filter-group">
+              <span class="badge badge-info">阶段1：预检不扣库存、不记AR</span>
+              <button type="button" class="btn btn-xs">上传新 [示例] CSV/XLSX</button>
+              <button type="button" class="btn btn-xs btn-primary btn-disabled" disabled title="存在 2 行 422 阻断错误，全部修正前不可生成送货草稿">
+                确认生成送货草稿 (剩余 2 处阻断错误)
+              </button>
+            </div>
+          </div>
+
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>源文件行号<br>源单号 / 源单行</th>
+                  <th>预检状态</th>
+                  <th>原值：客户 / 项目描述</th>
+                  <th>标准值：映射客户 &amp; 授权项目</th>
+                  <th>原值：商品名 / 单位</th>
+                  <th>标准值：系统 SKU / 基础单位换算</th>
+                  <th class="num">原值：数量 × 单价<br>= 原行金额</th>
+                  <th class="num">标准值：qty_e3 × price_e4<br>= 系统重算含税额</th>
+                  <th>错误理由 / 防重与草稿处理结果</th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- 行 1：正常匹配通过 -->
+                <tr>
+                  <td class="mono">
+                    文件行 #02<br>
+                    GM-20261230-9001 / L01<br>
+                    <span class="text-muted">rev.1</span>
+                  </td>
+                  <td><span class="badge badge-ok">预检通过</span></td>
+                  <td>南宁一中第一食堂 [示例]</td>
+                  <td>
+                    [示例] 南宁市第一中学<br>
+                    <span class="mono text-info">PRJ-2026-A (项目甲)</span>
+                  </td>
+                  <td>非转大豆油(20升装) / 桶</td>
+                  <td>
+                    [示例] 一级大豆油 20L/桶<br>
+                    <span class="mono text-muted">SKU-OIL-001 (1:1.000 桶)</span>
+                  </td>
+                  <td class="num">
+                    20 × ¥135.00<br>
+                    = ¥2,700.00
+                  </td>
+                  <td class="num">
+                    20.000 桶 × ¥135.0000<br>
+                    = <strong>¥2,700.00</strong>
+                  </td>
+                  <td>
+                    无差异；待整批确认后转入<strong>送货草稿</strong> <span class="mono">DLV-DRF-052</span>（待仓库 FEFO 配批）
+                  </td>
+                </tr>
+
+                <!-- 行 2：状态覆盖【重复态 Duplicate】改文件名/重排行序仍命中外部业务单+行防重 -->
+                <tr class="row-quarantine">
+                  <td class="mono">
+                    文件行 #03<br>
+                    GM-20261229-8801 / L02<br>
+                    <span class="text-muted">rev.1</span>
+                  </td>
+                  <td><span class="badge badge-quarantine">状态示例：重复行</span></td>
+                  <td>南宁一中第一食堂 [示例]</td>
+                  <td>
+                    [示例] 南宁市第一中学<br>
+                    <span class="mono">PRJ-2026-A (项目甲)</span>
+                  </td>
+                  <td>金样纯牛奶标品 / 件</td>
+                  <td>
+                    [示例] 金样标品 SKU-GOLD-01<br>
+                    <span class="mono text-muted">1:1.000 件</span>
+                  </td>
+                  <td class="num">
+                    12 × ¥5.00<br>
+                    = ¥60.00
+                  </td>
+                  <td class="num">
+                    12.000 件 × ¥5.0000<br>
+                    = <strong>¥60.00</strong>
+                  </td>
+                  <td>
+                    <strong style="color:#334155;">[重复行已拦截复用]</strong> 命中唯一键 <span class="mono">(GM, 8801, L02, rev.1)</span>，已关联发运单 <span class="mono">DLV-202612-051</span>；文件改名/重排<strong>不增加业务量、不再发第二遍</strong>
+                  </td>
+                </tr>
+
+                <!-- 行 3：无稳定源单行号 → 生成待人工确认外部行索引 -->
+                <tr class="row-warn">
+                  <td class="mono">
+                    文件行 #04<br>
+                    GM-20261230-9001 / <span class="text-warn">[源行号缺失]</span><br>
+                    <span class="badge badge-warn">待核索引 EXT-IDX-04</span>
+                  </td>
+                  <td><span class="badge badge-warn">待确认行索引</span></td>
+                  <td>南宁一中第一食堂 [示例]</td>
+                  <td>
+                    [示例] 南宁市第一中学<br>
+                    <span class="mono">PRJ-2026-A (项目甲)</span>
+                  </td>
+                  <td>五常珍珠大米25KG / 袋</td>
+                  <td>
+                    [示例] 东北珍珠米 25kg/袋<br>
+                    <span class="mono text-muted">SKU-RIC-003 (1:1.000 袋)</span>
+                  </td>
+                  <td class="num">
+                    30 × ¥118.00<br>
+                    = ¥3,540.00
+                  </td>
+                  <td class="num">
+                    30.000 袋 × ¥118.0000<br>
+                    = <strong>¥3,540.00</strong>
+                  </td>
+                  <td>
+                    原表缺失稳定源单行号，系统已生成候选外部行索引 <span class="mono">EXT-IDX-04</span>，需业务员勾选人工确认防重锚点
+                  </td>
+                </tr>
+
+                <!-- 行 4：状态覆盖【错误态 Error 1】SKU/单位一对多换算歧义 -->
+                <tr class="row-danger">
+                  <td class="mono">
+                    文件行 #05<br>
+                    GM-20261230-9002 / L01<br>
+                    <span class="text-muted">rev.1</span>
+                  </td>
+                  <td><span class="badge badge-danger">状态示例：错误 422</span></td>
+                  <td>南宁一中第一食堂 [示例]</td>
+                  <td>
+                    [示例] 南宁市第一中学<br>
+                    <span class="mono">PRJ-2026-A (项目甲)</span>
+                  </td>
+                  <td><strong>冰鲜鸡胸肉(整件) / 件</strong></td>
+                  <td>
+                    <span class="text-danger">匹配到 2 个候选规格(歧义)：</span><br>
+                    1) SKU-CHK-012 (10kg/箱)<br>
+                    2) SKU-CHK-015 (15kg/箱)
+                  </td>
+                  <td class="num">
+                    8 × ¥145.00<br>
+                    = ¥1,160.00
+                  </td>
+                  <td class="num text-danger">-- (换算阻塞)</td>
+                  <td>
+                    <strong class="text-danger">[阻断错误] SKU/单位一对多歧义：</strong>原单位“件”未绑定唯一精确整数换算比，禁止自动猜测；请显式指定标准 SKU 版本
+                  </td>
+                </tr>
+
+                <!-- 行 5：状态覆盖【错误态 Error 2】原行金额与高精度重算不符 -->
+                <tr class="row-danger">
+                  <td class="mono">
+                    文件行 #06<br>
+                    GM-20261230-9002 / L02<br>
+                    <span class="text-muted">rev.1</span>
+                  </td>
+                  <td><span class="badge badge-danger">状态示例：错误 422</span></td>
+                  <td>南宁一中第一食堂 [示例]</td>
+                  <td>
+                    [示例] 南宁市第一中学<br>
+                    <span class="mono">PRJ-2026-A (项目甲)</span>
+                  </td>
+                  <td>冷鲜猪后腿肉 / 箱</td>
+                  <td>
+                    [示例] 冷鲜猪后腿肉 10kg/箱<br>
+                    <span class="mono text-muted">SKU-PRK-005 (1:1.000 箱)</span>
+                  </td>
+                  <td class="num text-danger">
+                    12.5 × ¥210.00<br>
+                    = <strong>¥2,627.00 (原表)</strong>
+                  </td>
+                  <td class="num">
+                    12.500 箱 × ¥210.0000<br>
+                    = <strong>¥2,625.00 (重算)</strong>
+                  </td>
+                  <td>
+                    <strong class="text-danger">[阻断错误] 原行金额不符：</strong>原表金额 ¥2,627.00 与 <span class="mono">ROUND_HALF_UP(qty_e3×price_e4)</span> 重算额 ¥2,625.00 相差 <strong>¥2.00</strong>，拒绝带差过账
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 第二部分：送货单（草稿说明 + 已出库冻结打印快照 & 实签确权门禁） -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              二、送货单冻结快照预览与签收确权 — <span class="mono">DLV-202612-051</span>（关联观麦源单 <span class="mono">GM-20261229-8801</span>）
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <div class="filter-group">
+              <span class="badge badge-info">状态：已出库·发运在途 (当前 AR = ¥0.00)</span>
+              <span class="badge badge-quarantine">打印快照 v1 已冻结 · 补打自动标“副本”</span>
+              <button type="button" class="btn btn-xs" onclick="window.print()">打印预览 (非彩色规范见 print-spec.md)</button>
+            </div>
+          </div>
+
+          <div class="panel-body">
+            <!-- 送货单仿真版面（黑白高对比，含多批次拆行、原货价、税额、快照版本与副本标记） -->
+            <div style="border:2px solid #0f172a;padding:14px 16px;background:#ffffff;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+                <div>
+                  <div style="font-size:16px;font-weight:700;color:#0f172a;">
+                    广西鲜品荟供应链服务有限公司 · 销售送货单 <span class="demo-tag">[示例]</span>
+                  </div>
+                  <div class="mono" style="font-size:12px;color:#334155;margin-top:2px;">
+                    送货单号：<strong>DLV-202612-051</strong> (唯一正式编号) | 关联销售单：SO-202612-051 | 外部源单：GM-20261229-8801
+                  </div>
+                </div>
+                <div style="text-align:right;" class="mono">
+                  <span style="display:inline-block;border:2px solid #0f172a;padding:2px 8px;font-weight:700;font-size:12px;">
+                    【副本 COPY · 第 2 次补打审计】
+                  </span>
+                  <div style="font-size:11px;color:#475569;margin-top:3px;">打印快照版本：snap_v1 | 页码：第 1 页 / 共 1 页</div>
+                </div>
+              </div>
+
+              <div class="grid-3" style="font-size:12px;margin-bottom:10px;">
+                <div><strong>收货客户：</strong>[示例] 南宁市第一中学 (第一食堂收货点)</div>
+                <div><strong>归属项目：</strong>[示例] 项目甲 (<span class="mono">PRJ-2026-A</span>)</div>
+                <div><strong>发运仓库 / 配送日：</strong>[示例] 南宁江南主仓 / <span class="mono">2026-12-30</span></div>
+              </div>
+
+              <div class="table-wrap">
+                <table class="data-table" style="border:1px solid #0f172a;">
+                  <thead>
+                    <tr>
+                      <th>行号</th>
+                      <th>货品编码 / 名称规格</th>
+                      <th>实际生产厂家 &amp; 真实批号 (FEFO拆批)</th>
+                      <th>生产日 / 有效至</th>
+                      <th>报告复核号</th>
+                      <th class="num">发出数量</th>
+                      <th class="num">含税单价(e4)</th>
+                      <th class="num">税率 / 税额</th>
+                      <th class="num">含税金额</th>
+                      <th class="num">客户实签量 / 拒收量</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">1-1</td>
+                      <td>SKU-GOLD-01<br>[示例] 金样标品(纯牛奶)</td>
+                      <td class="mono">[示例] 桂南乳业<br><strong>GOLD-LOT-A</strong> (第1批)</td>
+                      <td class="mono">2026-10-01<br>至 2027-02-15</td>
+                      <td class="mono">RPT-G01(已核)</td>
+                      <td class="num">10.000 件</td>
+                      <td class="num">¥5.0000</td>
+                      <td class="num">0% [示例金样]<br>¥0.00</td>
+                      <td class="num"><strong>¥50.00</strong></td>
+                      <td class="num">实签: ______<br>拒收: ______</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">1-2</td>
+                      <td>SKU-GOLD-01<br>[示例] 金样标品(纯牛奶)</td>
+                      <td class="mono">[示例] 桂南乳业<br><strong>GOLD-LOT-B</strong> (第2批)</td>
+                      <td class="mono">2026-11-01<br>至 2027-04-20</td>
+                      <td class="mono">RPT-G02(已核)</td>
+                      <td class="num">2.000 件</td>
+                      <td class="num">¥5.0000</td>
+                      <td class="num">0% [示例金样]<br>¥0.00</td>
+                      <td class="num"><strong>¥10.00</strong></td>
+                      <td class="num">实签: ______<br>拒收: ______</td>
+                    </tr>
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colspan="5"><strong>送货单发运合计</strong>（大写：人民币陆拾元整 [示例]）</td>
+                      <td class="num">12.000 件</td>
+                      <td></td>
+                      <td class="num">¥0.00</td>
+                      <td class="num">¥60.00</td>
+                      <td class="num">待录实签过账</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              <div style="margin-top:10px;padding:6px 10px;background:#f8fafc;border:1px solid #94a3b8;font-size:12px;">
+                <strong>账务确权声明（架构红线）：</strong>
+                1) 本单出库仅代表货物转为<strong>在途库存 (IN_TRANSIT)</strong>，打印或补打送货单绝不产生销售收入与应收账款（当前 AR = ¥0.00）；
+                2) 仅在客户现场验收签字并执行<strong>签收过账 (POST /deliveries/:id/sign)</strong> 时，按<strong>实际签收数量</strong>一次性确认销售收入、应收 AR（价税合计）并冲减在途结转原批次成本；现场拒收部分退回仓库<strong>隔离桶</strong>复检。
+              </div>
+
+              <div class="grid-4" style="margin-top:10px;font-size:12px;">
+                <div>制单/业务：陈业务 [示例]</div>
+                <div>仓库复核发运：李仓 [示例]</div>
+                <div>配送司机：______</div>
+                <div><strong>客户收货人实签(章)：</strong>______ 日期：____</div>
+              </div>
+            </div>
+
+            <!-- 底部签收过账与冻结红冲说明 -->
+            <div class="toolbar" style="margin-top:10px;border:1px solid var(--color-border-subtle);">
+              <div class="text-muted">
+                提示：一旦完成签收过账生成 <span class="mono">posting_event</span>，本单及批次明细永久冻结（<strong>禁删禁改</strong>）；后续发生退货或录错须走独立销退入隔离或逆向红冲流程。
+              </div>
+              <div class="filter-group">
+                <button type="button" class="btn btn-primary btn-disabled" disabled title="示例环境不可正式过账">
+                  录入客户实签并过账确认收入/AR [示例禁过账]
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 每页必含：底部交互注释与六角色字段差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-04-import-delivery 观麦导入与送货单）</span>
+            <span class="mono">对应架构文档：01-ADR05/06/10 · 03-观麦文件不是另一套账 · print-spec.md</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 关键交互与防错红线：</strong>
+              <ul>
+                <li><strong>两阶段隔离：</strong>阶段 1 上传文件生成不可变原始行快照（<code>import_source_line</code>），逐行展示源行号、原值/标准值与错误理由；存在任何 SKU/单位一对多、客户/项目未映射或原行金额差异时，确认按钮硬阻断。阶段 2 确认后仅生成<strong>送货草稿/销售配货需求</strong>，绝不绕过正常审批、仓库 FEFO 出库和签收过账。</li>
+                <li><strong>业务级防重：</strong>按 <code>(源系统, 外部单位, 外部单号, 源单行号, 修订号)</code> 判重，而非仅校验文件 SHA256；因此文件改名、调整列序或重排行序再次上传不会重复生成送货量。若同一外部单新修订版（<code>rev.2</code>）与已过账单据有差异，仅生成调整候选，由人工发起红冲或退货。</li>
+                <li><strong>打印快照与补打审计：</strong>首次正式打印读取出库冻结快照 <code>doc_snapshot</code>（含多批次拆行、原销售货价、税额及版本号）；第二次及以后打印强制叠加高对比边框字样 <code>【副本 COPY】</code> 并写入 <code>audit_event</code>。</li>
+                <li><strong>状态覆盖定位：</strong>本页显式覆盖 <strong>【错误态 Error】</strong>（行 #05 单位换算一对多歧义、行 #06 原行金额差 ¥2.00 阻断）与 <strong>【重复态 Duplicate】</strong>（行 #03 改名重排文件命中既有外部单行拦截复用）。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>观麦导入与送货单操作权限</th>
+                    <th>数据隔离与成本脱敏规则</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>业务员</strong></td>
+                    <td>仅可上传、映射确认<strong>本人已授权项目</strong>的观麦文件，生成送货草稿、打印送货单、凭客户签字凭证登记实签</td>
+                    <td><strong>严禁跨项目：</strong>文件中若混入未授权项目（如项目乙）行直接 403/422 阻断；全页不暴露任何采购成本单价与毛利</td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库</strong></td>
+                    <td>按已批准送货需求在授权仓执行 FEFO 拣货出库、打印随车送货单、登记现场签收/拒收退回隔离</td>
+                    <td><strong>采购成本脱敏：</strong>绝不可见各拆批行背后的 <code>cost_layer</code> 采购单价与毛利（送货单仅含对客销售价，无采购成本列）</td>
+                  </tr>
+                  <tr>
+                    <td><strong>财务 / 老板</strong></td>
+                    <td>可查阅全项目导入追溯链、送货快照、实签与拒收差异、补打审计记录</td>
+                    <td>已过账送货签收单<strong>禁删禁改</strong>；财务不可在观麦导入页直接改写库存</td>
+                  </tr>
+                  <tr>
+                    <td><strong>采购 / 行政</strong></td>
+                    <td>默认无观麦销售导入与对客送货单操作权限</td>
+                    <td>403 默认拒绝访问对客销售价格与送货台账</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function switchRole(role) {
+      document.body.classList.remove('role-mask-cost');
+      if (role === 'warehouse' || role === 'sales') {
+        document.body.classList.add('role-mask-cost');
+      }
+    }
+  </script>
+</body>
+</html>

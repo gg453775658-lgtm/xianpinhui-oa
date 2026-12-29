@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>采购制单与到货验收 [示例] - 鲜品荟 OA (design-v1)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 禁正式开账]</strong>
+      本页采购单、供应商、实际生产厂家、批号及检测报告均为 <strong>[示例]</strong> 演示数据，提交过账按钮处于受控演示只读态。
+    </div>
+    <div class="mono">基线: arch-v1.1 (ADR-03/04/06/09) | design-v1 (2026-12-30)</div>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v1 [示例]</span>
+      </div>
+      <div class="nav-group-title">电脑端核心原型 (Web)</div>
+      <ul class="nav-list">
+        <li><a href="./web-01-dashboard.html"><span>01 工作台</span><span class="nav-badge">7</span></a></li>
+        <li><a href="./web-02-purchase-receipt.html" class="active"><span>02 采购制单与验收</span><span class="nav-badge">3</span></a></li>
+        <li><a href="./web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="./web-04-import-delivery.html"><span>04 观麦导入与送货单</span><span class="nav-badge">2</span></a></li>
+        <li><a href="./web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="./web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+      </ul>
+      <div class="nav-group-title">微信小程序原型 (375px)</div>
+      <ul class="nav-list">
+        <li><a href="./mini-01-home.html"><span>M1 小程序工作台</span></a></li>
+        <li><a href="./mini-02-receipt-photo.html"><span>M2 采购验收拍照</span></a></li>
+        <li><a href="./mini-03-stockout-scan.html"><span>M3 扫码出库核验</span></a></li>
+        <li><a href="./mini-04-project.html"><span>M4 查项目账(移动端)</span></a></li>
+      </ul>
+      <div class="sidebar-footer">
+        食安门禁：上传报告 ≠ 审核通过<br>
+        批次铁律：禁内部造号冒充厂家批号
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>采购制单 + 到货质检验收</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-ok">PO状态：APPROVED 已批准 (v2)</span>
+          <span class="badge badge-quarantine">验收单：RCV-202612-018 含隔离与拒收行</span>
+        </div>
+        <div class="topbar-meta">
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>预览角色视角(成本脱敏)：</strong></label>
+            <select id="roleSelect" onchange="switchRole(this.value)">
+              <option value="purchase">采购/财务/老板视角 (含采购单价 price_e4 与应付 AP)</option>
+              <option value="warehouse">仓库验收员视角 (李仓 [示例] · 采购成本与金额已 DTO 脱敏)</option>
+              <option value="admin">行政/质控复核视角 (赵质控 [示例] · 复核报告/不显资金成本)</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖：拒绝态 (403 自审拦截 + 食安待复核规则提示) -->
+        <div class="alert-bar alert-danger">
+          <div>
+            <strong>[状态示例：拒绝 Rejected · HTTP 403 自审与自批拦截]</strong>
+            采购员周采 <span class="demo-tag">[示例]</span> (<span class="mono">actor_u05</span>) 曾尝试审核本人创建的采购单及本人上传的猪后腿肉检疫报告，系统已按 <span class="mono">ADR-09</span> 拒绝：<strong>制单人/传证人与审批/复核人不得为同一 actor_id</strong>。报告上传后保持 <strong>【已上传·待复核】</strong> 隔离态，须由独立授权质控/行政核验放行。
+          </div>
+          <span class="mono">err: AUTHZ_SELF_APPROVAL_FORBIDDEN</span>
+        </div>
+
+        <!-- 第一部分：采购制单单头（必填标识清晰、区分供应商与实际生产厂家） -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              一、采购订单（PO）单头信息 — <span class="mono">PO-202612-018</span>
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <div class="filter-group">
+              <span class="text-muted mono">审批记录：吴总 [示例] 于 2026-12-28 16:10 批准 (policy_v1, doc_version=2)</span>
+              <button type="button" class="btn btn-xs btn-disabled" disabled title="PO已进入下游收货验收，修改将废止原审批">已锁定(修改废止原审批)</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="form-grid">
+              <div class="field">
+                <label class="req">采购归属项目 / 备货池</label>
+                <select class="input">
+                  <option selected>COMMON_POOL - 公共备货池 (仅备货/禁直接对客销售) [示例]</option>
+                  <option>PRJ-2026-A - [示例] 项目甲 (直采专供)</option>
+                </select>
+                <span class="field-hint">业务项目不可为 NULL；直采库存不可跨项目挪用</span>
+              </div>
+              <div class="field">
+                <label class="req">渠道供应商 (结算往来方)</label>
+                <input class="input" type="text" value="[示例] 广西桂粮综合商贸有限公司 (SUP-008)" readonly>
+                <span class="field-hint">同一供应商可代理多厂家货品，生产资质按实际厂家核查</span>
+              </div>
+              <div class="field">
+                <label class="req">目标收货仓库</label>
+                <select class="input">
+                  <option selected>WH-NN-01 - [示例] 南宁江南主仓 (常温+冷链)</option>
+                  <option>WH-NN-02 - [示例] 南宁五象分仓</option>
+                </select>
+                <span class="field-hint">仓管员仅能操作已授权仓库收货</span>
+              </div>
+              <div class="field">
+                <label class="req">采购业务日期</label>
+                <input class="input mono" type="text" value="2026-12-28" readonly>
+                <span class="field-hint">批准 PO 仅确认计划与价格快照，入库过账才确认一次 AP</span>
+              </div>
+              <div class="field">
+                <label class="req">计价与税率策略</label>
+                <input class="input" type="text" value="[示例待确认配置] 含税采购 · 农产品 9% / 加工品 13%" readonly>
+                <span class="field-hint">ADR-12：税率与成本口径属待填企业配置，不推定纳税身份</span>
+              </div>
+              <div class="field">
+                <label>制单人 / 独立审批人</label>
+                <input class="input" type="text" value="制单: 周采 [示例]  |  审批: 吴总 [示例]" readonly>
+              </div>
+              <div class="field">
+                <label>PO 计划总金额 (整数分换算)</label>
+                <div class="input mono" style="display:flex;align-items:center;justify-content:flex-end;background:var(--color-bg-muted);font-weight:700;">
+                  <span class="cost-field">¥14,895.00</span>
+                  <span class="masked-cost">[仓库/行政角色 DTO 已脱敏]</span>
+                </div>
+              </div>
+              <div class="field">
+                <label>幂等防重令牌 (Idempotency-Key)</label>
+                <input class="input mono" type="text" value="idem_po18_rcv_20261230_01" readonly>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 第二部分：到货验收明细 + 厂家批次报告复核 + 隔离/拒收双轨分流 -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              二、到货实物验收、日期核验与厂家报告状态（每次收货独立新建成本层 <span class="mono">cost_layer</span>）
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <div class="filter-group">
+              <span class="badge badge-ok">合格入库 → 可售桶 + 生AP</span>
+              <span class="badge badge-quarantine">确权隔离入库 → 隔离桶 + 生AP仅一次</span>
+              <span class="badge badge-quarantine">暂收保管 / 拒收 → 不入库 · 不生AP</span>
+            </div>
+          </div>
+
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>行号</th>
+                  <th>货品 / 规格单位 <span class="req"></span></th>
+                  <th>实际生产厂家 &amp; 主体证照 <span class="req"></span></th>
+                  <th>真实厂家批号 <span class="req"></span></th>
+                  <th>生产日期 <span class="req"></span><br>进货日期 <span class="req"></span></th>
+                  <th>标签有效至(含当日) <span class="req"></span><br>受控截止时刻</th>
+                  <th class="num">计划量 / 实收量<br>拒收量 (qty_e3)</th>
+                  <th class="num">采购含税单价(e4)<br>入库确权额</th>
+                  <th>厂家批次报告状态<br>(上传≠审核通过)</th>
+                  <th>验收分流与质量桶</th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- 行 1：全部合规，报告已独立复核通过 -->
+                <tr>
+                  <td class="mono">#01</td>
+                  <td>
+                    <strong>[示例] 一级大豆油 20L/桶</strong><br>
+                    <span class="mono text-muted">SKU-OIL-001 | 基础单位: 桶</span>
+                  </td>
+                  <td>
+                    [示例] 北海粮油工业有限公司<br>
+                    <span class="badge badge-ok">SC生产证有效(已核)</span>
+                  </td>
+                  <td class="mono">LOT-20261005-A1<br><span class="demo-tag">[示例]</span></td>
+                  <td class="mono">
+                    产: 2026-10-05<br>
+                    进: 2026-12-28
+                  </td>
+                  <td class="mono">
+                    至: 2028-04-04<br>
+                    <span class="text-muted">截止 04-05 00:00</span>
+                  </td>
+                  <td class="num">
+                    计: 80.000 桶<br>
+                    <strong>实: 80.000 桶</strong><br>
+                    <span class="text-muted">拒: 0.000 桶</span>
+                  </td>
+                  <td class="num">
+                    <span class="cost-field">¥108.0000<br><strong>¥8,640.00</strong></span>
+                    <span class="masked-cost">[成本已脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-ok">已复核通过</span><br>
+                    <span class="text-muted">RPT-8821.pdf (赵质控核)</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-ok">合格桶 AVAILABLE</span><br>
+                    <span class="text-muted">入库生层 + 记 AP</span>
+                  </td>
+                </tr>
+
+                <!-- 行 2：部分破损拒收 + 已上传报告但处于“待复核”隔离状态 -->
+                <tr class="row-quarantine">
+                  <td class="mono">#02</td>
+                  <td>
+                    <strong>[示例] 冷鲜猪后腿肉 10kg/箱</strong><br>
+                    <span class="mono text-muted">SKU-PRK-005 | 基础单位: 箱</span>
+                  </td>
+                  <td>
+                    [示例] 南宁宏达肉联加工厂<br>
+                    <span class="badge badge-ok">定点屠宰证有效</span>
+                  </td>
+                  <td class="mono">LOT-20261227-M2<br><span class="demo-tag">[示例]</span></td>
+                  <td class="mono">
+                    产: 2026-12-27<br>
+                    进: 2026-12-29
+                  </td>
+                  <td class="mono">
+                    至: 2027-01-10<br>
+                    <span class="text-muted">截止 01-11 00:00</span>
+                  </td>
+                  <td class="num">
+                    计: 35.000 箱<br>
+                    <strong>实: 30.000 箱</strong><br>
+                    <span class="text-danger">拒: 5.000 箱(破损)</span>
+                  </td>
+                  <td class="num">
+                    <span class="cost-field">¥178.0000<br><strong>¥5,340.00</strong><br><span class="text-muted">(拒收5箱不计AP)</span></span>
+                    <span class="masked-cost">[成本已脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-quarantine">已上传 · 待复核</span><br>
+                    <span class="text-warn">检疫证_1227.jpg 待质控审</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-quarantine">隔离灰 QUARANTINE</span><br>
+                    <span class="text-muted">确权隔离收30箱记AP；<strong>禁出库</strong>；复核后仅转桶不再生AP</span>
+                  </td>
+                </tr>
+
+                <!-- 行 3：对齐 05-delivery-acceptance 金样 C 批（缺报告隔离入库） -->
+                <tr class="row-quarantine">
+                  <td class="mono">#03</td>
+                  <td>
+                    <strong>[示例] 金样标品(纯牛奶)</strong><br>
+                    <span class="mono text-muted">SKU-GOLD-01 | 架构对账金样C</span>
+                  </td>
+                  <td>
+                    [示例] 桂南乳业有限公司<br>
+                    <span class="badge badge-ok">SC生产证有效</span>
+                  </td>
+                  <td class="mono">GOLD-LOT-C<br><span class="demo-tag">[示例]</span></td>
+                  <td class="mono">
+                    产: 2026-11-15<br>
+                    进: 2026-12-20
+                  </td>
+                  <td class="mono">
+                    至: 2027-05-15<br>
+                    <span class="text-muted">截止 05-16 00:00</span>
+                  </td>
+                  <td class="num">
+                    计: 5.000 件<br>
+                    <strong>实: 5.000 件</strong><br>
+                    <span class="text-muted">拒: 0.000 件</span>
+                  </td>
+                  <td class="num">
+                    <span class="cost-field">¥1.0000<br><strong>¥5.00</strong></span>
+                    <span class="masked-cost">[成本已脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-danger">缺批次报告(未传)</span><br>
+                    <span class="text-danger">严禁无证转可售</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-quarantine">隔离灰 QUARANTINE</span><br>
+                    <span class="text-muted">[示例待配置策略] 已确认货权隔离入库记 AP 500分</span>
+                  </td>
+                </tr>
+
+                <!-- 行 4：厂家批号缺失/包装到期描述不明 → 暂收保管（不生AP、禁内部造号） -->
+                <tr class="row-warn">
+                  <td class="mono">#04</td>
+                  <td>
+                    <strong>[示例] 东北珍珠米 25kg/袋</strong><br>
+                    <span class="mono text-muted">SKU-RIC-003 | 基础单位: 袋</span>
+                  </td>
+                  <td>
+                    [示例] 五常稻香米业有限公司<br>
+                    <span class="badge badge-ok">SC生产证有效</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-danger">喷码污损未知</span><br>
+                    <span class="text-danger">禁系统自动造批号</span>
+                  </td>
+                  <td class="mono">
+                    产: 模糊待核<br>
+                    进: 2026-12-30
+                  </td>
+                  <td>
+                    <span class="text-warn">印“保质期N个月”模糊</span><br>
+                    <span class="text-muted">禁按 N×30天 臆算</span>
+                  </td>
+                  <td class="num">
+                    计: 10.000 袋<br>
+                    暂保管: 10.000 袋<br>
+                    <span class="text-muted">待定夺收/拒</span>
+                  </td>
+                  <td class="num">
+                    <span class="cost-field">¥91.0000<br><strong>AP = ¥0.00</strong></span>
+                    <span class="masked-cost">[成本已脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-quarantine">无批号无法绑报告</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-warn">暂收保管台账(非库存)</span><br>
+                    <span class="text-muted">未确权不入公司库存、不生AP</span>
+                  </td>
+                </tr>
+
+                <!-- 行 5：录入错误校验拦截演示（生产日期晚于进货日） -->
+                <tr class="row-danger">
+                  <td class="mono">#05</td>
+                  <td>
+                    <strong>[示例] 冷冻琵琶腿 10kg/箱</strong><br>
+                    <span class="mono text-muted">SKU-CHK-019 | 新增待存行</span>
+                  </td>
+                  <td>
+                    [示例] 桂北禽业食品厂<br>
+                    <span class="badge badge-ok">SC生产证有效</span>
+                  </td>
+                  <td class="mono">LOT-20261231-ERR<br><span class="demo-tag">[示例]</span></td>
+                  <td class="mono text-danger">
+                    产: 2026-12-31 (错!)<br>
+                    进: 2026-12-30
+                  </td>
+                  <td class="mono">至: 2027-12-30</td>
+                  <td class="num">实录: 15.000 箱</td>
+                  <td class="num">
+                    <span class="cost-field">¥112.0000</span>
+                    <span class="masked-cost">[脱敏]</span>
+                  </td>
+                  <td><span class="badge badge-quarantine">未提交</span></td>
+                  <td>
+                    <span class="badge badge-danger">422 校验拒绝</span><br>
+                    <span class="text-danger">生产日期不得晚于进货日期</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- 底部操作栏：明确标注演示态不可正式过账 -->
+          <div class="toolbar" style="border-top:1px solid var(--color-border-default);border-bottom:none;">
+            <div class="text-muted">
+              入库过账汇总（排除行#04暂收与行#05错误阻断）：合格可售 1 层 + 确权隔离 2 层 |
+              <span class="cost-field">本次确认供应商应付 AP 合计：<strong class="mono" style="color:var(--color-text-primary);">¥13,985.00</strong></span>
+              <span class="masked-cost">[仓库/行政角色不展示应付 AP 汇总]</span>
+            </div>
+            <div class="filter-group">
+              <button type="button" class="btn">保存验收草稿 [示例]</button>
+              <button type="button" class="btn btn-danger">整单拒收退回登记 [示例]</button>
+              <button type="button" class="btn btn-primary btn-disabled" disabled title="原型演示数据禁止正式过账；且存在行#05日期校验错误">
+                执行入库过账 POST /stock-ins/:id/post [示例禁过账]
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 每页必含：底部交互注释与六角色字段差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-02-purchase-receipt 采购制单与到货验收）</span>
+            <span class="mono">对应架构文档：01-ADR03/04/06 · 02-receipt/evidence · 03-正向事件1~3</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 关键操作与业务不变量：</strong>
+              <ul>
+                <li><strong>四轨验收严防绕过：</strong>① <strong>合格入库</strong>（主体资质有效 + 真实厂家批号明确 + 生产日≤进货日 + 批次报告经独立人员<strong>复核通过</strong>）→ 进 <code>AVAILABLE</code> 可售桶并记一次 AP；② <strong>确权隔离入库</strong>（已确认货权但报告处于“未上传”或“已上传·待复核”）→ 进 <code>QUARANTINE</code> 隔离桶并记一次 AP，后续调用 <code>POST /lots/:id/release</code> 补证复核放行<strong>仅转质量桶，绝不二次生成 AP</strong>；③ <strong>暂收保管</strong>（批号污损未知、有效期描述模糊、成本未定或权属未明）→ 仅记暂收台账，不入公司库存、不生 AP，严禁用内部编号冒充真实厂家批号；④ <strong>实物拒收</strong>（如行 #02 破损 5 箱）→ 留存拒收证据行，累计 <code>实收+拒收 ≤ PO允许收货量</code>，拒收部分不入库不计 AP。</li>
+                <li><strong>日期换算铁律：</strong>包装标“有效至某日（含当日）”时，保存 <code>inclusive_date</code> 并由后端统一折算受控截止时刻 <code>exclusive_cutoff = 次日当地 00:00</code>；“保质期 N 个月”若包装无明确截止日则进隔离人工核定，绝不按 <code>N × 30 天</code> 粗算。</li>
+                <li><strong>状态覆盖定位：</strong>本页显式呈现 <strong>【拒绝态 Rejected】</strong>（顶部 403 自审拦截 + 行 #02 部分破损拒收 + 行 #05 生产日晚于进货日 422 校验拒绝）与 <strong>【隔离态 Quarantine】</strong>（行 #02 报告已上传待复核隔离、行 #03 金样 C 缺报告隔离）。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>本页可执行动作与可见字段</th>
+                    <th>禁止动作与 DTO 脱敏字段</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>老板</strong></td>
+                    <td>全字段可见（含 <code>price_e4</code> 单价与 AP）；审批他人提交的 PO</td>
+                    <td>禁止自审本人制单 PO；<strong>无权特批放行</strong>缺报告/待复核/生产日不明批次直接转可售</td>
+                  </tr>
+                  <tr>
+                    <td><strong>财务</strong></td>
+                    <td>全字段可见；核定暂收货品缺失成本政策与税率配置、核对入库生成 AP 分录</td>
+                    <td>不代替质控复核食安检测报告；不直接改已过账入库单金额（错账走逆向退货/红冲）</td>
+                  </tr>
+                  <tr>
+                    <td><strong>行政 (或独立质控)</strong></td>
+                    <td>归档与复核厂家主体生产证照、逐项复核采购/仓库上传的批次检测报告并签署复核结论</td>
+                    <td><strong>不授财权：</strong>DTO 隐藏采购单价 <code>price_e4</code>、行金额与应付 AP 总额；不可审核本人上传文件</td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库</strong></td>
+                    <td>仅在<strong>已授权仓库</strong>登记实收量、破损拒收量、生产日/进货日/到期日、现场拍照上传标签与随货报告</td>
+                    <td><strong>成本严格脱敏：</strong>隐藏采购单价、采购总额、税率及应付 AP（含导出与打印接口）；禁止越仓收货</td>
+                  </tr>
+                  <tr>
+                    <td><strong>采购</strong></td>
+                    <td>维护本职责供应商与厂家档案、创建 PO、补传厂家批次检测报告、查看本人采购单 AP 进度</td>
+                    <td><strong>禁止自审 PO，禁止自己批准自己上传的报告成为合格凭证</strong>；不可执行仓库实物入库过账</td>
+                  </tr>
+                  <tr>
+                    <td><strong>业务员</strong></td>
+                    <td><strong>默认无本页访问权</strong>（采购与仓储内控隔离）</td>
+                    <td>403 拒绝访问采购单列表、供应商底价及入库成本层详情</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function switchRole(role) {
+      document.body.classList.remove('role-mask-cost');
+      if (role === 'warehouse' || role === 'admin') {
+        document.body.classList.add('role-mask-cost');
+      }
+    }
+  </script>
+</body>
+</html>

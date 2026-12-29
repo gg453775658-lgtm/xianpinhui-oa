@@ -1,6 +1,6 @@
 # 07｜工程底座 OA-010A
 
-依据实际读取的架构基线 `54a807ced2de493ca64f311e49220ef2eb2aac7f` 下 docs/01、02、04、05。本子包只负责 TypeScript、Fastify API 健康端点、共享契约、测试及 CI 地基，未完成整个 OA-010 工作包。OA-010B 单独增加 Prisma、SQLite/PG 方言迁移、隔离测试数据库及不可变事件/管理分录入口；OA-011 再实现六角色、会话和权限，禁止本子包伪造任何持久化、登录、ERP 过账或 UI。
+依据实际读取的架构基线 `54a807ced2de493ca64f311e49220ef2eb2aac7f` 下 docs/01、02、04、05。随后同步已验收设计基线 main `c168fba4313a16e13de21e71c8d84d16fecd8fc6`，读取 docs/design/README.md 与 v1/INTAKE.md；批准原件原样保留，新增校验同时运行，不改变页面及业务规则。本子包只负责 TypeScript、Fastify API 健康端点、共享契约、测试及 CI 地基，未完成整个 OA-010 工作包。OA-010B 单独增加 Prisma、SQLite/PG 方言迁移、隔离测试数据库及不可变事件/管理分录入口；OA-011 再实现六角色、会话和权限，禁止本子包伪造任何持久化、登录、ERP 过账或 UI。
 
 ## 固定工具链与工作区
 
@@ -16,6 +16,7 @@ node --version
 pnpm --version
 pnpm install --frozen-lockfile --ignore-scripts
 python3 scripts/check_architecture_docs.py
+python3 scripts/check_design_v1.py
 pnpm run typecheck
 pnpm run lint
 pnpm run test
@@ -28,4 +29,4 @@ pnpm run build
 
 GET `/api/v1/health` 是进程存活证明，不是数据库或业务 readiness；响应 `status: ok, service: xianpinhui-oa-api, readiness: not-configured, requestId`。服务器生成 UUID 请求ID；其余业务路由未实现，不假装成功。只接受 canonical decimal-integer string 到 BigInt 有符号 int64 的传输规则，拒绝数字、浮点、指数、尾空格、非规范整数及溢出；非负业务量另有检查，暂不做金额分摊和过账，这些由后续模块增加。
 
-三门禁按同一 SHA 独立完成：文档门禁不删除；业务地基 CI 必须实际执行 frozen install、typecheck、lint、test 和 build；测试员从干净 checkout 复跑并报告真实结果，不能声称六角色、观麦、备份或实体设备已测试。合并前检查设计包版本与项目计划；角色、数据库、审批与会话的规格由 docs/02、04 约束。
+三门禁按同一 SHA 独立完成：架构与设计门禁不删除；业务地基 CI 必须实际执行 frozen install、typecheck、lint、test 和 build；测试员从干净 checkout 复跑并报告真实结果，不能声称六角色、观麦、备份或实体设备已测试。合并前检查设计包版本与项目计划；角色、数据库、审批与会话的规格由 docs/02、04 约束。
