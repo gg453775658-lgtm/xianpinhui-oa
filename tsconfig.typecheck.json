@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@xph/contracts": [
+        "./packages/contracts/src/index.ts"
+      ]
+    }
+  },
+  "include": [
+    "apps/api/src/**/*.ts",
+    "packages/contracts/src/**/*.ts"
+  ]
+}

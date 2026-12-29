@@ -1,0 +1,13 @@
+{
+  "name": "@xph/api",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "start": "node dist/start.js"
+  },
+  "dependencies": {
+    "@xph/contracts": "workspace:*",
+    "fastify": "5.12.10"
+  }
+}
