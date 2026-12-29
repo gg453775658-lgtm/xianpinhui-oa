@@ -9,9 +9,9 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { assertNotProduction, assertPgControlUrl, assertMigrationFixtureUrl, TEST_CONFIRM } from './fixture-guard.js';
-import { Database, type Dialect } from './connection.js';
+import { Database,retireFixtureDatabase,type Dialect } from './connection.js';
 import { sql } from './sql.js';
-import { EvidenceFixtureStore,bindEvidenceFixture } from './core/evidence-storage.js';
+import { EvidenceFixtureStore,EvidenceError,bindEvidenceFixture } from './core/evidence-storage.js';
 
 const exec = promisify(execFile);
 const localRequire=createRequire(import.meta.url);
@@ -80,16 +80,23 @@ export async function createSQLiteFixture(options:FixtureOptions={}): Promise<Fi
   const directory = mkdtempSync(join(realpathSync(tmpdir()),'xph-oa-dbtest-'));
   const filename = join(directory,'fixture.sqlite');
   const url = pathToFileURL(filename).href;
-  let evidenceStore:EvidenceFixtureStore|undefined;
-  const close = async () => { evidenceStore?.close();rmSync(directory,{recursive:true,force:false}); };
+  let evidenceStore:EvidenceFixtureStore|undefined,mainDb:Database|undefined;
+  const close = async () => {
+    let storageError:unknown;
+    try{evidenceStore?.close();}
+    catch(error){if(error instanceof EvidenceError&&error.statusCode===409)throw error;storageError=error;}
+    let removed=false;
+    try{rmSync(directory,{recursive:true,force:false});removed=true;}
+    finally{if(mainDb)retireFixtureDatabase(mainDb,removed);}
+    if(storageError)throw storageError;
+  };
   try {
     await migrateFixture('sqlite',url,options);
     const setup = new DatabaseSync(filename);
     try { setup.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;'); }
     finally { setup.close(); }
-    const store=evidenceStore=EvidenceFixtureStore.isolated();
-    const fork=()=>{const handle=Database.sqliteFixture(filename);bindEvidenceFixture(handle,store);return handle;};
-    const db = fork();
+    const db=mainDb=Database.sqliteFixture(filename),store=evidenceStore=EvidenceFixtureStore.isolated(db);
+    const fork=()=>{const handle=db.forkFixture();bindEvidenceFixture(handle,store);return handle;};
     await verifyMigrationHistory(db,options);
     return {db,evidenceStore:store,fork,close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:options.throughParty?{throughWarehouse:true}:{})=>{await migrateFixture('sqlite',url,next);await verifyMigrationHistory(db,next);}};
   } catch(error) { await close(); throw error; }
@@ -103,19 +110,23 @@ export async function createPostgresFixture(options:FixtureOptions={}): Promise<
   const control = new Client({connectionString:controlUrl.href,connectionTimeoutMillis:5000});
   await control.connect();
   let created = false;
-  let evidenceStore:EvidenceFixtureStore|undefined;
+  let evidenceStore:EvidenceFixtureStore|undefined,mainDb:Database|undefined;
   // Identifier is generated from a UUID, never supplied by a caller.
   const close = async () => {
-    try { evidenceStore?.close();if (created) await control.query('DROP DATABASE "'+name+'"'); }
-    finally { await control.end(); }
+    let storageError:unknown;
+    try{evidenceStore?.close();}
+    catch(error){if(error instanceof EvidenceError&&error.statusCode===409)throw error;storageError=error;}
+    let removed=!created;
+    try{if(created){await control.query('DROP DATABASE "'+name+'"');removed=true;}}
+    finally{try{if(mainDb)retireFixtureDatabase(mainDb,removed);}finally{await control.end();}}
+    if(storageError)throw storageError;
   };
   try {
     await control.query('CREATE DATABASE "'+name+'"');
     created = true;
     await migrateFixture('postgres',url.href,options);
-    const store=evidenceStore=EvidenceFixtureStore.isolated();
-    const fork=()=>{const handle=Database.postgresFixture(url.href);bindEvidenceFixture(handle,store);return handle;};
-    const db = fork();
+    const db=mainDb=Database.postgresFixture(url.href),store=evidenceStore=EvidenceFixtureStore.isolated(db);
+    const fork=()=>{const handle=db.forkFixture();bindEvidenceFixture(handle,store);return handle;};
     await verifyMigrationHistory(db,options);
     return {db,evidenceStore:store,fork,close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:options.throughParty?{throughWarehouse:true}:{})=>{await migrateFixture('postgres',url.href,next);await verifyMigrationHistory(db,next);}};
   } catch(error) { await close(); throw error; }

@@ -29,3 +29,12 @@
 共享批准：双方言schema/00800；fixture隔离绑定和新throughWarehouse准确007前缀，throughParty→007固定、throughWarehouse→008、旧前缀/升级完整不动；warehouse/party fresh各一处历史断言补00800并保留006/007，全 ACTION_CODES/关系及旧升级测试不弱化；role-catalog/authorization新增一个最小动作和投影，db/core独立附件服务和storage、最小index、session仅内部只读匹配、API独立route和fixture注册、测试真实PG入口、此合同及索引。旧初始化、新动作版本/撤权与实际真实两方言fresh8及非空007→008升级和重复迁移；旧历史/项目、客户、SKU单位、厂商/仓库、成员/高精度旧账不变，真实双端重登入后SKU换算/厂/仓读取。实际两像素合成PNG/JPEG/空PDF、六角色双端、他采购/跨公司/项目/父停用、混认证、同键并发/丢响应、锁外撤权、假MIME/截断/伪长度/超限/流式、I/O/审计事务故障、篡改/缺件/链接、直接DB硬约束、真实容量、清单/恢复复制。保留旧全部174 tests与20+2限流实跑、实际Postgres CI、typecheck/lint/build/架构和原设计门禁；同SHA CI＋独立Ultra只读审查与实测通过后允许合并。实际结果以日志为准，不预报通过数。
 
 U01–16只增加附件/报告入件的安全先决条件；三区目录保持，smart.aiIntake 仍不可启用/不接模型与真实照片，不授其原件访问权限。下一 OA-013-B 证照/报告登记、主体/SKU/真实批次范围、版本有效期、独立审核/撤销及食品安全规则另单独契约、另迁移号，PO/验收/库存以后独立，设计到稿后另验收。本包**未实现资料审核、证照提醒、食安放行、采购或正式上线**。
+
+## 定点复审修正（P1 根目录锚、P2 同一真实库绑定）
+
+首个候选 `b527e852e90e825a6bf24baaab6bc2041241c708` 五CI绿（SQLite188、PostgreSQL17.9两次114、限流20+2），只读审查仍 REQUEST_CHANGES。总框架师 gpt-6.2-astra · Ultra 正式批准以下最小修正，旧SHA不可合。额外白名单只含 storage、fixture/connection内部绑定、该专项和此合同；00800及历史迁移、已批准API、认证/RBAC/业务交易、根锁/CI与其他区不动。
+
+- Linux真实目录在 mint 时用 O_RDONLY|O_DIRECTORY|O_NOFOLLOW 打开并持有唯一FD；fstat与原root的lstat/realpath核对同一实际dev/ino/uid/0700（64位inode/dev用BigInt精确比较，不经Number），实际 `/proc/self/fd/<held-directory-fd>` 必须解析到同根。所有对象操作仅沿此已验证的持有目录FD锚和严格64hex单组件执行；不采用可变root路径进行文件创建、读、stat、枚举、恢复复制；不支持安全锚则失败，无路径回退。打开空文件后**写任何bytes前**，核实际文件FD与锚entry同inode、regular、uid、0600、nlink1和size0，根仍合格；使用持有目录FD同步、锁外实际回读。根重命名/替换拒绝，锚的inode不跳到替代目录；合法原根可能有未引用空文件，仍计容量、不在线删。实际读取同样于打开后、读取字节前及实际读取后核根与文件身份，不能外发成功审计/bytes。
+- 忙碌 pending/readers/uploadRequests/offline 时 close 返回409，FD/store/fixture DB 保持原状态。实际静止close立即封闭身份、禁止重用/绑定；根失配不按替换路径删除，不递归陌生目录；只在持有锚内清理已生成flat单组件，最终同身份的空目录非递归移除。无法安全清理的隔离根保留并明确报失败，不误报成功；finally恰一次释放实际FD，不允许旧store在FD编号复用后继续访问，真实fixture自身DB独立清理。如根失配，后续人工只清理已核实隔离根，不涉及生产。
+- 持有真实隔离datasource的唯一primary/cohort在连接内部私有登记，只能由实际primary派生同真实库fork；无路径/DSN或cohort值公开，不按客户端或伪对象建立。SQLite实际guard后单链接物理文件以canonical路径及精确dev/ino同时内部唯一登记、PG真实guard后专用loopback随机库注册；同真实库拒第二primary和重复store；store只由active主DB mint并自动绑定，真正同cohort尚未绑定fork才接受。两个真实fixture A/B、其真实fork/其它/伪/重复/关闭身份测试须拒跨绑并保持自身原件；应用仍按真实AuthSessions绑定检查。正常关闭后退休cohort；清除失败不将原datasource开放重mint。不改事务、登录/RBAC、原角色行为。
+- 新增双方言真实合成双根切换测试：在真实异步I/O已发起、回调尚未继续时，仅在本测试持有的两个隔离根内替换位置；实际拒绝、替代根既有sentinel与目录内容不变、原根最多未引用空文件、不新增元数据/审计或发送bytes，恢复原根后真实正常上传/下载。真实忙close保持FD和绑定，静止根变化close明确未清理且旧FD消失/闭合store不能再读写或绑定，另一真实fixture数据和FD不变。保持首轮188/114与全部旧专项，不降低失败测试；新SHA重新独审/Ultra QA和五CI。不是攻击复现服务、真实路径、杀毒或正式生产许可。

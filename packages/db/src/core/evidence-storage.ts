@@ -1,9 +1,9 @@
-import {constants as fs,mkdtempSync,chmodSync,realpathSync,lstatSync,opendirSync,rmSync} from 'node:fs';
+import {constants as fs,mkdtempSync,chmodSync,realpathSync,lstatSync,statSync,fstatSync,openSync,closeSync,fsyncSync,opendirSync,unlinkSync,rmdirSync} from 'node:fs';
 import {open} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
-import {isFixtureDatabase,type Database} from '../connection.js';
+import {isFixturePrimary,sameLiveFixtureDatabase,type Database} from '../connection.js';
 import {assertNotProduction} from '../fixture-guard.js';
 
 export const EVIDENCE_LIMIT=8*1024*1024;
@@ -86,7 +86,9 @@ export function validateEvidenceBytes(bytes:unknown,mime:unknown):asserts bytes 
   if(!(mime==='image/png'?pngFramed(bytes):mime==='image/jpeg'?jpegFramed(bytes):pdfFramed(bytes)))throw new EvidenceError(415);
 }
 const mintKey=Symbol('fixture evidence root');
-const stores=new WeakSet<EvidenceFixtureStore>();
+const liveStores=new WeakSet<EvidenceFixtureStore>();
+const storePrimaries=new WeakMap<EvidenceFixtureStore,Database>();
+const primaryStores=new WeakMap<Database,EvidenceFixtureStore>();
 const boundStores=new WeakMap<Database,EvidenceFixtureStore>();
 function validDescriptor(d:EvidenceObject):boolean{
   return d.objectKey.length===64&&HEX.test(d.objectKey)&&d.sha256.length===64&&HEX.test(d.sha256)&&isEvidenceMime(d.mime)&&Number.isSafeInteger(d.byteLength)&&d.byteLength>0&&d.byteLength<=EVIDENCE_LIMIT;
@@ -94,44 +96,66 @@ function validDescriptor(d:EvidenceObject):boolean{
 /** An isolated fixture-owned root, never a production storage adapter. No configurable root or key from HTTP. */
 export class EvidenceFixtureStore {
   readonly #root:string;
-  readonly #dev:number;
-  readonly #ino:number;
+  readonly #rootFd:number;
+  readonly #anchor:string;
+  readonly #dev:bigint;
+  readonly #ino:bigint;
   readonly #pending=new Map<string,number>();
   #readers=0;
   #uploadRequests=0;
   #closed=false;
   #offline=false;
-  private constructor(key:symbol,root:string){
+  private constructor(key:symbol,root:string,fd:number,primary:Database){
     if(key!==mintKey)throw new Error('Internal fixture store only');
-    this.#root=root;const st=lstatSync(root);this.#dev=st.dev;this.#ino=st.ino;stores.add(this);Object.freeze(this);
+    this.#root=root;this.#rootFd=fd;this.#anchor='/proc/self/fd/'+fd;
+    const st=fstatSync(fd,{bigint:true});this.#dev=st.dev;this.#ino=st.ino;
+    this.#validateRoot();
+    liveStores.add(this);storePrimaries.set(this,primary);primaryStores.set(primary,this);boundStores.set(primary,this);Object.freeze(this);
   }
-  static isolated():EvidenceFixtureStore{
+  static isolated(primary:Database):EvidenceFixtureStore{
     assertNotProduction(process.env);
+    if(!isFixturePrimary(primary)||primaryStores.has(primary)||boundStores.has(primary))throw new Error('One evidence root per genuine active fixture primary');
     if(process.platform!=='linux'||typeof fs.O_NOFOLLOW!=='number'||typeof fs.O_DIRECTORY!=='number')throw new Error('No safe fixture storage platform');
     const root=mkdtempSync(join(realpathSync(tmpdir()),'xph-oa-evidence-'));
     chmodSync(root,0o700);
-    return new EvidenceFixtureStore(mintKey,root);
+    let fd:number|undefined;
+    try{
+      const before=lstatSync(root,{bigint:true});
+      fd=openSync(root,fs.O_RDONLY|fs.O_DIRECTORY|fs.O_NOFOLLOW);
+      const actual=fstatSync(fd,{bigint:true});
+      if(!before.isDirectory()||before.isSymbolicLink()||before.dev!==actual.dev||before.ino!==actual.ino)throw new Error('Fixture root changed');
+      return new EvidenceFixtureStore(mintKey,root,fd,primary);
+    }catch{
+      if(fd!==undefined)closeSync(fd);
+      // An uncertain root is never recursively cleaned by its pathname.
+      throw new Error('Could not establish a pinned isolated evidence root');
+    }
   }
   /** Test-only discovery for physically inspecting synthetic files; never exposed by a route. */
   fixtureRootForTests():string{this.#assertRoot();return this.#root;}
-  #assertRoot():void{
-    if(this.#closed)throw new EvidenceError(503);
+  #validateRoot():void{
     try{
-      const st=lstatSync(this.#root);
-      if(!st.isDirectory()||st.isSymbolicLink()||st.dev!==this.#dev||st.ino!==this.#ino||(st.mode&0o7777)!==0o700||st.uid!==process.getuid?.()||realpathSync(this.#root)!==this.#root)throw new Error('Invalid root');
+      const st=lstatSync(this.#root,{bigint:true}),pinned=fstatSync(this.#rootFd,{bigint:true}),anchor=statSync(this.#anchor,{bigint:true});
+      for(const actual of [st,pinned,anchor]){
+        if(!actual.isDirectory()||actual.isSymbolicLink()||actual.dev!==this.#dev||actual.ino!==this.#ino||(actual.mode&0o7777n)!==0o700n||actual.uid!==BigInt(process.getuid?.()??-1))throw new Error('Invalid root');
+      }
+      if(realpathSync(this.#root)!==this.#root||realpathSync(this.#anchor)!==this.#root)throw new Error('Root no longer matches held directory');
     }catch{throw new EvidenceError(503);}
   }
+  #assertRoot():void{if(this.#closed)throw new EvidenceError(503);this.#validateRoot();}
   #path(key:string):string{
     if(key.length!==64||!HEX.test(key))throw new EvidenceError(503);
-    this.#assertRoot();return join(this.#root,key);
+    this.#assertRoot();
+    // Linux procfs resolves this held directory descriptor, not a mutable root pathname.
+    return join(this.#anchor,key);
   }
-  #inspect(key:string):{size:number;dev:number;ino:number}{
-    const p=this.#path(key),st=lstatSync(p);
-    if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1||st.uid!==process.getuid?.()||(st.mode&0o7777)!==0o600||st.size<0||st.size>EVIDENCE_LIMIT||realpathSync(p)!==p)throw new EvidenceError(503);
-    return {size:st.size,dev:st.dev,ino:st.ino};
+  #inspect(key:string):{size:number;dev:bigint;ino:bigint}{
+    const p=this.#path(key),st=lstatSync(p,{bigint:true});
+    if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1n||st.uid!==BigInt(process.getuid?.()??-1)||(st.mode&0o7777n)!==0o600n||st.size<0n||st.size>BigInt(EVIDENCE_LIMIT)||realpathSync(p)!==join(this.#root,key))throw new EvidenceError(503);
+    return {size:Number(st.size),dev:st.dev,ino:st.ino};
   }
   #inventory():Map<string,number>{
-    this.#assertRoot();const found=new Map<string,number>(),dir=opendirSync(this.#root);
+    this.#assertRoot();const found=new Map<string,number>(),dir=opendirSync(this.#anchor);
     try{
       for(let e=dir.readSync();e;e=dir.readSync()){
         if(found.size>=FILE_LIMIT||e.name.length!==64||!HEX.test(e.name))throw new EvidenceError(503);
@@ -164,12 +188,18 @@ export class EvidenceFixtureStore {
   }
   async #write(d:EvidenceObject,bytes:Buffer,offline:boolean):Promise<void>{
     if(!validDescriptor(d)||bytes.length!==d.byteLength||sha256(bytes)!==d.sha256)throw new EvidenceError(503);
-    this.#reserve(d.objectKey,d.byteLength,offline);
+    try{this.#reserve(d.objectKey,d.byteLength,offline);}
+    catch(error){if(error instanceof EvidenceError)throw error;throw new EvidenceError(503);}
     try{
       const p=this.#path(d.objectKey),file=await open(p,fs.O_WRONLY|fs.O_CREAT|fs.O_EXCL|fs.O_NOFOLLOW,0o600);
-      try{await file.writeFile(bytes);await file.sync();}finally{await file.close();}
-      const dir=await open(this.#root,fs.O_RDONLY|fs.O_DIRECTORY|fs.O_NOFOLLOW);
-      try{const st=await dir.stat();if(st.dev!==this.#dev||st.ino!==this.#ino)throw new EvidenceError(503);await dir.sync();}finally{await dir.close();}
+      try{
+        // Before ANY bytes: verify the open inode is the actual empty, single-link entry
+        // of the held root. Even if the root changes after an await, open never follows a replacement.
+        const actual=await file.stat({bigint:true}),entry=this.#inspect(d.objectKey);
+        if(!actual.isFile()||actual.nlink!==1n||actual.uid!==BigInt(process.getuid?.()??-1)||(actual.mode&0o7777n)!==0o600n||actual.size!==0n||entry.size!==0||actual.dev!==entry.dev||actual.ino!==entry.ino)throw new EvidenceError(503);
+        this.#assertRoot();await file.writeFile(bytes);await file.sync();
+      }finally{await file.close();}
+      this.#assertRoot();fsyncSync(this.#rootFd);this.#assertRoot();
       await this.#read(d,offline);
     }catch{throw new EvidenceError(503);}
     finally{this.#pending.delete(d.objectKey);}
@@ -184,13 +214,14 @@ export class EvidenceFixtureStore {
       if(before.size!==d.byteLength)throw new EvidenceError(503);
       const file=await open(p,fs.O_RDONLY|fs.O_NOFOLLOW|fs.O_NONBLOCK);
       try{
-        const st=await file.stat();
-        if(!st.isFile()||st.nlink!==1||st.dev!==before.dev||st.ino!==before.ino||st.size!==d.byteLength||(st.mode&0o7777)!==0o600)throw new EvidenceError(503);
+        const st=await file.stat({bigint:true}),entry=this.#inspect(d.objectKey);
+        if(!st.isFile()||st.nlink!==1n||st.uid!==BigInt(process.getuid?.()??-1)||st.dev!==before.dev||st.ino!==before.ino||entry.dev!==st.dev||entry.ino!==st.ino||entry.size!==d.byteLength||st.size!==BigInt(d.byteLength)||(st.mode&0o7777n)!==0o600n)throw new EvidenceError(503);
+        this.#assertRoot();
         const bytes=Buffer.alloc(d.byteLength);let offset=0;
         while(offset<bytes.length){const r=await file.read(bytes,offset,bytes.length-offset,offset);if(r.bytesRead===0)throw new EvidenceError(503);offset+=r.bytesRead;}
         if((await file.read(Buffer.alloc(1),0,1,offset)).bytesRead!==0)throw new EvidenceError(503);
-        const end=await file.stat(),after=this.#inspect(d.objectKey);
-        if(end.nlink!==1||end.size!==d.byteLength||end.mtimeMs!==st.mtimeMs||end.ctimeMs!==st.ctimeMs||after.dev!==st.dev||after.ino!==st.ino||after.size!==d.byteLength||sha256(bytes)!==d.sha256)throw new EvidenceError(503);
+        const end=await file.stat({bigint:true}),after=this.#inspect(d.objectKey);
+        if(end.nlink!==1n||end.size!==BigInt(d.byteLength)||end.mtimeNs!==st.mtimeNs||end.ctimeNs!==st.ctimeNs||after.dev!==st.dev||after.ino!==st.ino||after.size!==d.byteLength||sha256(bytes)!==d.sha256)throw new EvidenceError(503);
         return bytes;
       }finally{await file.close();}
     }catch{throw new EvidenceError(503);}
@@ -205,21 +236,47 @@ export class EvidenceFixtureStore {
   async offlineWrite(d:EvidenceObject,bytes:Buffer):Promise<void>{if(!this.#offline)throw new EvidenceError(409);await this.#write(d,bytes,true);}
   offlineKeys():readonly string[]{
     if(!this.#offline)throw new EvidenceError(409);this.#assertRoot();
-    const keys:string[]=[],dir=opendirSync(this.#root);
+    const keys:string[]=[],dir=opendirSync(this.#anchor);
     try{for(let e=dir.readSync();e;e=dir.readSync()){if(keys.length>=FILE_LIMIT||e.name.length!==64||!HEX.test(e.name))throw new EvidenceError(503);keys.push(e.name);}}
     finally{dir.closeSync();}
     // Enumerate names only; referenced symlink/nonregular/hardlink/size errors are identified by offlineRead.
     return keys.sort();
   }
   close():void{
-    this.#assertRoot();if(this.#offline||this.#pending.size||this.#readers||this.#uploadRequests)throw new EvidenceError(409);
-    this.#closed=true;rmSync(this.#root,{recursive:true,force:false});
+    if(this.#closed)throw new EvidenceError(503);
+    // Busy rejection preserves the live store and its sole descriptor.
+    if(this.#offline||this.#pending.size||this.#readers||this.#uploadRequests)throw new EvidenceError(409);
+    // A quiescent close is final even with a missing/changed root; old fd numbers cannot be reused here.
+    this.#closed=true;liveStores.delete(this);
+    try{
+      this.#validateRoot();
+      const dir=opendirSync(this.#anchor);
+      try{
+        for(let e=dir.readSync();e;e=dir.readSync()){
+          this.#validateRoot();
+          if(e.name.length!==64||!HEX.test(e.name))throw new Error('Unrecognized fixture entry');
+          const p=join(this.#anchor,e.name);
+          if(lstatSync(p).isDirectory())throw new Error('Unexpected fixture subdirectory');
+          unlinkSync(p); // held directory only; never follows a symlink or recurses into a substitute
+        }
+      }finally{dir.closeSync();}
+      this.#validateRoot();fsyncSync(this.#rootFd);this.#validateRoot();
+      // Only an empty, still-identical private directory; no recursive pathname deletion.
+      rmdirSync(this.#root);
+    }catch{throw new EvidenceFixtureCloseError();}
+    finally{closeSync(this.#rootFd);}
   }
 }
+class EvidenceFixtureCloseError extends Error {
+  readonly statusCode=503;
+  constructor(){super('Isolated evidence store closed; private root not fully cleaned');}
+}
 export function bindEvidenceFixture(db:Database,store:EvidenceFixtureStore):void {
-  if(!isFixtureDatabase(db)||!stores.has(store)||boundStores.has(db))throw new Error('Invalid evidence fixture binding');
+  const primary=storePrimaries.get(store);
+  if(!primary||!liveStores.has(store)||boundStores.has(db)||!sameLiveFixtureDatabase(db,primary))throw new Error('Invalid evidence fixture binding');
   boundStores.set(db,store);
 }
 export function isBoundEvidenceFixture(db:Database,store:unknown):store is EvidenceFixtureStore {
-  return typeof store==='object'&&store!==null&&stores.has(store as EvidenceFixtureStore)&&boundStores.get(db)===store;
+  if(typeof store!=='object'||store===null||!liveStores.has(store as EvidenceFixtureStore)||boundStores.get(db)!==store)return false;
+  return sameLiveFixtureDatabase(db,storePrimaries.get(store as EvidenceFixtureStore));
 }

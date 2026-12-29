@@ -5,10 +5,14 @@ import {createServer} from 'node:net';
 import {request as rawRequest} from 'node:http';
 import {setTimeout as wait} from 'node:timers/promises';
 import {readFile,writeFile,chmod,unlink,symlink,link,readdir,lstat,rm} from 'node:fs/promises';
+import {renameSync,readdirSync,readlinkSync,rmdirSync} from 'node:fs';
 import {join} from 'node:path';
+import {URL} from 'node:url';
 import {buildApp} from '../../apps/api/dist/app.js';
 import {AuthSessions,ROLE_CODES,ACTION_CODES,definition,sql,fieldBigInt,loadEnabledSubject,recordFoundationPosting,executeMasterCommand,executeSkuCommand,executePartyCommand,executeWarehouseCommand,buildEvidenceManifest,reconcileEvidenceFixture,restoreEvidenceFixture,EVIDENCE_LIMIT} from '../../packages/db/dist/index.js';
 import {setFixturePassword} from '../../packages/db/dist/fixture.js';
+import {EvidenceFixtureStore,bindEvidenceFixture,isBoundEvidenceFixture} from '../../packages/db/dist/core/evidence-storage.js';
+import {Database,sameLiveFixtureDatabase} from '../../packages/db/dist/connection.js';
 const CONFIRM='ISOLATED_TEST_ONLY';
 const root=p=>'/api/v1/core/projects/'+p+'/evidence-attachments';
 const digest=b=>createHash('sha256').update(b).digest('hex');
@@ -123,6 +127,21 @@ function pauseAfter(store,method,count=1){
   proto[method]=async function(...args){const result=await original.apply(this,args);if(this===store){if(++arrived===count)entered();await gate;}return result;};
   return {seen,release,restore(){proto[method]=original;release();}};
 }
+// Only synthetic fixture roots that this test itself owns are moved. No real paths.
+function swapFixtureRoots(first,second){
+  const parked=first+'-parked-'+uid();
+  renameSync(first,parked);
+  try{renameSync(second,first);}catch(error){renameSync(parked,first);throw error;}
+  return {parked,restore(){renameSync(first,second);renameSync(parked,first);}};
+}
+function heldDirectoryCount(root){
+  let count=0;
+  for(const entry of readdirSync('/proc/self/fd')){
+    try{if(readlinkSync('/proc/self/fd/'+entry)===root)count++;}
+    catch(error){if(error.code!=='ENOENT')throw error;}
+  }
+  return count;
+}
 export async function runEvidenceSuite(t,fixture,createFixture){
   const {db,evidenceStore:store}=fixture,p=seedPlan(),r=p.projects,rate=randomBytes(32),web={},mini={};let one,two,target;
   const paths=[],originals=new Map(),rootDir=store.fixtureRootForTests();
@@ -151,6 +170,28 @@ export async function runEvidenceSuite(t,fixture,createFixture){
     assert.throws(()=>buildApp({fixtureEvidence:store}));assert.throws(()=>buildApp({fixtureAuth:{confirm:CONFIRM,sessions:service,webOrigin:'http://127.0.0.1:19600'},fixtureEvidence:{}}));
     target=await createFixture();assert.notEqual(target.evidenceStore.fixtureRootForTests(),rootDir);
     assert.throws(()=>buildApp({fixtureAuth:{confirm:CONFIRM,sessions:service,webOrigin:'http://127.0.0.1:19600'},fixtureEvidence:target.evidenceStore}));
+    // Genuine but previously unbound handles from two actual primary DBs.
+    // Direct second-primary attempts use only the actual disposable fixture datasource, never logged.
+    if(db.dialect==='sqlite'){
+      const main=(await db.read(sql`PRAGMA database_list`)).find(x=>x.name==='main');assert(main&&typeof main.file==='string');
+      assert.throws(()=>Database.sqliteFixture(main.file),/already registered/);
+    }else{
+      const actual=(await db.read(sql`SELECT current_database() AS name`))[0],url=new URL(process.env.XPH_PG_FIXTURE_URL);
+      assert(actual&&typeof actual.name==='string');url.pathname='/'+actual.name;
+      assert.throws(()=>Database.postgresFixture(url.href),/already registered/);
+    }
+    const a=db.forkFixture(),b=target.db.forkFixture();
+    assert(sameLiveFixtureDatabase(db,a));assert(sameLiveFixtureDatabase(target.db,b));assert(!sameLiveFixtureDatabase(db,b));
+    assert(!isBoundEvidenceFixture(a,store));assert(!isBoundEvidenceFixture(b,store));
+    assert.throws(()=>bindEvidenceFixture(b,store));assert.throws(()=>bindEvidenceFixture(a,target.evidenceStore));
+    assert.throws(()=>EvidenceFixtureStore.isolated(db));assert.throws(()=>EvidenceFixtureStore.isolated(a));assert.throws(()=>EvidenceFixtureStore.isolated({}));
+    assert.throws(()=>bindEvidenceFixture({},store));assert.throws(()=>bindEvidenceFixture(a,{}));
+    bindEvidenceFixture(a,store);bindEvidenceFixture(b,target.evidenceStore);
+    assert(isBoundEvidenceFixture(a,store));assert(isBoundEvidenceFixture(b,target.evidenceStore));assert(!isBoundEvidenceFixture(b,store));assert.throws(()=>bindEvidenceFixture(a,store));assert.throws(()=>bindEvidenceFixture(b,target.evidenceStore));
+    assert(AuthSessions.fixture(a,CONFIRM,rate).matchesEvidenceFixture(store));assert(!AuthSessions.fixture(b,CONFIRM,rate).matchesEvidenceFixture(store));
+    assert.equal(heldDirectoryCount(rootDir),1);
+    const release=store.beginUploadRequest();
+    try{await assert.rejects(fixture.close(),e=>e.statusCode===409);assert.equal(heldDirectoryCount(rootDir),1);assert(isBoundEvidenceFixture(db,store));assert.deepEqual(await counts(db),[0n,0n,0n]);}finally{release();}
     one=await server(service,store);two=await server(fork,store);
     for(const role of Object.keys(p.users))for(const ch of ['WEB','MINI'])await login(role,ch);
   });
@@ -260,6 +301,36 @@ export async function runEvidenceSuite(t,fixture,createFixture){
     assert(auditRows.every(a=>['UPLOAD','DOWNLOAD'].includes(a.operation)&&a.mime&&a.request_id&&a.byte_length>0));
     assert(auditRows.every(a=>!('object_key'in a)&&!('sha256'in a)&&!('name'in a)&&!('token'in a)));
   });
+  await t.test('[示例] pinned directory FD: actual two-root replacement in write/read I/O window has no foreign file side effect or successful audit/reference',async()=>{
+    const foreign=target.evidenceStore,foreignPath=foreign.fixtureRootForTests(),sentinel=await foreign.writeOriginal(tiny,'application/pdf');
+    const foreignFiles=(await readdir(foreignPath)).sort(),before=await counts(db),sourceFiles=(await readdir(rootDir)).sort();
+    async function race(method,operation){
+      const proto=Object.getPrototypeOf(store),original=proto[method];let swap;
+      proto[method]=function(...args){
+        const pending=original.apply(this,args);
+        // The real async open has been dispatched; the controlled test immediately moves only
+        // its two own roots before the awaited open/stat callback resumes.
+        if(this===store&&!swap)swap=swapFixtureRoots(rootDir,foreignPath);
+        return pending;
+      };
+      try{
+        const result=await expect(operation(),503);assert(!Buffer.isBuffer(result.data));assert(swap);
+        assert.deepEqual((await readdir(rootDir)).sort(),foreignFiles);
+        assert.deepEqual(await readFile(join(rootDir,sentinel.objectKey)),tiny);
+        const parkedFiles=await readdir(swap.parked);
+        for(const key of parkedFiles.filter(k=>!sourceFiles.includes(k)))assert.equal((await lstat(join(swap.parked,key))).size,0);
+        assert.deepEqual(await counts(db),before);
+      }finally{proto[method]=original;if(swap)swap.restore();}
+      assert.equal(heldDirectoryCount(rootDir),1);assert.equal(heldDirectoryCount(foreignPath),1);
+      assert.deepEqual(await foreign.readVerified(sentinel),tiny);
+    }
+    try{
+      await race('writeOriginal',()=>upload('PURCHASER',r.p1,png,'image/png',uid(),'MINI',one));
+      await race('readVerified',()=>downloads('OWNER',r.p1,pdfId,'MINI',two));
+      const created=ok(await upload('PURCHASER',r.p1,png,'image/png',uid(),'MINI',two));paths.push(created.id);originals.set(created.id,png);
+      await downloadCheck(await downloads('OWNER',r.p1,created.id),png,created.id);
+    }finally{await unlink(join(foreignPath,sentinel.objectKey));}
+  });
   await t.test('[示例] immutable metadata / audit / command, direct DB same-org and format constraints with original rows retained',async()=>{
     const a=await stored(pdfId),pre=await counts(db);
     for(const q of [
@@ -345,6 +416,33 @@ export async function runEvidenceCapacity(t,createFixture){
   await t.test('[示例] actual 128 objects including orphan/pending (no hidden referenced-only quota), 129th refused',async()=>{
     for(let i=2;i<128;i++)await other.writeOriginal(png,'image/png');
     assert.equal((await readdir(other.fixtureRootForTests())).length,128);await assert.rejects(other.writeOriginal(png,'image/png'),e=>e.statusCode===413);assert.deepEqual(await counts(countFixture.db),[0n,0n,0n]);
+  });
+  await t.test('[示例] busy close preserves actual FD; changed-root terminal close releases once and cannot bind/reuse or remove another real fixture',async()=>{
+    const local=await createFixture(),closedStore=local.evidenceStore,localRoot=closedStore.fixtureRootForTests(),foreignRoot=other.fixtureRootForTests();
+    const object=await closedStore.writeOriginal(tiny,'application/pdf'),foreignKeys=(await readdir(foreignRoot)).sort(),sample=foreignKeys[0];
+    const sameBytes=await readFile(join(foreignRoot,sample));let closed=false,swap;
+    try{
+      assert.equal(heldDirectoryCount(localRoot),1);const release=closedStore.beginUploadRequest();
+      try{await assert.rejects(local.close(),e=>e.statusCode===409);assert.equal(heldDirectoryCount(localRoot),1);assert(isBoundEvidenceFixture(local.db,closedStore));}
+      finally{release();}
+      assert.deepEqual(await closedStore.readVerified(object),tiny);
+      swap=swapFixtureRoots(localRoot,foreignRoot);
+      assert.equal(heldDirectoryCount(swap.parked),1);
+      await assert.rejects(local.close(),e=>e.statusCode===503&&/not fully cleaned/.test(e.message));closed=true;
+      assert.equal(heldDirectoryCount(swap.parked),0);
+      assert.deepEqual((await readdir(localRoot)).sort(),foreignKeys);
+      assert.deepEqual(await readFile(join(localRoot,sample)),sameBytes);
+      assert(!isBoundEvidenceFixture(local.db,closedStore));assert.throws(()=>EvidenceFixtureStore.isolated(local.db));assert.throws(()=>local.fork());
+      await assert.rejects(closedStore.readVerified(object),e=>e.statusCode===503);
+      await assert.rejects(closedStore.writeOriginal(tiny,'application/pdf'),e=>e.statusCode===503);
+      assert.throws(()=>closedStore.close());assert.throws(()=>bindEvidenceFixture(countFixture.db.forkFixture(),closedStore));
+    }finally{
+      if(swap)swap.restore();
+      if(closed){await unlink(join(localRoot,object.objectKey));rmdirSync(localRoot);}
+      else await local.close();
+    }
+    assert.deepEqual((await readdir(foreignRoot)).sort(),foreignKeys);assert.deepEqual(await readFile(join(foreignRoot,sample)),sameBytes);
+    assert.equal(heldDirectoryCount(foreignRoot),1);assert.deepEqual(await counts(countFixture.db),[0n,0n,0n]);
   });
 }
 const oldRecords=[
