@@ -18,6 +18,7 @@
 | [contract-change-OA-012-core-A.md](contract-change-OA-012-core-A.md) | core 项目/客户主档、归属及第四迁移批准契约 |
 | [contract-change-OA-012-core-B.md](contract-change-OA-012-core-B.md) | core SKU、基础单位、不可变换算版本与项目SKU第五迁移 |
 | [contract-change-OA-012-core-C1.md](contract-change-OA-012-core-C1.md) | core 供应商、实际厂家、采购合法渠道第六迁移及后续资质口径 |
+| [contract-change-OA-012-core-C2.md](contract-change-OA-012-core-C2.md) | core 唯一原仓锚、仓profile与项目双范围第七迁移 |
 | [roadmap-zones-and-references.md](roadmap-zones-and-references.md) | 三区独立排期、统一三源处置矩阵与开启门禁（最新指令） |
 | [three-line-freeze.md](three-line-freeze.md) | 三线归属、共享接口/事件、迁移编号与单点门禁冻结 |
 | [roadmap-delivery-reference.md](roadmap-delivery-reference.md) | 配送功能细则、归属和 GM 验收 |
