@@ -83,6 +83,8 @@ function fieldsFor(profile:string,roles:readonly RoleCode[]):ReadonlySet<string>
     MASTER_PROJECT_ADMIN:['id','orgId','code','name','kind','status','validFrom','validUntilExclusive','version'],
     MASTER_CUSTOMER:['id','orgId','projectId','code','name','status','version','linkStatus','linkVersion','linkValidFrom','linkValidUntilExclusive'],
     MASTER_CUSTOMER_ADMIN:['id','orgId','code','name','status','version'],
+    MASTER_SKU:['id','orgId','projectId','projectKind','skuId','code','name','spec','status','version','baseUnitId','baseUnitVersion','linkStatus','linkVersion','linkValidFrom','linkValidUntilExclusive','unitId','identityVersion','isBaseUnit','unitVersion','effectiveFrom','numerator','denominator','qtyE3','baseQtyE3'],
+    MASTER_SKU_ADMIN:['id','orgId','skuId','code','name','spec','status','version','baseUnitId','baseUnitVersion','unitId','identityVersion','isBaseUnit','unitVersion','effectiveFrom','numerator','denominator'],
     STAFF:['id','orgId','login','enabled','departmentId'],
     AUDIT:['id','orgId','projectId','warehouseId','actorId','eventCode','outcome','requestId','occurredAt','channel','beforeState','afterState','scopeProjectId'],
     SUPPLIER:[...base,'supplierCode','supplierName'],

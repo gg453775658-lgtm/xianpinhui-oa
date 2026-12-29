@@ -17,3 +17,7 @@ test('PostgreSQL actual project/customer master migration, same Web/Mini scoped 
 test('PostgreSQL actual previous-three-migration populated DB upgrade and role session invalidation',async t=>runMasterUpgrade(t,await createPostgresFixture({throughSession:true})));
 
 test('PostgreSQL fixed fresh-fixture login rate concurrency hardening',async t=>runLoginRateHardening(t,createPostgresFixture));
+
+import {runSkuSuite,runSkuUpgrade} from './core/sku-unit-suite.mjs';
+test('PostgreSQL actual 00500 SKU immutable unit and project master, real scoped Web/Mini and precise conversion',async t=>runSkuSuite(t,await createPostgresFixture()));
+test('PostgreSQL actual populated previous-four-migration upgrade to SKU, six-role old sessions revoked',async t=>runSkuUpgrade(t,await createPostgresFixture({throughMaster:true})));
