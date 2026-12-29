@@ -12,6 +12,8 @@ model Organization {
   authAuditEvents AuthAuditEvent[]
   customers Customer[]
   skus Sku[]
+  suppliers Supplier[]
+  manufacturers Manufacturer[]
   @@map("organization")
 }
 model Project {
@@ -157,6 +159,7 @@ model AppUser {
   authAuditEvents AuthAuditEvent[]
   masterAuditEvents MasterAuditEvent[]
   skuAuditEvents SkuMasterAuditEvent[]
+  partyAuditEvents PartyMasterAuditEvent[]
   @@unique([org_id,id])
   @@unique([org_id,login])
   @@index([org_id,department_id], map: "app_user_department_idx")
@@ -283,8 +286,10 @@ model ProjectProfile {
   project Project @relation(fields: [org_id,project_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
   customers ProjectCustomer[]
   skus ProjectSku[]
+  suppliers ProjectSupplier[]
   masterAuditEvents MasterAuditEvent[]
   skuAuditEvents SkuMasterAuditEvent[]
+  partyAuditEvents PartyMasterAuditEvent[]
   @@id([org_id,project_id])
   @@index([org_id,status,valid_from,valid_until_exclusive,project_id], map: "project_profile_active_idx")
   // Partial unique system-kind constraint is in both handwritten SQL migrations.
@@ -464,4 +469,105 @@ model SkuMasterCommand {
   audit SkuMasterAuditEvent @relation(fields: [org_id,actor_id,operation,audit_id], references: [org_id,actor_id,operation,id], onDelete: Restrict,onUpdate: Restrict)
   @@id([org_id,actor_id,operation,idem_key])
   @@map("sku_master_command")
+}
+
+// 00600: actual party roles and explicit procurement channels; no evidence/quality approval.
+model Supplier {
+  id String @id
+  org_id String
+  code String
+  name String
+  status String
+  version BigInt
+  organization Organization @relation(fields: [org_id], references: [id], onDelete: Restrict,onUpdate: Restrict)
+  projects ProjectSupplier[]
+  manufacturers SupplierManufacturer[]
+  partyAuditEvents PartyMasterAuditEvent[]
+  @@unique([org_id,id])
+  @@unique([org_id,code])
+  @@map("supplier")
+}
+model Manufacturer {
+  id String @id
+  org_id String
+  code String
+  name String
+  status String
+  version BigInt
+  organization Organization @relation(fields: [org_id], references: [id], onDelete: Restrict,onUpdate: Restrict)
+  suppliers SupplierManufacturer[]
+  partyAuditEvents PartyMasterAuditEvent[]
+  @@unique([org_id,id])
+  @@unique([org_id,code])
+  @@map("manufacturer")
+}
+model ProjectSupplier {
+  org_id String
+  project_id String
+  supplier_id String
+  status String
+  valid_from String
+  valid_until_exclusive String?
+  version BigInt
+  profile ProjectProfile @relation(fields: [org_id,project_id], references: [org_id,project_id], onDelete: Restrict,onUpdate: Restrict)
+  supplier Supplier @relation(fields: [org_id,supplier_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
+  partyAuditEvents PartyMasterAuditEvent[]
+  @@id([org_id,project_id,supplier_id])
+  @@index([org_id,supplier_id],map: "project_supplier_supplier_idx")
+  @@index([org_id,project_id,status,valid_from,valid_until_exclusive,supplier_id],map: "project_supplier_effective_idx")
+  @@map("project_supplier")
+}
+model SupplierManufacturer {
+  org_id String
+  supplier_id String
+  manufacturer_id String
+  status String
+  valid_from String
+  valid_until_exclusive String?
+  version BigInt
+  supplier Supplier @relation(fields: [org_id,supplier_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
+  manufacturer Manufacturer @relation(fields: [org_id,manufacturer_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
+  partyAuditEvents PartyMasterAuditEvent[]
+  @@id([org_id,supplier_id,manufacturer_id])
+  @@index([org_id,manufacturer_id],map: "supplier_manufacturer_manufacturer_idx")
+  @@index([org_id,supplier_id,status,valid_from,valid_until_exclusive,manufacturer_id],map: "supplier_manufacturer_effective_idx")
+  @@map("supplier_manufacturer")
+}
+model PartyMasterAuditEvent {
+  id String @id
+  org_id String
+  actor_id String
+  request_id String @unique
+  operation String
+  project_id String?
+  supplier_id String?
+  manufacturer_id String?
+  project_kind String?
+  before_version BigInt
+  after_version BigInt
+  before_status String
+  after_status String
+  changed_mask Int
+  occurred_ms BigInt
+  actor AppUser @relation(fields: [org_id,actor_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
+  project ProjectProfile? @relation(fields: [org_id,project_id], references: [org_id,project_id], onDelete: Restrict,onUpdate: Restrict)
+  supplier Supplier? @relation(fields: [org_id,supplier_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
+  manufacturer Manufacturer? @relation(fields: [org_id,manufacturer_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
+  projectSupplier ProjectSupplier? @relation(fields: [org_id,project_id,supplier_id], references: [org_id,project_id,supplier_id], onDelete: Restrict,onUpdate: Restrict)
+  supplierManufacturer SupplierManufacturer? @relation(fields: [org_id,supplier_id,manufacturer_id], references: [org_id,supplier_id,manufacturer_id], onDelete: Restrict,onUpdate: Restrict)
+  commands PartyMasterCommand[]
+  @@unique([org_id,actor_id,operation,id])
+  @@index([org_id,occurred_ms,id],map: "party_master_audit_company_time_idx")
+  @@map("party_master_audit_event")
+}
+model PartyMasterCommand {
+  org_id String
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  audit_id String @unique
+  audit PartyMasterAuditEvent @relation(fields: [org_id,actor_id,operation,audit_id], references: [org_id,actor_id,operation,id], onDelete: Restrict,onUpdate: Restrict)
+  @@id([org_id,actor_id,operation,idem_key])
+  @@map("party_master_command")
 }

@@ -19,5 +19,9 @@ test('PostgreSQL actual previous-three-migration populated DB upgrade and role s
 test('PostgreSQL fixed fresh-fixture login rate concurrency hardening',async t=>runLoginRateHardening(t,createPostgresFixture));
 
 import {runSkuSuite,runSkuUpgrade} from './core/sku-unit-suite.mjs';
-test('PostgreSQL actual 00500 SKU immutable unit and project master, real scoped Web/Mini and precise conversion',async t=>runSkuSuite(t,await createPostgresFixture()));
+test('PostgreSQL actual 00500 SKU immutable unit and project master, real scoped Web/Mini and precise conversion',async t=>runSkuSuite(t,await createPostgresFixture({throughSku:true})));
 test('PostgreSQL actual populated previous-four-migration upgrade to SKU, six-role old sessions revoked',async t=>runSkuUpgrade(t,await createPostgresFixture({throughMaster:true})));
+
+import {runPartySuite,runPartyUpgrade} from './core/supplier-manufacturer-suite.mjs';
+test('PostgreSQL actual 00600 supplier/manufacturer canonical and scoped two-channel procurement choices',async t=>runPartySuite(t,await createPostgresFixture()));
+test('PostgreSQL actual populated 00500 to 00600 upgrade, OWNER-only session invalidation and preserved SKU/ledger',async t=>runPartyUpgrade(t,await createPostgresFixture({throughSku:true})));
