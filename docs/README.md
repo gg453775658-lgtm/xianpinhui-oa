@@ -14,6 +14,7 @@
 | [09-core-role-permissions.md](09-core-role-permissions.md) | core：六角色、作用域、默认拒绝及字段投影 |
 | [10-core-safe-session.md](10-core-safe-session.md) | core：隔离安全会话与认证地基 |
 | [contract-change-OA-011B.md](contract-change-OA-011B.md) | 总框架师批准的 OA-011B 共享接口及第三迁移 |
+| [contract-change-OA-012-core-A.md](contract-change-OA-012-core-A.md) | core 项目/客户主档、归属及第四迁移批准契约 |
 | [roadmap-zones-and-references.md](roadmap-zones-and-references.md) | 三区独立排期、统一三源处置矩阵与开启门禁（最新指令） |
 | [three-line-freeze.md](three-line-freeze.md) | 三线归属、共享接口/事件、迁移编号与单点门禁冻结 |
 | [roadmap-delivery-reference.md](roadmap-delivery-reference.md) | 配送功能细则、归属和 GM 验收 |
