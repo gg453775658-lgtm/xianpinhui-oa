@@ -79,6 +79,10 @@ function fieldsFor(profile:string,roles:readonly RoleCode[]):ReadonlySet<string>
   const base=['id','orgId','projectId','warehouseId','docNo','status','version'];
   const allowed:Record<string,readonly string[]>={
     NONE:[],
+    MASTER_PROJECT:['id','orgId','code','name','kind','status','validFrom','validUntilExclusive','version'],
+    MASTER_PROJECT_ADMIN:['id','orgId','code','name','kind','status','validFrom','validUntilExclusive','version'],
+    MASTER_CUSTOMER:['id','orgId','projectId','code','name','status','version','linkStatus','linkVersion','linkValidFrom','linkValidUntilExclusive'],
+    MASTER_CUSTOMER_ADMIN:['id','orgId','code','name','status','version'],
     STAFF:['id','orgId','login','enabled','departmentId'],
     AUDIT:['id','orgId','projectId','warehouseId','actorId','eventCode','outcome','requestId','occurredAt','channel','beforeState','afterState','scopeProjectId'],
     SUPPLIER:[...base,'supplierCode','supplierName'],

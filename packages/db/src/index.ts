@@ -1,8 +1,9 @@
 // Deliberately no API integration or production connection factory in OA-010B.
 export { recordFoundationPosting, PostingConflict, type FoundationPostingInput, type FoundationPostingResult } from './posting.js';
 export { sql, type SqlStatement } from './sql.js';
-export { fieldBigInt, type Database, type Transaction, type Dialect } from './connection.js';
+export { fieldBigInt, isUniqueViolation, type Database, type Transaction, type Dialect } from './connection.js';
 export { ACTION_CODES, ROLE_CODES, definition, type ActionCode, type RoleCode } from './role-catalog.js';
 export { authorize, requireAccess, loadEnabledSubject, projectAuthorizedRecord, AuthorizationDenied, type AuthenticatedSubject, type AccessRequest, type AccessGrant } from './authorization.js';
 export { readAuthorizedHeader, listAuthorizedHeaders, type DocumentKind } from './authorized-documents.js';
 export { AuthSessions, SessionUnauthorized, type SessionChannel, type LoginInput, type RequestContext } from './session.js';
+export { executeMasterCommand,MasterError,readMasterProject,listMasterProjects,listMasterCustomers,listProjectCustomers,readProjectCustomer,listMasterProjectLinks,readMasterProjectLink,type MasterOperation } from './core/project-customer.js';

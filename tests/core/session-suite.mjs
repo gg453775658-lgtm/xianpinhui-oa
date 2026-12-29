@@ -393,7 +393,7 @@ export async function runSessionUpgrade(t,fixture) {
       VALUES(${document},${org},${project},'SALES_ORDER','EXAMPLE_OLD_DOC','DRAFT',1,${user},NULL)`);
   });
   const subject=await db.transaction(tx=>loadEnabledSubject(tx,org,user));
-  await fixture.migrate();
+  await fixture.migrate({throughSession:true});
   const after=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);
   assert.equal(after.length,3);assert.deepEqual(after.slice(0,2),before);
   const fresh=await db.transaction(tx=>loadEnabledSubject(tx,org,user));
@@ -401,5 +401,5 @@ export async function runSessionUpgrade(t,fixture) {
   assert(await db.transaction(tx=>authorize(tx,fresh,{orgId:org,action:'sales.read',projectIds:[project]})));
   assert.equal((await db.read(sql`SELECT doc_no FROM doc_header WHERE id=${document}`))[0].doc_no,'EXAMPLE_OLD_DOC');
   assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM auth_session`))[0].n),0n);
-  await fixture.migrate();assert.deepEqual(await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`),after);
+  await fixture.migrate({throughSession:true});assert.deepEqual(await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`),after);
 }

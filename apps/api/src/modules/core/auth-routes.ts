@@ -46,18 +46,18 @@ function miniToken(request:FastifyRequest):string {
   if(!value) throw new SessionUnauthorized();
   return value;
 }
-function channelOf(request:FastifyRequest):{channel:SessionChannel;token:string} {
+export function channelOf(request:FastifyRequest):{channel:SessionChannel;token:string} {
   return request.headers.authorization!==undefined?{channel:'MINI',token:miniToken(request)}:{channel:'WEB',token:webToken(request)};
 }
-function webOrigin(request:FastifyRequest,origin:string):void {
+export function webOrigin(request:FastifyRequest,origin:string):void {
   if(request.headers.origin!==origin) throw new AuthorizationDenied();
 }
-function csrf(request:FastifyRequest):string {
+export function csrf(request:FastifyRequest):string {
   const header=request.headers['x-csrf-token'],cookie=cookieValue(request,CSRF_COOKIE);
   if(typeof header!=='string'||header.length!==43||!TOKEN.test(header)||header!==cookie) throw new AuthorizationDenied();
   return header;
 }
-function requireJson(request:FastifyRequest):void {
+export function requireJson(request:FastifyRequest):void {
   const value=request.headers['content-type'];
   if(typeof value!=='string'||!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(value)) {
     const error=new Error('JSON required') as Error&{statusCode:number};error.statusCode=415;throw error;
@@ -88,7 +88,7 @@ const querySchema={type:'object',additionalProperties:false,required:['kind','pr
   limit:{type:'string',pattern:'^[1-9][0-9]{0,2}$'},after:{type:'string',pattern:UUID_PATTERN,minLength:36,maxLength:36},
 }} as const;
 interface HeaderQuery { kind:DocumentKind;projectId:string;limit?:string;after?:string }
-function pageLimit(raw:string|undefined):number {
+export function pageLimit(raw:string|undefined):number {
   const limit=raw===undefined?20:Number(raw);
   if(!Number.isInteger(limit)||limit<1||limit>200) {
     const error=new Error('Invalid limit') as Error&{statusCode:number};error.statusCode=400;throw error;
