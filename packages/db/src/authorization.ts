@@ -8,8 +8,10 @@ function validId(value: unknown): value is string { return typeof value==='strin
 const MAX_TARGETS=32;
 function scopeIds(value: readonly string[] | undefined): readonly string[] | null {
   if (value===undefined) return [];
-  if (!Array.isArray(value) || value.length>MAX_TARGETS || value.some(x=>!validId(x)) || new Set(value).size!==value.length) return null;
-  return [...value];
+  if (!Array.isArray(value) || value.length>MAX_TARGETS) return null;
+  const ids=[...value];
+  if(ids.some(x=>!validId(x))||new Set(ids).size!==ids.length) return null;
+  return ids;
 }
 
 /** Internal server principal after credential/session verification. Never construct from an HTTP body. */
@@ -43,6 +45,7 @@ interface InternalGrant {
   readonly ownMaker: string | undefined;
 }
 const grants=new WeakMap<AccessGrant,InternalGrant>();
+const issuedSubjects=new WeakSet<AuthenticatedSubject>();
 export class AuthorizationDenied extends Error {
   readonly statusCode=403;
   readonly code='FORBIDDEN';
@@ -61,7 +64,9 @@ export async function loadEnabledSubject(tx: Transaction,orgId:string,userId:str
   const rows=await tx.query(sql`SELECT enabled,auth_version FROM app_user WHERE org_id=${orgId} AND id=${userId}`);
   const row=rows[0];
   if(rows.length!==1||!row||fieldBigInt(row.enabled)!==1n) return null;
-  return Object.freeze({orgId,userId,authVersion:fieldBigInt(row.auth_version)});
+  const subject=Object.freeze({orgId,userId,authVersion:fieldBigInt(row.auth_version)});
+  issuedSubjects.add(subject);
+  return subject;
 }
 function grantsAll(rows:ReadonlyArray<Record<string,unknown>>,column:string,ids:readonly string[]):boolean {
   const values=new Set(rows.map(row=>row[column]));
@@ -75,7 +80,7 @@ function fieldsFor(profile:string,roles:readonly RoleCode[]):ReadonlySet<string>
   const allowed:Record<string,readonly string[]>={
     NONE:[],
     STAFF:['id','orgId','login','enabled','departmentId'],
-    AUDIT:['id','orgId','projectId','warehouseId','actorId','eventCode','outcome','requestId','occurredAt'],
+    AUDIT:['id','orgId','projectId','warehouseId','actorId','eventCode','outcome','requestId','occurredAt','channel','beforeState','afterState','scopeProjectId'],
     SUPPLIER:[...base,'supplierCode','supplierName'],
     PURCHASE:[...base,'skuId','quantityE3','supplierId',...(purchasing?['purchasePriceE4','totalCents']:[])],
     PAYABLE_PROGRESS:[...base,'apStatus','outstandingCents'],
@@ -95,7 +100,7 @@ function fieldsFor(profile:string,roles:readonly RoleCode[]):ReadonlySet<string>
  * Call inside the SAME transaction as the resource resolution and actual operation. Never cache.
  */
 export async function authorize(tx: Transaction,subject: AuthenticatedSubject,request: AccessRequest):Promise<AccessGrant|null> {
-  if(!subject||!request||!validId(subject.orgId)||!validId(subject.userId)||
+  if(!subject||!issuedSubjects.has(subject)||!request||!validId(subject.orgId)||!validId(subject.userId)||
      typeof subject.authVersion!=='bigint'||subject.authVersion<1n||subject.orgId!==request.orgId) return null;
   const policy=definition(request.action);
   if(!policy) return null;

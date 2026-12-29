@@ -9,6 +9,7 @@ model Organization {
   departments Department[]
   warehouses Warehouse[]
   employees AppUser[]
+  authAuditEvents AuthAuditEvent[]
   @@map("organization")
 }
 model Project {
@@ -18,6 +19,7 @@ model Project {
   organization Organization @relation(fields: [org_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
   documents DocHeader[]
   members ProjectMember[]
+  authAuditEvents AuthAuditEvent[]
   @@unique([org_id,id])
   @@unique([org_id,code])
   @@map("project")
@@ -147,6 +149,9 @@ model AppUser {
   organization Organization @relation(fields: [org_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
   department Department? @relation(fields: [org_id,department_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
   roles UserRole[]
+  credential EmployeeCredential?
+  sessions AuthSession[]
+  authAuditEvents AuthAuditEvent[]
   @@unique([org_id,id])
   @@unique([org_id,login])
   @@index([org_id,department_id], map: "app_user_department_idx")
@@ -203,4 +208,60 @@ model WarehouseMember {
   @@id([org_id,user_id,role_code,warehouse_id])
   @@index([org_id,warehouse_id], map: "warehouse_member_target_idx")
   @@map("warehouse_member")
+}
+
+model EmployeeCredential {
+  org_id String
+  user_id String
+  algorithm String
+  salt_hex String
+  digest_hex String
+  employee AppUser @relation(fields: [org_id,user_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
+  @@id([org_id,user_id])
+  @@map("employee_credential")
+}
+model AuthSession {
+  id String @id
+  org_id String
+  user_id String
+  channel String
+  auth_version BigInt
+  token_hash String @unique
+  csrf_hash String?
+  created_ms BigInt
+  expires_ms BigInt
+  absolute_expires_ms BigInt
+  revoked_ms BigInt?
+  employee AppUser @relation(fields: [org_id,user_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([org_id,user_id], map: "auth_session_employee_idx")
+  @@index([expires_ms], map: "auth_session_expiry_idx")
+  @@map("auth_session")
+}
+model LoginRateBucket {
+  kind String
+  key_hash String
+  window_start BigInt
+  hits Int
+  reported Int
+  @@id([kind,key_hash])
+  @@index([window_start], map: "login_rate_window_idx")
+  @@map("login_rate_bucket")
+}
+model AuthAuditEvent {
+  id String @id
+  org_id String?
+  actor_id String?
+  project_id String?
+  request_id String @unique
+  channel String
+  event_code String
+  outcome String
+  before_state String
+  after_state String
+  occurred_ms BigInt
+  organization Organization? @relation(fields: [org_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor AppUser? @relation(fields: [org_id,actor_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
+  project Project? @relation(fields: [org_id,project_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([org_id,occurred_ms,id], map: "auth_audit_company_time_idx")
+  @@map("auth_audit_event")
 }

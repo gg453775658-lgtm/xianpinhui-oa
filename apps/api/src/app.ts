@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { HEALTH_ROUTE, createHealthResponse, healthResponseSchema } from '@xph/contracts';
+import { registerFixtureAuthRoutes,type FixtureAuthConfig } from './modules/core/auth-routes.js';
 
-export function buildApp(): FastifyInstance {
-  // No business route, database connector, authentication or data bootstrap in OA-010A.
+export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig}>={}): FastifyInstance {
+  // Default startup remains health-only. Auth and sample read surfaces require explicit isolation.
   const app = Fastify({
     logger: false,
     requestIdHeader: false,
     genReqId: () => randomUUID(),
     bodyLimit: 1024 * 1024,
+    trustProxy: false,
+    ajv: {customOptions:{removeAdditional:false,coerceTypes:false}},
   });
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
@@ -17,13 +20,15 @@ export function buildApp(): FastifyInstance {
   app.get(HEALTH_ROUTE, {
     schema: { response: { 200: healthResponseSchema } },
   }, async (request) => createHealthResponse(request.id));
+  if(options.fixtureAuth) registerFixtureAuthRoutes(app,options.fixtureAuth);
   app.setNotFoundHandler((request, reply) => {
     return reply.code(404).send({ code: 'NOT_FOUND', message: 'Route not found', requestId: request.id });
   });
   app.setErrorHandler((error, request, reply) => {
     const status = typeof error === 'object' && error !== null && 'statusCode' in error ? error.statusCode : undefined;
     if (typeof status === 'number' && Number.isInteger(status) && status >= 400 && status < 500) {
-      return reply.code(status).send({ code: 'REQUEST_REJECTED', message: 'Request rejected', requestId: request.id });
+      const code=status===401?'UNAUTHENTICATED':status===403?'FORBIDDEN':status===429?'RATE_LIMITED':'REQUEST_REJECTED';
+      return reply.code(status).send({ code, message: 'Request rejected', requestId: request.id });
     }
     return reply.code(500).send({ code: 'INTERNAL_ERROR', message: 'Internal error', requestId: request.id });
   });
