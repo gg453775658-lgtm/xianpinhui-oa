@@ -5,3 +5,4 @@ export { fieldBigInt, type Database, type Transaction, type Dialect } from './co
 export { ACTION_CODES, ROLE_CODES, definition, type ActionCode, type RoleCode } from './role-catalog.js';
 export { authorize, requireAccess, loadEnabledSubject, projectAuthorizedRecord, AuthorizationDenied, type AuthenticatedSubject, type AccessRequest, type AccessGrant } from './authorization.js';
 export { readAuthorizedHeader, listAuthorizedHeaders, type DocumentKind } from './authorized-documents.js';
+export { AuthSessions, SessionUnauthorized, type SessionChannel, type LoginInput, type RequestContext } from './session.js';

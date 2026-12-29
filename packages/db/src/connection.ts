@@ -73,13 +73,21 @@ async function openPostgres(connectionString: string): Promise<Connection> {
   };
 }
 
+const fixtureConstructorKey=Symbol("isolated fixture database");
+const fixtureInstances=new WeakSet<Database>();
+export function isFixtureDatabase(value:unknown):value is Database {
+  return typeof value==='object'&&value!==null&&fixtureInstances.has(value as Database);
+}
+
 export class Database {
   readonly dialect: Dialect;
   readonly #open: () => Promise<Connection>;
   #tail: Promise<void> = Promise.resolve();
 
   /** Internal adapter; only the fixture factory constructs these in OA-010B. */
-  private constructor(dialect: Dialect, open: () => Promise<Connection>) {
+  private constructor(key:symbol,dialect: Dialect, open: () => Promise<Connection>) {
+    if(key!==fixtureConstructorKey) throw new Error("Database requires isolated fixture construction");
+    fixtureInstances.add(this);
     this.dialect = dialect;
     this.#open = open;
   }
@@ -87,13 +95,13 @@ export class Database {
   static sqliteFixture(filename: string): Database {
     assertNotProduction(process.env);
     assertMigrationFixtureUrl('sqlite',{NODE_ENV:'test',XPH_FIXTURE_CONFIRM:TEST_CONFIRM,XPH_FIXTURE_DIALECT:'sqlite',XPH_FIXTURE_DATABASE_URL:pathToFileURL(filename).href});
-    return new Database('sqlite', () => openSqlite(filename));
+    return new Database(fixtureConstructorKey,'sqlite', () => openSqlite(filename));
   }
   static postgresFixture(url: string): Database {
     assertNotProduction(process.env);
     if (process.env.XPH_ALLOW_PG_FIXTURE !== TEST_CONFIRM) throw new Error('Explicit PG fixture required');
     assertMigrationFixtureUrl('postgres',{NODE_ENV:'test',XPH_FIXTURE_CONFIRM:TEST_CONFIRM,XPH_FIXTURE_DIALECT:'postgres',XPH_FIXTURE_DATABASE_URL:url});
-    return new Database('postgres', () => openPostgres(url));
+    return new Database(fixtureConstructorKey,'postgres', () => openPostgres(url));
   }
 
   async read(statement: SqlStatement): Promise<ReadonlyArray<Record<string, unknown>>> {
