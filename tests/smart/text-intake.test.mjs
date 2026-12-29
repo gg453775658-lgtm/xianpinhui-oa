@@ -269,3 +269,43 @@ test('OA-015C [示例] one standalone total with or without colon remains a revi
     assert.equal(result.lines[1].raw, text);
   }
 });
+
+test('OA-015C [示例] explicit delimiter plus allocation keeps exact source with shared ambiguous-item reason', () => {
+  for (const text of ['豆角、白菜各2斤', '豆角/白菜共2斤', '豆角+白菜分别2斤']) {
+    const rawLine = '  ' + text + '  ';
+    const source = '客户：示例甲\r\n' + rawLine + '\n土豆2斤';
+    const result = parse(source);
+    assert.equal(result.disposition, 'NEEDS_MANUAL');
+    assert.equal(result.source, source);
+    assert.equal(result.lines.length, 3);
+    const line = result.lines[1];
+    assert.equal(line.kind, 'MANUAL', text);
+    assert.deepEqual(line.reasons, ['AMBIGUOUS_ITEM_TEXT'], text);
+    assert.ok(result.reasons.includes('AMBIGUOUS_ITEM_TEXT'));
+    assert.equal(line.raw, rawLine);
+    assert.equal(line.lineNumber, 2);
+    assert.equal(source.slice(line.start, line.end), rawLine);
+    assert.equal(line.start, '客户：示例甲\r\n'.length);
+    assert.equal(line.end, line.start + rawLine.length);
+    assert.equal(line.confidence, 'UNKNOWN');
+    assert.equal(line.requiresHumanReview, true);
+    for (const key of ['productText', 'quantityText', 'enteredQtyE3', 'unitText', 'observedPriceE4']) {
+      assert.equal(Object.hasOwn(line, key), false, text);
+    }
+    assert.equal(result.lines[2].kind, 'ITEM_HINT');
+  }
+});
+
+test('OA-015C [示例] delimiter without allocation and missing fields do not gain split marker or automatic candidates', () => {
+  for (const text of ['示例调味料A/B2件', '示例配方A+B2件', '示例配方A、B2件', '土豆', '土豆2.5', '土豆各2/斤']) {
+    const line = item(text);
+    assert.equal(line.kind, 'MANUAL', text);
+    assert.deepEqual(line.reasons, ['UNPARSED_TEXT'], text);
+    assert.equal(line.raw, text);
+  }
+  assert.equal(item('和田大枣2斤').kind, 'ITEM_HINT');
+  assert.equal(item('和牛2斤').kind, 'ITEM_HINT');
+  assert.equal(item('客户：示例甲/乙').kind, 'CUSTOMER_HINT');
+  assert.equal(item('送达：明早').kind, 'DELIVERY_HINT');
+  assert.equal(item('合计20.00元').kind, 'TOTAL_HINT');
+});
