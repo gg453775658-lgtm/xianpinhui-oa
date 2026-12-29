@@ -166,6 +166,8 @@ model AppUser {
   @@unique([org_id,login])
   @@index([org_id,department_id], map: "app_user_department_idx")
   @@map("app_user")
+  uploadedAttachments Attachment[]
+  attachmentAuditEvents AttachmentAuditEvent[]
 }
 model Role {
   code String @id
@@ -298,6 +300,7 @@ model ProjectProfile {
   @@index([org_id,status,valid_from,valid_until_exclusive,project_id], map: "project_profile_active_idx")
   // Partial unique system-kind constraint is in both handwritten SQL migrations.
   @@map("project_profile")
+  attachments Attachment[]
 }
 model Customer {
   id String @id
@@ -642,4 +645,56 @@ model WarehouseMasterCommand {
   audit WarehouseMasterAuditEvent @relation(fields: [org_id,actor_id,operation,audit_id], references: [org_id,actor_id,operation,id], onDelete: Restrict,onUpdate: Restrict)
   @@id([org_id,actor_id,operation,idem_key])
   @@map("warehouse_master_command")
+}
+
+
+// 00800: immutable evidence original metadata; SQL constraints protect upload-only command and audit.
+model Attachment {
+  id String @id
+  org_id String
+  project_id String
+  uploader_id String
+  object_key String @unique
+  sha256 String
+  byte_length BigInt
+  mime String
+  created_ms BigInt
+  status String
+  project ProjectProfile @relation(fields:[org_id,project_id], references:[org_id,project_id], onDelete:Restrict,onUpdate:Restrict)
+  uploader AppUser @relation(fields:[org_id,uploader_id], references:[org_id,id], onDelete:Restrict,onUpdate:Restrict)
+  auditEvents AttachmentAuditEvent[]
+  @@unique([org_id,project_id,id,mime,byte_length])
+  @@index([org_id,project_id,id],map:"attachment_project_idx")
+  @@map("attachment")
+}
+model AttachmentAuditEvent {
+  id String @id
+  org_id String
+  project_id String
+  actor_id String
+  attachment_id String
+  operation String
+  result String
+  mime String
+  byte_length BigInt
+  request_id String @unique
+  occurred_ms BigInt
+  actor AppUser @relation(fields:[org_id,actor_id], references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  attachment Attachment @relation(fields:[org_id,project_id,attachment_id,mime,byte_length], references:[org_id,project_id,id,mime,byte_length],onDelete:Restrict,onUpdate:Restrict)
+  commands AttachmentCommand[]
+  @@unique([org_id,project_id,actor_id,operation,id])
+  @@index([org_id,occurred_ms,id],map:"attachment_audit_company_time_idx")
+  @@map("attachment_audit_event")
+}
+model AttachmentCommand {
+  org_id String
+  project_id String
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  audit_id String @unique
+  audit AttachmentAuditEvent @relation(fields:[org_id,project_id,actor_id,operation,audit_id],references:[org_id,project_id,actor_id,operation,id],onDelete:Restrict,onUpdate:Restrict)
+  @@id([org_id,actor_id,operation,idem_key])
+  @@map("attachment_command")
 }

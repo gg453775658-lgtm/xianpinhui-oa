@@ -1,0 +1,212 @@
+import {randomUUID,createHash} from 'node:crypto';
+import {authorize,projectAuthorizedRecord,type AuthenticatedSubject,type AccessGrant} from '../authorization.js';
+import {fieldBigInt,isUniqueViolation,type Transaction,type Database} from '../connection.js';
+import {sql} from '../sql.js';
+import type {AuthSessions,SessionChannel} from '../session.js';
+import {EvidenceError,isEvidenceMime,validateEvidenceBytes,sha256,isBoundEvidenceFixture,type EvidenceObject,type EvidenceMime,type EvidenceFixtureStore} from './evidence-storage.js';
+
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const HEX=/^[0-9a-f]{64}$/;
+const KEY=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+const daily=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'});
+function day():string{
+  const parts=daily.formatToParts(new Date()),part=(type:string)=>parts.find(p=>p.type===type)?.value??'';
+  return part('year')+'-'+part('month')+'-'+part('day');
+}
+function id(value:unknown):string{if(typeof value!=='string'||value.length!==36||!UUID.test(value))throw new EvidenceError(400);return value;}
+function idem(value:unknown):string{if(typeof value!=='string'||value.length>128||!KEY.test(value)||/[\r\n]/.test(value))throw new EvidenceError(400);return value;}
+function text(v:unknown):string{if(typeof v!=='string')throw new EvidenceError(503);return v;}
+interface Attachment extends EvidenceObject {
+  readonly id:string;readonly orgId:string;readonly projectId:string;readonly uploaderId:string;readonly createdMs:string;readonly status:'UNVERIFIED';
+}
+function fromRow(row:Readonly<Record<string,unknown>>):Attachment {
+  const d={id:id(row.id),orgId:id(row.org_id),projectId:id(row.project_id),uploaderId:id(row.uploader_id),objectKey:text(row.object_key),sha256:text(row.sha256),byteLength:Number(fieldBigInt(row.byte_length)),mime:row.mime,createdMs:fieldBigInt(row.created_ms).toString(),status:row.status};
+  if(d.objectKey.length!==64||!HEX.test(d.objectKey)||d.sha256.length!==64||!HEX.test(d.sha256)||!isEvidenceMime(d.mime)||!Number.isSafeInteger(d.byteLength)||d.byteLength<1||d.byteLength>8*1024*1024||d.status!=='UNVERIFIED'||BigInt(d.createdMs)<0n||BigInt(d.createdMs)>8640000000000000n)throw new EvidenceError(503);
+  return Object.freeze({...d,mime:d.mime,status:d.status});
+}
+function same(a:Attachment,b:Attachment):boolean{return JSON.stringify(a)===JSON.stringify(b);}
+function dto(tx:Transaction,g:AccessGrant,a:Attachment){
+  return projectAuthorizedRecord(tx,g,{profile:'EVIDENCE_ATTACHMENT',orgId:a.orgId,projectId:a.projectId,id:a.id,mime:a.mime,byteLength:String(a.byteLength),sha256:a.sha256,storedAt:new Date(Number(a.createdMs)).toISOString(),status:a.status});
+}
+function receipt(a:Attachment,replayed:boolean){
+  return {id:a.id,projectId:a.projectId,mime:a.mime,byteLength:String(a.byteLength),sha256:a.sha256,storedAt:new Date(Number(a.createdMs)).toISOString(),status:a.status,replayed};
+}
+async function projectGrant(tx:Transaction,s:AuthenticatedSubject,projectId:string,action:'evidence.write'|'evidence.attachment.read'):Promise<AccessGrant>{
+  id(projectId);const today=day();
+  const rows=await tx.query(sql`SELECT project_id FROM project_profile WHERE org_id=${s.orgId} AND project_id=${projectId} AND kind IN ('BUSINESS','COMMON_POOL') AND status='ACTIVE' AND valid_from<=${today} AND (valid_until_exclusive IS NULL OR valid_until_exclusive>${today})`);
+  if(rows.length!==1)throw new EvidenceError(404);
+  const g=await authorize(tx,s,{action,orgId:s.orgId,projectIds:[projectId]});
+  if(!g)throw new EvidenceError(404);
+  return g;
+}
+async function scopedAttachment(tx:Transaction,s:AuthenticatedSubject,projectId:string,attachmentId:string){
+  id(attachmentId);
+  const g=await projectGrant(tx,s,projectId,'evidence.attachment.read');
+  const rows=await tx.query(sql`SELECT * FROM attachment WHERE org_id=${s.orgId} AND project_id=${projectId} AND id=${attachmentId}`);
+  if(rows.length!==1||!rows[0])throw new EvidenceError(404);
+  const a=fromRow(rows[0]);
+  if(!g.roles.includes('OWNER')&&a.uploaderId!==s.userId)throw new EvidenceError(404);
+  return {g,a};
+}
+async function previous(tx:Transaction,s:AuthenticatedSubject,projectId:string,key:string,hash:string):Promise<Attachment|null>{
+  await projectGrant(tx,s,projectId,'evidence.write');
+  const rows=await tx.query(sql`SELECT a.*,c.request_hash FROM attachment_command c
+    JOIN attachment_audit_event e ON e.id=c.audit_id AND e.org_id=c.org_id AND e.project_id=c.project_id AND e.actor_id=c.actor_id AND e.operation=c.operation
+    JOIN attachment a ON a.id=e.attachment_id AND a.org_id=e.org_id AND a.project_id=e.project_id
+    WHERE c.org_id=${s.orgId} AND c.actor_id=${s.userId} AND c.operation='UPLOAD' AND c.idem_key=${key}`);
+  if(rows.length===0)return null;
+  if(rows.length!==1||!rows[0])throw new EvidenceError(503);
+  if(rows[0].request_hash!==hash)throw new EvidenceError(409);
+  const a=fromRow(rows[0]);
+  if(a.projectId!==projectId||a.uploaderId!==s.userId)throw new EvidenceError(503);
+  return a;
+}
+async function audit(tx:Transaction,s:AuthenticatedSubject,a:Attachment,requestId:string,operation:'UPLOAD'|'DOWNLOAD'):Promise<string>{
+  const auditId=randomUUID();
+  await tx.execute(sql`INSERT INTO attachment_audit_event(id,org_id,project_id,actor_id,attachment_id,operation,result,mime,byte_length,request_id,occurred_ms)
+    VALUES(${auditId},${s.orgId},${a.projectId},${s.userId},${a.id},${operation},${operation==='UPLOAD'?'STORED':'VERIFIED'},${a.mime},${a.byteLength},${id(requestId)},${BigInt(Date.now())})`);
+  return auditId;
+}
+export interface EvidenceSession {
+  readonly channel:SessionChannel;readonly token:string;readonly csrfToken:unknown;
+}
+export class EvidenceAttachments {
+  readonly #sessions:AuthSessions;readonly #store:EvidenceFixtureStore;
+  constructor(sessions:AuthSessions,store:EvidenceFixtureStore){
+    if(!sessions.matchesEvidenceFixture(store))throw new Error('Evidence must use its own isolated fixture database and store');
+    this.#sessions=sessions;this.#store=store;
+  }
+  /** Runs in onRequest before parsing/storing untrusted bytes; actual write repeats this check. */
+  async preflight(context:EvidenceSession,projectId:string,key:unknown):Promise<void>{
+    idem(key);
+    await this.#sessions.withWriteSession(context.channel,context.token,context.csrfToken,async(tx,s)=>{await projectGrant(tx,s,projectId,'evidence.write');});
+  }
+  async upload(context:EvidenceSession,projectId:string,raw:unknown,mime:EvidenceMime,keyValue:unknown,requestId:string){
+    id(requestId);id(projectId);const key=idem(keyValue);
+    validateEvidenceBytes(raw,mime);
+    // The HTTP context owns these bytes; copy before asynchronous use.
+    const bytes=Buffer.from(raw),digest=sha256(bytes);
+    const write=<T>(work:(tx:Transaction,s:AuthenticatedSubject)=>Promise<T>)=>this.#sessions.withWriteSession(context.channel,context.token,context.csrfToken,work);
+    const hash=(s:AuthenticatedSubject)=>createHash('sha256').update(JSON.stringify([s.orgId,s.userId,'UPLOAD',projectId,digest,mime,String(bytes.length)])).digest('hex');
+    const lookup=()=>write((tx,s)=>previous(tx,s,projectId,key,hash(s)));
+    const replay=async(a:Attachment)=>{
+      await this.#store.readVerified(a);
+      return write(async(tx,s)=>{
+        const live=await previous(tx,s,projectId,key,hash(s));
+        if(!live||!same(live,a))throw new EvidenceError(503);
+        return receipt(live,true);
+      });
+    };
+    const existing=await lookup();
+    if(existing)return replay(existing);
+    // File and directory fsync + actual bounded read-back occur outside database locks.
+    const object=await this.#store.writeOriginal(bytes,mime);
+    const attachmentId=randomUUID(),createdMs=String(Date.now());
+    const commit=()=>write(async(tx,s)=>{
+      const h=hash(s),prior=await previous(tx,s,projectId,key,h);
+      if(prior)return {a:prior,replayed:true};
+      const a:Attachment=Object.freeze({...object,id:attachmentId,orgId:s.orgId,projectId,uploaderId:s.userId,createdMs,status:'UNVERIFIED'});
+      await tx.execute(sql`INSERT INTO attachment(id,org_id,project_id,uploader_id,object_key,sha256,byte_length,mime,created_ms,status)
+        VALUES(${a.id},${a.orgId},${a.projectId},${a.uploaderId},${a.objectKey},${a.sha256},${a.byteLength},${a.mime},${BigInt(a.createdMs)},'UNVERIFIED')`);
+      const auditId=await audit(tx,s,a,requestId,'UPLOAD');
+      await tx.execute(sql`INSERT INTO attachment_command(org_id,project_id,actor_id,operation,idem_key,request_hash,audit_id)
+        VALUES(${s.orgId},${projectId},${s.userId},'UPLOAD',${key},${h},${auditId})`);
+      return {a,replayed:false};
+    });
+    let result;
+    try{result=await commit();}
+    catch(error){
+      // A concurrent same-key insert can violate a unique constraint in PostgreSQL.
+      // Recheck only that exact scoped receipt, never pretend a different I/O/DB failure succeeded.
+      if(!isUniqueViolation(error))throw error;
+      const prior=await lookup();if(!prior)throw error;
+      return replay(prior);
+    }
+    // Competing writes may leave unreferenced files; never delete ambiguous commits.
+    return result.replayed?replay(result.a):receipt(result.a,false);
+  }
+  async metadata(context:EvidenceSession,projectId:string,attachmentId:string){
+    return this.#sessions.withReadSession(context.channel,context.token,async(tx,s)=>{
+      const {g,a}=await scopedAttachment(tx,s,projectId,attachmentId);return dto(tx,g,a);
+    });
+  }
+  async download(context:EvidenceSession,projectId:string,attachmentId:string,requestId:string):Promise<{id:string;bytes:Buffer}>{
+    const a=await this.#sessions.withReadSession(context.channel,context.token,async(tx,s)=>(await scopedAttachment(tx,s,projectId,attachmentId)).a);
+    const bytes=await this.#store.readVerified(a);
+    // Re-check session, exact immutable reference and same-role project scope after I/O.
+    await this.#sessions.withReadSession(context.channel,context.token,async(tx,s)=>{
+      const {a:current}=await scopedAttachment(tx,s,projectId,attachmentId);
+      if(!same(current,a))throw new EvidenceError(503);
+      await audit(tx,s,current,requestId,'DOWNLOAD');
+    });
+    return {id:a.id,bytes};
+  }
+}
+
+// No HTTP, no full DB snapshot or production switch. The caller must stop both isolated fixture apps.
+const OFFLINE='ISOLATED_TEST_ONLY';
+interface SchemaEntry {readonly name:string;readonly checksum:string}
+export interface EvidenceManifest {
+  readonly format:'XPH_EVIDENCE_V1';readonly schema:readonly SchemaEntry[];
+  readonly waterpoint:string;readonly objects:readonly Attachment[];
+}
+interface EvidenceReconciliation {readonly missingIds:readonly string[];readonly corruptIds:readonly string[];readonly orphanKeys:readonly string[]}
+async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
+  return db.transaction(async tx=>{
+    const history=await tx.query(sql`SELECT migration_name,checksum,finished_at,rolled_back_at FROM _prisma_migrations ORDER BY migration_name`);
+    const schema=history.map(r=>{
+      const name=text(r.migration_name),checksum=text(r.checksum);
+      if(!HEX.test(checksum)||r.finished_at===null||r.rolled_back_at!==null)throw new EvidenceError(503);
+      return {name,checksum};
+    });
+    if(schema.length!==8||schema[7]?.name!=='20261230000800_core_evidence_attachment')throw new EvidenceError(503);
+    const rows=await tx.query(sql`SELECT * FROM attachment ORDER BY id LIMIT 129`);
+    if(rows.length>128)throw new EvidenceError(503);
+    const objects=rows.map(fromRow);
+    if(objects.reduce((sum,a)=>sum+a.byteLength,0)>64*1024*1024)throw new EvidenceError(503);
+    return {format:'XPH_EVIDENCE_V1',schema,waterpoint:createHash('sha256').update(JSON.stringify({schema,objects})).digest('hex'),objects};
+  });
+}
+function fixtureOnly(db:Database,store:EvidenceFixtureStore,confirm:string):void{
+  if(confirm!==OFFLINE||process.env.NODE_ENV?.toLowerCase()==='production'||!isBoundEvidenceFixture(db,store))throw new Error('Offline isolated fixture binding required');
+}
+async function reconcileOffline(store:EvidenceFixtureStore,manifest:EvidenceManifest):Promise<EvidenceReconciliation>{
+  const keys=new Set(store.offlineKeys()),used=new Set(manifest.objects.map(a=>a.objectKey));
+  const missingIds:string[]=[],corruptIds:string[]=[];
+  for(const a of manifest.objects){
+    if(!keys.has(a.objectKey)){missingIds.push(a.id);continue;}
+    try{await store.offlineRead(a);}catch{corruptIds.push(a.id);}
+  }
+  return {missingIds,corruptIds,orphanKeys:[...keys].filter(k=>!used.has(k)).sort()};
+}
+function verified(r:EvidenceReconciliation):void{if(r.missingIds.length||r.corruptIds.length)throw new EvidenceError(503);}
+function match(a:EvidenceManifest,b:EvidenceManifest):void{if(JSON.stringify(a)!==JSON.stringify(b))throw new EvidenceError(503);}
+export async function reconcileEvidenceFixture(db:Database,store:EvidenceFixtureStore,confirm:string):Promise<EvidenceReconciliation>{
+  fixtureOnly(db,store,confirm);
+  return store.withOffline(async()=>{
+    const before=await referenceSnapshot(db),result=await reconcileOffline(store,before);
+    match(before,await referenceSnapshot(db));return result;
+  });
+}
+export async function buildEvidenceManifest(db:Database,store:EvidenceFixtureStore,confirm:string):Promise<EvidenceManifest>{
+  fixtureOnly(db,store,confirm);
+  return store.withOffline(async()=>{
+    const before=await referenceSnapshot(db);verified(await reconcileOffline(store,before));
+    match(before,await referenceSnapshot(db));return before;
+  });
+}
+export async function restoreEvidenceFixture(sourceDb:Database,source:EvidenceFixtureStore,targetDb:Database,target:EvidenceFixtureStore,manifest:EvidenceManifest,confirm:string):Promise<EvidenceReconciliation>{
+  fixtureOnly(sourceDb,source,confirm);fixtureOnly(targetDb,target,confirm);
+  if(source===target||sourceDb===targetDb)throw new EvidenceError(409);
+  return source.withOffline(()=>target.withOffline(async()=>{
+    const before=await referenceSnapshot(sourceDb),copy=await referenceSnapshot(targetDb);
+    match(before,manifest);match(before,copy);
+    verified(await reconcileOffline(source,before));
+    if(target.offlineKeys().length)throw new EvidenceError(409);
+    for(const a of before.objects)await target.offlineWrite(a,await source.offlineRead(a));
+    const result=await reconcileOffline(target,copy);verified(result);
+    if(result.orphanKeys.length)throw new EvidenceError(503);
+    match(before,await referenceSnapshot(sourceDb));match(copy,await referenceSnapshot(targetDb));
+    return result;
+  }));
+}

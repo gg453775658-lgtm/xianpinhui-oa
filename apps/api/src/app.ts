@@ -7,8 +7,12 @@ import { registerFixtureSkuRoutes } from './modules/core/sku-routes.js';
 import { registerFixturePartyRoutes } from './modules/core/party-routes.js';
 import { registerFixtureWarehouseRoutes } from './modules/core/warehouse-routes.js';
 
-export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig}>={}): FastifyInstance {
+import {registerFixtureEvidenceRoutes} from './modules/core/evidence-attachment-routes.js';
+import type {EvidenceFixtureStore} from '@xph/db';
+
+export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtureEvidence?:EvidenceFixtureStore}>={}): FastifyInstance {
   // Default startup remains health-only. Auth and sample read surfaces require explicit isolation.
+  if(options.fixtureEvidence&&!options.fixtureAuth)throw new Error('Evidence requires explicit fixture authentication');
   const app = Fastify({
     logger: false,
     requestIdHeader: false,
@@ -30,6 +34,7 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig}>={}):
     registerFixtureSkuRoutes(app,options.fixtureAuth);
     registerFixturePartyRoutes(app,options.fixtureAuth);
     registerFixtureWarehouseRoutes(app,options.fixtureAuth);
+    if(options.fixtureEvidence)registerFixtureEvidenceRoutes(app,options.fixtureAuth,options.fixtureEvidence);
   }
   app.setNotFoundHandler((request, reply) => {
     return reply.code(404).send({ code: 'NOT_FOUND', message: 'Route not found', requestId: request.id });

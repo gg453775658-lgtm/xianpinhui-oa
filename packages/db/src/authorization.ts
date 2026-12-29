@@ -90,6 +90,7 @@ function fieldsFor(profile:string,roles:readonly RoleCode[]):ReadonlySet<string>
     MASTER_PARTY_ADMIN:['id','orgId','supplierId','manufacturerId','code','name','status','version','channelStatus','channelVersion','channelValidFrom','channelValidUntilExclusive'],
     MASTER_WAREHOUSE:['id','orgId','warehouseId','projectId','projectKind','code','name','status','validFrom','validUntilExclusive','version','linkStatus','linkVersion','linkValidFrom','linkValidUntilExclusive'],
     MASTER_WAREHOUSE_ADMIN:['id','orgId','code','name','status','validFrom','validUntilExclusive','version'],
+    EVIDENCE_ATTACHMENT:['id','projectId','mime','byteLength','sha256','storedAt','status'],
     SUPPLIER:[...base,'supplierCode','supplierName','supplierId','manufacturerId','code','name','projectKind','linkStatus','linkVersion','linkValidFrom','linkValidUntilExclusive','channelStatus','channelVersion','channelValidFrom','channelValidUntilExclusive'],
     PURCHASE:[...base,'skuId','quantityE3','supplierId',...(purchasing?['purchasePriceE4','totalCents']:[])],
     PAYABLE_PROGRESS:[...base,'apStatus','outstandingCents'],

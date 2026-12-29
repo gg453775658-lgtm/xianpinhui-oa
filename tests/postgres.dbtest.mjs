@@ -29,3 +29,8 @@ test('PostgreSQL actual populated 00500 to 00600 upgrade, OWNER-only session inv
 import {runWarehouseSuite,runWarehouseUpgrade} from './core/warehouse-master-suite.mjs';
 test('PostgreSQL actual 00700 warehouse profiles on original anchors and same-role double scoped picker',async t=>runWarehouseSuite(t,await createPostgresFixture()));
 test('PostgreSQL actual populated 00600 to 00700 upgrade, old scope/parties/SKU/ledger preserved',async t=>runWarehouseUpgrade(t,await createPostgresFixture({throughParty:true})));
+
+import {runEvidenceSuite,runEvidenceCapacity,runEvidenceUpgrade} from './core/evidence-attachment-suite.mjs';
+test('PostgreSQL actual 00800 immutable safe evidence originals, scoped two-channel HTTP and offline copied references',async t=>runEvidenceSuite(t,await createPostgresFixture(),createPostgresFixture));
+test('PostgreSQL actual isolated bounded evidence store',async t=>runEvidenceCapacity(t,createPostgresFixture));
+test('PostgreSQL actual nonempty 00700 upgrade: existing records and precise OWNER/PURCHASER invalidation',async t=>runEvidenceUpgrade(t,await createPostgresFixture({throughWarehouse:true})));
