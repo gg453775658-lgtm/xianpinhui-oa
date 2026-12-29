@@ -9,6 +9,8 @@
 | [04-security-operations.md](04-security-operations.md) | 六角色权限、隔离、日志与备份 |
 | [05-delivery-acceptance.md](05-delivery-acceptance.md) | 分期 PR、真实验收脚本与证据 |
 | [06-muse-handoff.md](06-muse-handoff.md) | 视觉包/资料一次性交接、红线 |
+| [07-engineering-foundation.md](07-engineering-foundation.md) | 工程骨架、API 存活与工具链 |
+| [08-database-foundation.md](08-database-foundation.md) | 双方言迁移、隔离夹具及过账基础 |
 | [design/README.md](design/README.md) | 设计基线：Muse 已批准 v1；含十页原型、默认决定与实现后对稿规约 |
 
 **首条交付路径**：采购登记 → 质检验收 → 入库与应付 → 销售 → FEFO 出库 → 送货/签收 → 应收与成本 → 收款核销 → 发票勾稽 → 项目账。采购付款同理，仅内账登记。无真实资金、无税控、无部署/发布。开发用独立 [示例] 数据，真实开账、外部账号、生产环境禁止默认初始化。

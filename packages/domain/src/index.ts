@@ -1,0 +1,39 @@
+import { parseNonNegativeInt64, formatInt64 } from '@xph/contracts';
+
+export interface JournalLineInput {
+  readonly accountCode: string;
+  readonly debitCents: string;
+  readonly creditCents: string;
+}
+
+export interface ValidatedJournalLine {
+  readonly accountCode: string;
+  readonly debitCents: bigint;
+  readonly creditCents: bigint;
+}
+
+export function validateBalancedJournal(input: readonly JournalLineInput[]): {
+  readonly lines: readonly ValidatedJournalLine[];
+  readonly totalCents: bigint;
+} {
+  if (!Array.isArray(input) || input.length < 2 || input.length > 1000) throw new TypeError('Journal requires 2 to 1000 lines');
+  let debit = 0n, credit = 0n;
+  const lines: ValidatedJournalLine[] = [];
+  for (const line of input) {
+    if (!line || typeof line.accountCode !== 'string' ||
+        line.accountCode.trim() !== line.accountCode ||
+        !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,31}$/.test(line.accountCode)) {
+      throw new TypeError('Invalid account code');
+    }
+    const debitCents = parseNonNegativeInt64(line.debitCents);
+    const creditCents = parseNonNegativeInt64(line.creditCents);
+    if ((debitCents > 0n) === (creditCents > 0n)) throw new RangeError('Exactly one positive side required per line');
+    debit += debitCents;
+    credit += creditCents;
+    formatInt64(debit);
+    formatInt64(credit);
+    lines.push({ accountCode: line.accountCode, debitCents, creditCents });
+  }
+  if (debit !== credit || debit === 0n) throw new RangeError('Journal debit and credit must balance');
+  return { lines, totalCents: debit };
+}

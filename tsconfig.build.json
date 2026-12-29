@@ -6,6 +6,12 @@
     },
     {
       "path": "./apps/api"
+    },
+    {
+      "path": "./packages/domain"
+    },
+    {
+      "path": "./packages/db"
     }
   ]
 }
