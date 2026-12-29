@@ -2,3 +2,6 @@
 export { recordFoundationPosting, PostingConflict, type FoundationPostingInput, type FoundationPostingResult } from './posting.js';
 export { sql, type SqlStatement } from './sql.js';
 export { fieldBigInt, type Database, type Transaction, type Dialect } from './connection.js';
+export { ACTION_CODES, ROLE_CODES, definition, type ActionCode, type RoleCode } from './role-catalog.js';
+export { authorize, requireAccess, loadEnabledSubject, projectAuthorizedRecord, AuthorizationDenied, type AuthenticatedSubject, type AccessRequest, type AccessGrant } from './authorization.js';
+export { readAuthorizedHeader, listAuthorizedHeaders, type DocumentKind } from './authorized-documents.js';
