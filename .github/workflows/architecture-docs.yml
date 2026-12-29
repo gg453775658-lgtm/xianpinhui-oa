@@ -1,0 +1,14 @@
+name: Architecture document gate
+on:
+  pull_request:
+  push:
+    branches: [main, 'docs/**']
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify architecture contracts and relative links
+        run: python3 scripts/check_architecture_docs.py
