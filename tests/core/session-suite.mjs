@@ -403,3 +403,235 @@ export async function runSessionUpgrade(t,fixture) {
   assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM auth_session`))[0].n),0n);
   await fixture.migrate({throughSession:true});assert.deepEqual(await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`),after);
 }
+
+// Fixed, independently migrated disposable fixtures; never loop until green.
+const RATE_WINDOW=300000n;
+const syntheticWindow=()=>Number((BigInt(Date.now())/RATE_WINDOW)*RATE_WINDOW);
+const rateHash=(key,kind,value)=>createHmac('sha256',key).update(kind+'\0'+value).digest('hex');
+const ratePayload=(login='example_unknown')=>({orgCode:'EXAMPLE_RATE',login,password:freshPassword()});
+const accountKey=payload=>payload.orgCode+'\0'+payload.login;
+const requestContext=(ip='127.0.0.1')=>({requestId:randomUUID(),ip});
+async function bucketState(db,key,kind,value) {
+  const row=(await db.read(sql`SELECT window_start,hits,reported FROM login_rate_bucket WHERE kind=${kind} AND key_hash=${rateHash(key,kind,value)}`))[0];
+  return row?{window:fieldBigInt(row.window_start),hits:fieldBigInt(row.hits),reported:fieldBigInt(row.reported)}:null;
+}
+async function assertBucket(db,key,kind,value,window,hits,reported=0) {
+  assert.deepEqual(await bucketState(db,key,kind,value),{window:BigInt(window),hits:BigInt(hits),reported:BigInt(reported)});
+}
+async function seedBucket(db,key,kind,value,window,hits,reported=0) {
+  await db.transaction(tx=>tx.execute(sql`INSERT INTO login_rate_bucket(kind,key_hash,window_start,hits,reported)
+    VALUES(${kind},${rateHash(key,kind,value)},${BigInt(window)},${hits},${reported})
+    ON CONFLICT(kind,key_hash) DO UPDATE SET window_start=excluded.window_start,hits=excluded.hits,reported=excluded.reported`));
+}
+async function countSessions(db) {
+  return fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM auth_session`))[0].n);
+}
+async function auditRows(db) {
+  return db.read(sql`SELECT request_id,channel,event_code,outcome,org_id,actor_id,occurred_ms FROM auth_audit_event ORDER BY request_id`);
+}
+async function assertSixReservations(db,key,window,payload,requests) {
+  assert.equal(new Set(requests.map(r=>r.requestId)).size,6);
+  assert.equal(requests.filter(r=>r.kind==='invalid').length,5);
+  assert.equal(requests.filter(r=>r.kind==='limited').length,1);
+  const rows=await auditRows(db);
+  assert.equal(rows.length,6);
+  for(const request of requests) {
+    const row=rows.find(r=>r.request_id===request.requestId);
+    assert(row);
+    assert.equal(row.event_code,request.kind==='limited'?'LOGIN_LIMITED':'LOGIN_REJECTED');
+    assert.equal(row.outcome,request.kind==='limited'?'THROTTLED':'REJECTED');
+    assert.equal(row.channel,request.channel);
+    assert.equal(row.org_id,null);assert.equal(row.actor_id,null);
+    assert.equal(fieldBigInt(row.occurred_ms),BigInt(window));
+  }
+  assert.equal((await db.read(sql`SELECT kind FROM login_rate_bucket`)).length,3);
+  await assertBucket(db,key,'GLOBAL','all',window,6);
+  await assertBucket(db,key,'IP','127.0.0.1',window,6);
+  await assertBucket(db,key,'ACCOUNT',accountKey(payload),window,5,1);
+  assert.equal(await countSessions(db),0n);
+}
+async function rateHttpApp(service) {
+  const port=await loopbackPort(),origin='http://127.0.0.1:'+port;
+  const app=buildApp({fixtureAuth:{confirm:CONFIRM,sessions:service,webOrigin:origin}});
+  try {await app.listen({host:'127.0.0.1',port});}
+  catch(error){await app.close();throw error;}
+  return {app,origin};
+}
+async function rateHttpLogin(endpoint,payload,channel='MINI') {
+  const response=await fetch(endpoint.origin+'/api/v1/auth/'+channel.toLowerCase()+'/login',{
+    method:'POST',headers:{'content-type':'application/json',...(channel==='WEB'?{origin:endpoint.origin}:{})},body:JSON.stringify(payload),
+  });
+  const body=await response.json();
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.equal(body.requestId,response.headers.get('x-request-id'));
+  assert.equal(response.headers.getSetCookie().length,0);assert(!Object.hasOwn(body,'accessToken'));
+  const status=response.status;
+  assert.equal(body.code,status===401?'UNAUTHENTICATED':status===429?'RATE_LIMITED':'INTERNAL_ERROR');
+  assert.equal(response.headers.get('retry-after'),status===429?'300':null);
+  return {status,requestId:body.requestId,channel,kind:status===401?'invalid':status===429?'limited':'error'};
+}
+async function stressRateRound(fixture,useHttp) {
+  const {db}=fixture,key=randomBytes(32),window=syntheticWindow(),payload=ratePayload(),apps=[];
+  const services=[AuthSessions.fixture(db,CONFIRM,key,()=>window),AuthSessions.fixture(fixture.fork(),CONFIRM,key,()=>window)];
+  try {
+    assert.equal((await auditRows(db)).length,0);assert.equal((await db.read(sql`SELECT kind FROM login_rate_bucket`)).length,0);
+    let requests;
+    if(useHttp) {
+      for(const service of services)apps.push(await rateHttpApp(service));
+      requests=await Promise.all(Array.from({length:6},(_,i)=>rateHttpLogin(apps[i%2],payload,i%2?'MINI':'WEB')));
+      assert.deepEqual(requests.map(r=>r.status).sort(),[401,401,401,401,401,429]);
+    } else {
+      const contexts=Array.from({length:6},()=>requestContext());
+      requests=await Promise.all(contexts.map(async(ctx,i)=>{
+        const result=await services[i%2].login('MINI',payload,ctx);
+        assert(!Object.hasOwn(result,'token'));
+        return {kind:result.kind,requestId:ctx.requestId,channel:'MINI'};
+      }));
+    }
+    await assertSixReservations(db,key,window,payload,requests);
+    const repeated=useHttp?await rateHttpLogin(apps[0],payload,'WEB'):await services[0].login('MINI',payload,requestContext());
+    assert.equal(repeated.kind,'limited');
+    assert.equal((await auditRows(db)).length,6);
+    await assertBucket(db,key,'GLOBAL','all',window,7);
+    await assertBucket(db,key,'IP','127.0.0.1',window,7);
+    await assertBucket(db,key,'ACCOUNT',accountKey(payload),window,5,1);
+    assert.equal(await countSessions(db),0n);
+  } finally {for(const {app} of apps)await app.close();await fixture.close();}
+}
+
+export async function runLoginRateHardening(t,createFixture) {
+  for(let round=1;round<=20;round++) {
+    await t.test(`[示例] fixed cross-handle direct login round ${round}/20, fresh database, 5 rejected + 1 limited`,async()=>stressRateRound(await createFixture(),false));
+  }
+  for(let round=1;round<=2;round++) {
+    await t.test(`[示例] fixed real HTTP two-app Web/Mini round ${round}/2, fresh database, five 401 + one 429`,async()=>stressRateRound(await createFixture(),true));
+  }
+  await t.test('[示例] mixed IP/account limits, each exact threshold, partial charging, window rollover and late-window audit isolation',async st=>{
+    const fixture=await createFixture();st.after(()=>fixture.close());
+    const {db}=fixture,key=randomBytes(32);let now=syntheticWindow();
+    const services=[AuthSessions.fixture(db,CONFIRM,key,()=>now),AuthSessions.fixture(fixture.fork(),CONFIRM,key,()=>now)];
+    const submit=async(payload,ip,expected,instance=0)=>{
+      const ctx=requestContext(ip),result=await services[instance].login('MINI',payload,ctx);
+      assert.equal(result.kind,expected);assert(!Object.hasOwn(result,'token'));
+      return ctx.requestId;
+    };
+    const a=ratePayload('example_account_a'),b=ratePayload('example_account_b'),c=ratePayload('example_account_c');
+    const ips=Array.from({length:6},(_,i)=>'192.0.2.'+(i+1));
+    // Same account, distinct IPs: the account bucket still caps at five.
+    for(let i=0;i<5;i++) await submit(a,ips[i],'invalid',i%2);
+    const limitedAccount=await submit(a,ips[5],'limited',1);
+    await assertBucket(db,key,'ACCOUNT',accountKey(a),now,5,1);
+    await assertBucket(db,key,'GLOBAL','all',now,6);
+    for(const ip of ips) await assertBucket(db,key,'IP',ip,now,1);
+    // Distinct account and IP share GLOBAL. Another account at the same IP remains permissible.
+    await submit(b,ips[5],'invalid');
+    await assertBucket(db,key,'GLOBAL','all',now,7);await assertBucket(db,key,'IP',ips[5],now,2);
+    await assertBucket(db,key,'ACCOUNT',accountKey(b),now,1);
+    assert.equal((await auditRows(db)).find(r=>r.request_id===limitedAccount).event_code,'LOGIN_LIMITED');
+    const first=now;
+    now+=Number(RATE_WINDOW);
+    // Set exactly one remaining IP allowance, then genuinely consume it on the first request.
+    await seedBucket(db,key,'IP',ips[0],now,29);
+    await submit(a,ips[0],'invalid');
+    const limitedIp=await submit(c,ips[0],'limited',1);
+    await assertBucket(db,key,'IP',ips[0],now,30,1);await assertBucket(db,key,'GLOBAL','all',now,2);
+    await assertBucket(db,key,'ACCOUNT',accountKey(a),now,1);assert.equal(await bucketState(db,key,'ACCOUNT',accountKey(c)),null);
+    await submit(b,ips[1],'invalid');
+    await assertBucket(db,key,'GLOBAL','all',now,3);
+    assert.equal((await auditRows(db)).find(r=>r.request_id===limitedIp).event_code,'LOGIN_LIMITED');
+    // Keep preceding window until the subsequent window; expire only older buckets.
+    assert.equal((await bucketState(db,key,'IP',ips[2])).window,BigInt(first));
+    now+=Number(RATE_WINDOW);
+    await seedBucket(db,key,'GLOBAL','all',now,119);
+    await submit(a,ips[0],'invalid');
+    const globalWindow=now;
+    await assertBucket(db,key,'GLOBAL','all',globalWindow,120);
+    assert.equal(await bucketState(db,key,'IP',ips[2]),null);
+    // A delayed request from an earlier clock window sees the newer exhausted row, but cannot mark it reported.
+    now-=Number(RATE_WINDOW);
+    const late=await submit(b,ips[2],'limited',1);
+    assert.equal((await auditRows(db)).some(r=>r.request_id===late),false);
+    await assertBucket(db,key,'GLOBAL','all',globalWindow,120,0);
+    now=globalWindow;
+    const limitedGlobal=await submit(c,ips[3],'limited');
+    await assertBucket(db,key,'GLOBAL','all',globalWindow,120,1);
+    assert.equal(await bucketState(db,key,'IP',ips[3]),null);assert.equal(await bucketState(db,key,'ACCOUNT',accountKey(c)),null);
+    const repeated=await submit(c,ips[4],'limited',1);
+    const audits=await auditRows(db);
+    assert.equal(audits.filter(r=>r.event_code==='LOGIN_LIMITED').length,3);
+    assert.equal(audits.find(r=>r.request_id===limitedGlobal).event_code,'LOGIN_LIMITED');
+    assert(!audits.some(r=>r.request_id===repeated));
+    now+=Number(RATE_WINDOW);
+    await submit(a,ips[0],'invalid',1);
+    await assertBucket(db,key,'GLOBAL','all',now,1,0);
+    await assertBucket(db,key,'IP',ips[0],now,1,0);
+    await assertBucket(db,key,'ACCOUNT',accountKey(a),now,1,0);
+    assert.equal(await countSessions(db),0n);
+  });
+  await t.test('[示例] actual preflight DB failure rolls back reserved quotas, propagates errors, HTTP 500 not false 401/429 or session',async st=>{
+    const fixture=await createFixture();st.after(()=>fixture.close());
+    const {db}=fixture,key=randomBytes(32),now=syntheticWindow(),payload=ratePayload('example_known'),org=randomUUID(),user=randomUUID();
+    await db.transaction(async tx=>{
+      await tx.execute(sql`INSERT INTO organization(id,code) VALUES(${org},${payload.orgCode})`);
+      await tx.execute(sql`INSERT INTO app_user(id,org_id,login,enabled) VALUES(${user},${org},${payload.login},1)`);
+      await tx.execute(sql`INSERT INTO user_role(org_id,user_id,role_code) VALUES(${org},${user},'OWNER')`);
+    });
+    await setFixturePassword(db,CONFIRM,org,user,payload.password);
+    const real=db.loginRateTransaction.bind(db);let injected=0;
+    // Fixture-only fault injection AFTER the real reservation and valid credential read, BEFORE commit.
+    // A genuine database constraint failure, not a simulated HTTP response.
+    db.loginRateTransaction=work=>real(async tx=>{
+      const snapshot=await work(tx);assert(snapshot);injected++;
+      await tx.execute(sql`INSERT INTO login_rate_bucket(kind,key_hash,window_start,hits,reported) VALUES('GLOBAL',${rateHash(key,'GLOBAL','failure')},${BigInt(now)},0,0)`);
+      return snapshot;
+    });
+    const service=AuthSessions.fixture(db,CONFIRM,key,()=>now);
+    const endpoint=await rateHttpApp(service);st.after(()=>endpoint.app.close());
+    await assert.rejects(service.login('MINI',payload,requestContext()));
+    const failed=await rateHttpLogin(endpoint,payload,'MINI');assert.equal(failed.status,500);assert.equal(injected,2);
+    assert.equal((await db.read(sql`SELECT kind FROM login_rate_bucket`)).length,0);
+    assert.equal((await auditRows(db)).length,0);assert.equal(await countSessions(db),0n);
+    // The same genuine valid login can succeed after rollback, without stale quota or lock.
+    db.loginRateTransaction=real;
+    assert.equal((await service.login('MINI',payload,requestContext())).kind,'ok');
+    assert.equal(await countSessions(db),1n);
+    await assertBucket(db,key,'GLOBAL','all',now,1);assert.equal((await auditRows(db)).length,1);
+  });
+  await t.test('[示例] dedicated transaction leaves normal isolation unchanged and rolls back its lock/reservation',async st=>{
+    const fixture=await createFixture();st.after(()=>fixture.close());
+    const {db}=fixture,key=randomBytes(32),now=syntheticWindow();
+    if(db.dialect==='postgres') {
+      assert.equal((await db.transaction(tx=>tx.query(sql`SHOW transaction_isolation`)))[0].transaction_isolation,'serializable');
+      assert.equal((await db.loginRateTransaction(tx=>tx.query(sql`SHOW transaction_isolation`)))[0].transaction_isolation,'read committed');
+      assert.equal((await db.transaction(tx=>tx.query(sql`SHOW transaction_isolation`)))[0].transaction_isolation,'serializable');
+    }
+    const rollback=new Error('isolated rollback marker');
+    await assert.rejects(db.loginRateTransaction(async tx=>{
+      await tx.execute(sql`INSERT INTO login_rate_bucket(kind,key_hash,window_start,hits,reported) VALUES('GLOBAL',${rateHash(key,'GLOBAL','all')},${BigInt(now)},1,0)`);
+      throw rollback;
+    }),error=>error===rollback);
+    assert.equal(await bucketState(db,key,'GLOBAL','all'),null);
+    const service=AuthSessions.fixture(fixture.fork(),CONFIRM,key,()=>now);
+    assert.equal((await service.login('MINI',ratePayload(),requestContext())).kind,'invalid');
+    await assertBucket(db,key,'GLOBAL','all',now,1);
+    assert.equal(await countSessions(db),0n);
+    if(db.dialect==='postgres') {
+      // Prove the real lock wait is bounded, is acquired before observing time, and rolls back on failure.
+      let release,entered,clockReads=0,current=now;
+      const gate=new Promise(resolve=>{release=resolve;});
+      const acquired=new Promise(resolve=>{entered=resolve;});
+      const holder=db.loginRateTransaction(async()=>{entered();await gate;});
+      await acquired;
+      const waitingService=AuthSessions.fixture(fixture.fork(),CONFIRM,key,()=>{clockReads++;return current;});
+      try {
+        await assert.rejects(waitingService.login('MINI',ratePayload('example_wait'),requestContext()),e=>e?.code==='55P03');
+        assert.equal(clockReads,0);assert.equal(await countSessions(db),0n);
+        await assertBucket(db,key,'GLOBAL','all',now,1);
+      } finally {release();await holder;}
+      current+=Number(RATE_WINDOW);
+      assert.equal((await waitingService.login('MINI',ratePayload('example_wait'),requestContext())).kind,'invalid');
+      await assertBucket(db,key,'GLOBAL','all',current,1);
+      assert(clockReads>=1);
+    }
+  });
+}

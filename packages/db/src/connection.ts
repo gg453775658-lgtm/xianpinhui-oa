@@ -11,8 +11,10 @@ export interface Transaction {
   execute(statement: SqlStatement): Promise<void>;
   query(statement: SqlStatement): Promise<ReadonlyArray<Record<string, unknown>>>;
 }
+type TransactionPurpose = 'ordinary' | 'login-rate';
 interface Connection extends Transaction {
-  begin(): Promise<void>;
+  begin(purpose: TransactionPurpose): Promise<void>;
+  lockLoginRate(): Promise<void>;
   commit(): Promise<void>;
   rollback(): Promise<void>;
   close(): Promise<void>;
@@ -50,6 +52,7 @@ async function openSqlite(filename: string): Promise<Connection> {
         return prepared.all(...statement.values);
       },
       async begin() { db.exec('BEGIN IMMEDIATE'); },
+      async lockLoginRate() { /* BEGIN IMMEDIATE already owns the SQLite write lock. */ },
       async commit() { db.exec('COMMIT'); },
       async rollback() { db.exec('ROLLBACK'); },
       async close() { db.close(); },
@@ -66,7 +69,15 @@ async function openPostgres(connectionString: string): Promise<Connection> {
       const result = await client.query<Record<string, unknown>>(statement.postgres, [...statement.values]);
       return result.rows;
     },
-    async begin() { await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE'); },
+    async begin(purpose) {
+      await client.query(purpose === 'login-rate' ? 'BEGIN ISOLATION LEVEL READ COMMITTED' : 'BEGIN ISOLATION LEVEL SERIALIZABLE');
+    },
+    async lockLoginRate() {
+      // Fixed internal lock namespace, scoped to this database and transaction; never caller-derived.
+      // Bound waits on both the advisory lock and subsequent row operations. Rollback releases it.
+      await client.query("SET LOCAL lock_timeout = '5s'");
+      await client.query('SELECT pg_advisory_xact_lock(1481656396, 1)');
+    },
     async commit() { await client.query('COMMIT'); },
     async rollback() { await client.query('ROLLBACK'); },
     async close() { await client.end(); },
@@ -111,24 +122,37 @@ export class Database {
   }
 
   async transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
+    return this.#transaction(work, 'ordinary');
+  }
+
+  /** Only the first, short login quota + credential-snapshot preflight uses this path.
+   * No caller-configurable isolation or lock key. All business and session issuance
+   * still use transaction(), including final credential/version checks.
+   */
+  async loginRateTransaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
+    return this.#transaction(work, 'login-rate');
+  }
+
+  async #transaction<T>(work: (tx: Transaction) => Promise<T>, purpose: TransactionPurpose): Promise<T> {
     // Avoid blocking the JS event loop on another synchronous SQLite connection
     // owned by this handle; independent processes still serialize via the DB.
     if (this.dialect === 'sqlite') {
-      const pending = this.#tail.then(() => this.#attempt(work));
+      const pending = this.#tail.then(() => this.#attempt(work, purpose));
       this.#tail = pending.then(() => undefined, () => undefined);
       return pending;
     }
-    return this.#attempt(work);
+    return this.#attempt(work, purpose);
   }
 
-  async #attempt<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
+  async #attempt<T>(work: (tx: Transaction) => Promise<T>, purpose: TransactionPurpose): Promise<T> {
     for (let attempt=0; attempt<5; attempt++) {
       let connection: Connection | undefined;
       let begun = false;
       try {
         connection = await this.#open();
-        await connection.begin();
+        await connection.begin(purpose);
         begun = true;
+        if (purpose === 'login-rate') await connection.lockLoginRate();
         const result = await work(connection);
         await connection.commit();
         begun = false;
