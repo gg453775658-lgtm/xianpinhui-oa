@@ -6,6 +6,9 @@ model Organization {
   id String @id
   code String @unique
   projects Project[]
+  departments Department[]
+  warehouses Warehouse[]
+  employees AppUser[]
   @@map("organization")
 }
 model Project {
@@ -14,6 +17,7 @@ model Project {
   code String
   organization Organization @relation(fields: [org_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
   documents DocHeader[]
+  members ProjectMember[]
   @@unique([org_id,id])
   @@unique([org_id,code])
   @@map("project")
@@ -111,4 +115,92 @@ model Outbox {
   posting PostingEvent @relation(fields: [org_id,project_id,posting_id], references: [org_id,project_id,id], onDelete: Restrict, onUpdate: Restrict)
   @@unique([org_id,project_id,posting_id])
   @@map("outbox")
+}
+
+model Department {
+  id String @id
+  org_id String
+  code String
+  organization Organization @relation(fields: [org_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  employees AppUser[]
+  @@unique([org_id,id])
+  @@unique([org_id,code])
+  @@map("department")
+}
+model Warehouse {
+  id String @id
+  org_id String
+  code String
+  organization Organization @relation(fields: [org_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  members WarehouseMember[]
+  @@unique([org_id,id])
+  @@unique([org_id,code])
+  @@map("warehouse")
+}
+model AppUser {
+  id String @id
+  org_id String
+  department_id String?
+  login String
+  enabled Int
+  auth_version BigInt @default(1)
+  organization Organization @relation(fields: [org_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  department Department? @relation(fields: [org_id,department_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
+  roles UserRole[]
+  @@unique([org_id,id])
+  @@unique([org_id,login])
+  @@index([org_id,department_id], map: "app_user_department_idx")
+  @@map("app_user")
+}
+model Role {
+  code String @id
+  permissions RolePermission[]
+  members UserRole[]
+  @@map("role")
+}
+model Permission {
+  code String @id
+  roles RolePermission[]
+  @@map("permission")
+}
+model RolePermission {
+  role_code String
+  permission_code String
+  role Role @relation(fields: [role_code], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  permission Permission @relation(fields: [permission_code], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  @@id([role_code,permission_code])
+  @@map("role_permission")
+}
+model UserRole {
+  org_id String
+  user_id String
+  role_code String
+  employee AppUser @relation(fields: [org_id,user_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
+  role Role @relation(fields: [role_code], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  projects ProjectMember[]
+  warehouses WarehouseMember[]
+  @@id([org_id,user_id,role_code])
+  @@map("user_role")
+}
+model ProjectMember {
+  org_id String
+  user_id String
+  role_code String
+  project_id String
+  membership UserRole @relation(fields: [org_id,user_id,role_code], references: [org_id,user_id,role_code], onDelete: Cascade, onUpdate: Restrict)
+  project Project @relation(fields: [org_id,project_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
+  @@id([org_id,user_id,role_code,project_id])
+  @@index([org_id,project_id], map: "project_member_target_idx")
+  @@map("project_member")
+}
+model WarehouseMember {
+  org_id String
+  user_id String
+  role_code String
+  warehouse_id String
+  membership UserRole @relation(fields: [org_id,user_id,role_code], references: [org_id,user_id,role_code], onDelete: Cascade, onUpdate: Restrict)
+  warehouse Warehouse @relation(fields: [org_id,warehouse_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
+  @@id([org_id,user_id,role_code,warehouse_id])
+  @@index([org_id,warehouse_id], map: "warehouse_member_target_idx")
+  @@map("warehouse_member")
 }
