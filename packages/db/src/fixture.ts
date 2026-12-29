@@ -9,29 +9,32 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { assertNotProduction, assertPgControlUrl, assertMigrationFixtureUrl, TEST_CONFIRM } from './fixture-guard.js';
-import { Database, type Dialect } from './connection.js';
+import { Database,retireFixtureDatabase,type Dialect } from './connection.js';
 import { sql } from './sql.js';
+import { EvidenceFixtureStore,EvidenceError,bindEvidenceFixture } from './core/evidence-storage.js';
 
 const exec = promisify(execFile);
 const localRequire=createRequire(import.meta.url);
 const cli = join(dirname(localRequire.resolve('prisma/package.json')), 'build', 'index.js');
 const dbRoot = fileURLToPath(new URL('..',import.meta.url));
-const MIGRATIONS = ['20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer','20261230000500_core_sku_unit','20261230000600_core_supplier_manufacturer','20261230000700_core_warehouse_master'] as const;
+const MIGRATIONS = ['20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer','20261230000500_core_sku_unit','20261230000600_core_supplier_manufacturer','20261230000700_core_warehouse_master','20261230000800_core_evidence_attachment'] as const;
 const RBAC_MIGRATIONS=MIGRATIONS.slice(0,2);
 const SESSION_MIGRATIONS=MIGRATIONS.slice(0,3);
 const MASTER_MIGRATIONS=MIGRATIONS.slice(0,4);
 const SKU_MIGRATIONS=MIGRATIONS.slice(0,5);
 const PARTY_MIGRATIONS=MIGRATIONS.slice(0,6);
+const WAREHOUSE_MIGRATIONS=MIGRATIONS.slice(0,7);
 // A fixture opened at 00300 retains the original 00300→00400 default upgrade target.
 // Keep prior throughMaster at 00400→00500 and throughSku at 00500→00600; new throughParty upgrades 00600→00700.
-export interface FixtureOptions { readonly throughRbac?:boolean; readonly throughSession?:boolean; readonly throughMaster?:boolean; readonly throughSku?:boolean; readonly throughParty?:boolean }
+export interface FixtureOptions { readonly throughRbac?:boolean; readonly throughSession?:boolean; readonly throughMaster?:boolean; readonly throughSku?:boolean; readonly throughParty?:boolean; readonly throughWarehouse?:boolean }
 function migrationPrefix(options:FixtureOptions):readonly string[] {
-  if([options.throughRbac,options.throughSession,options.throughMaster,options.throughSku,options.throughParty].filter(Boolean).length>1) throw new Error('Ambiguous migration prefix');
-  return options.throughRbac?RBAC_MIGRATIONS:options.throughSession?SESSION_MIGRATIONS:options.throughMaster?MASTER_MIGRATIONS:options.throughSku?SKU_MIGRATIONS:options.throughParty?PARTY_MIGRATIONS:MIGRATIONS;
+  if([options.throughRbac,options.throughSession,options.throughMaster,options.throughSku,options.throughParty,options.throughWarehouse].filter(Boolean).length>1) throw new Error('Ambiguous migration prefix');
+  return options.throughRbac?RBAC_MIGRATIONS:options.throughSession?SESSION_MIGRATIONS:options.throughMaster?MASTER_MIGRATIONS:options.throughSku?SKU_MIGRATIONS:options.throughParty?PARTY_MIGRATIONS:options.throughWarehouse?WAREHOUSE_MIGRATIONS:MIGRATIONS;
 }
 
 export interface Fixture {
   readonly db: Database;
+  readonly evidenceStore: EvidenceFixtureStore;
   readonly fork: () => Database;
   readonly migrate: (options?:FixtureOptions) => Promise<void>;
   readonly close: () => Promise<void>;
@@ -77,15 +80,25 @@ export async function createSQLiteFixture(options:FixtureOptions={}): Promise<Fi
   const directory = mkdtempSync(join(realpathSync(tmpdir()),'xph-oa-dbtest-'));
   const filename = join(directory,'fixture.sqlite');
   const url = pathToFileURL(filename).href;
-  const close = async () => { rmSync(directory,{recursive:true,force:false}); };
+  let evidenceStore:EvidenceFixtureStore|undefined,mainDb:Database|undefined;
+  const close = async () => {
+    let storageError:unknown;
+    try{evidenceStore?.close();}
+    catch(error){if(error instanceof EvidenceError&&error.statusCode===409)throw error;storageError=error;}
+    let removed=false;
+    try{rmSync(directory,{recursive:true,force:false});removed=true;}
+    finally{if(mainDb)retireFixtureDatabase(mainDb,removed);}
+    if(storageError)throw storageError;
+  };
   try {
     await migrateFixture('sqlite',url,options);
     const setup = new DatabaseSync(filename);
     try { setup.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;'); }
     finally { setup.close(); }
-    const db = Database.sqliteFixture(filename);
+    const db=mainDb=Database.sqliteFixture(filename),store=evidenceStore=EvidenceFixtureStore.isolated(db);
+    const fork=()=>{const handle=db.forkFixture();bindEvidenceFixture(handle,store);return handle;};
     await verifyMigrationHistory(db,options);
-    return {db,fork:()=>Database.sqliteFixture(filename),close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:{})=>{await migrateFixture('sqlite',url,next);await verifyMigrationHistory(db,next);}};
+    return {db,evidenceStore:store,fork,close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:options.throughParty?{throughWarehouse:true}:{})=>{await migrateFixture('sqlite',url,next);await verifyMigrationHistory(db,next);}};
   } catch(error) { await close(); throw error; }
 }
 
@@ -97,18 +110,25 @@ export async function createPostgresFixture(options:FixtureOptions={}): Promise<
   const control = new Client({connectionString:controlUrl.href,connectionTimeoutMillis:5000});
   await control.connect();
   let created = false;
+  let evidenceStore:EvidenceFixtureStore|undefined,mainDb:Database|undefined;
   // Identifier is generated from a UUID, never supplied by a caller.
   const close = async () => {
-    try { if (created) await control.query('DROP DATABASE "'+name+'"'); }
-    finally { await control.end(); }
+    let storageError:unknown;
+    try{evidenceStore?.close();}
+    catch(error){if(error instanceof EvidenceError&&error.statusCode===409)throw error;storageError=error;}
+    let removed=!created;
+    try{if(created){await control.query('DROP DATABASE "'+name+'"');removed=true;}}
+    finally{try{if(mainDb)retireFixtureDatabase(mainDb,removed);}finally{await control.end();}}
+    if(storageError)throw storageError;
   };
   try {
     await control.query('CREATE DATABASE "'+name+'"');
     created = true;
     await migrateFixture('postgres',url.href,options);
-    const db = Database.postgresFixture(url.href);
+    const db=mainDb=Database.postgresFixture(url.href),store=evidenceStore=EvidenceFixtureStore.isolated(db);
+    const fork=()=>{const handle=db.forkFixture();bindEvidenceFixture(handle,store);return handle;};
     await verifyMigrationHistory(db,options);
-    return {db,fork:()=>Database.postgresFixture(url.href),close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:{})=>{await migrateFixture('postgres',url.href,next);await verifyMigrationHistory(db,next);}};
+    return {db,evidenceStore:store,fork,close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:options.throughParty?{throughWarehouse:true}:{})=>{await migrateFixture('postgres',url.href,next);await verifyMigrationHistory(db,next);}};
   } catch(error) { await close(); throw error; }
 }
 export { setFixturePassword } from './session.js';

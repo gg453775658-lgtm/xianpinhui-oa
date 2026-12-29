@@ -1,3 +1,4 @@
+import {isBoundEvidenceFixture} from './core/evidence-storage.js';
 import { createHash,createHmac,randomBytes,randomUUID,scrypt,timingSafeEqual } from 'node:crypto';
 import { fieldBigInt,isFixtureDatabase,type Database,type Transaction } from './connection.js';
 import { sql } from './sql.js';
@@ -115,6 +116,8 @@ export class AuthSessions {
     if(confirm!==TEST_CONFIRM||!(rateKey instanceof Uint8Array)||rateKey.byteLength!==32) throw new Error('Explicit isolated session service required');
     return new AuthSessions(fixtureServiceKey,db,rateKey,clock);
   }
+  /** Internal fixture binding only; exposes neither DB handles nor filesystem paths. */
+  matchesEvidenceFixture(store:unknown):boolean{return isBoundEvidenceFixture(this.#db,store);}
   #now():bigint {
     const n=this.#clock();
     if(!Number.isSafeInteger(n)||n<0||n>8_640_000_000_000_000-Number(WEB_TTL_MS)) throw new Error('Invalid server clock');

@@ -3,7 +3,7 @@ export const ROLE_CODES = Object.freeze(["OWNER","FINANCE","ADMIN","WAREHOUSE","
 export type RoleCode = typeof ROLE_CODES[number];
 type Scope = 'ORG' | 'PROJECT' | 'PROJECT_WAREHOUSE';
 type Separation = 'NONE' | 'REVIEW' | 'POST';
-type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN';
+type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT';
 type ActionDefinition = Readonly<{
   scope: Scope; roles: readonly RoleCode[]; separation: Separation; own: boolean; profile: Profile;
 }>;
@@ -28,6 +28,7 @@ const catalog = {
   'audit.company.read': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'AUDIT' },
   'supplier.read': { scope: 'PROJECT', roles: ["OWNER","PURCHASER"], separation: 'NONE', own: false, profile: 'SUPPLIER' },
   'supplier.maintain': { scope: 'PROJECT', roles: ["PURCHASER"], separation: 'NONE', own: false, profile: 'NONE' },
+  'evidence.attachment.read': { scope: 'PROJECT', roles: ["OWNER","PURCHASER"], separation: 'NONE', own: false, profile: 'EVIDENCE_ATTACHMENT' },
   'evidence.write': { scope: 'PROJECT', roles: ["PURCHASER"], separation: 'NONE', own: false, profile: 'NONE' },
   'evidence.review': { scope: 'PROJECT', roles: ["ADMIN"], separation: 'REVIEW', own: false, profile: 'NONE' },
   'purchase.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE","PURCHASER"], separation: 'NONE', own: false, profile: 'PURCHASE' },
