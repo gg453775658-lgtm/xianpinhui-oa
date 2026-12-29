@@ -11,6 +11,7 @@ model Organization {
   employees AppUser[]
   authAuditEvents AuthAuditEvent[]
   customers Customer[]
+  skus Sku[]
   @@map("organization")
 }
 model Project {
@@ -155,6 +156,7 @@ model AppUser {
   sessions AuthSession[]
   authAuditEvents AuthAuditEvent[]
   masterAuditEvents MasterAuditEvent[]
+  skuAuditEvents SkuMasterAuditEvent[]
   @@unique([org_id,id])
   @@unique([org_id,login])
   @@index([org_id,department_id], map: "app_user_department_idx")
@@ -280,7 +282,9 @@ model ProjectProfile {
   version BigInt
   project Project @relation(fields: [org_id,project_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
   customers ProjectCustomer[]
+  skus ProjectSku[]
   masterAuditEvents MasterAuditEvent[]
+  skuAuditEvents SkuMasterAuditEvent[]
   @@id([org_id,project_id])
   @@index([org_id,status,valid_from,valid_until_exclusive,project_id], map: "project_profile_active_idx")
   // Partial unique system-kind constraint is in both handwritten SQL migrations.
@@ -350,4 +354,114 @@ model MasterCommand {
   audit MasterAuditEvent @relation(fields: [org_id,actor_id,operation,audit_id], references: [org_id,actor_id,operation,id], onDelete: Restrict, onUpdate: Restrict)
   @@id([org_id,actor_id,operation,idem_key])
   @@map("master_command")
+}
+
+// 00500: SQL owns CHECKs, deferred circular initial/base-version FKs and immutable triggers.
+model Sku {
+  id String @id
+  org_id String
+  code String
+  name String
+  spec String
+  status String
+  version BigInt
+  base_unit_id String
+  base_version BigInt @default(1)
+  organization Organization @relation(fields: [org_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  baseVersion SkuUnitVersion @relation("SkuBaseVersion",fields: [org_id,id,base_unit_id,base_version], references: [org_id,sku_id,unit_id,version], onDelete: NoAction, onUpdate: NoAction)
+  units SkuUnit[]
+  projects ProjectSku[]
+  skuAuditEvents SkuMasterAuditEvent[]
+  @@unique([org_id,id])
+  @@unique([org_id,code])
+  @@map("sku")
+}
+model SkuUnit {
+  id String @id
+  org_id String
+  sku_id String
+  code String
+  name String
+  status String
+  identity_version BigInt
+  initial_version BigInt @default(1)
+  sku Sku @relation(fields: [org_id,sku_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
+  initialVersion SkuUnitVersion @relation("UnitInitialVersion", fields: [org_id,sku_id,id,initial_version], references: [org_id,sku_id,unit_id,version], onDelete: NoAction,onUpdate: NoAction)
+  versions SkuUnitVersion[] @relation("UnitVersions")
+  skuAuditEvents SkuMasterAuditEvent[]
+  @@unique([org_id,sku_id,id])
+  @@unique([org_id,sku_id,code])
+  @@map("sku_unit")
+}
+model SkuUnitVersion {
+  org_id String
+  sku_id String
+  unit_id String
+  version BigInt
+  effective_from String
+  numerator BigInt
+  denominator BigInt
+  unit SkuUnit @relation("UnitVersions", fields: [org_id,sku_id,unit_id], references: [org_id,sku_id,id], onDelete: Restrict,onUpdate: Restrict)
+  baseOf Sku[] @relation("SkuBaseVersion")
+  initialOf SkuUnit[] @relation("UnitInitialVersion")
+  skuAuditEvents SkuMasterAuditEvent[]
+  @@id([org_id,sku_id,unit_id,version])
+  @@unique([org_id,sku_id,unit_id,effective_from])
+  @@index([org_id,sku_id,unit_id,effective_from,version],map: "sku_unit_version_effective_idx")
+  @@map("sku_unit_version")
+}
+model ProjectSku {
+  org_id String
+  project_id String
+  sku_id String
+  status String
+  valid_from String
+  valid_until_exclusive String?
+  version BigInt
+  profile ProjectProfile @relation(fields: [org_id,project_id], references: [org_id,project_id], onDelete: Restrict,onUpdate: Restrict)
+  sku Sku @relation(fields: [org_id,sku_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
+  skuAuditEvents SkuMasterAuditEvent[]
+  @@id([org_id,project_id,sku_id])
+  @@index([org_id,sku_id],map: "project_sku_sku_idx")
+  @@index([org_id,project_id,status,valid_from,valid_until_exclusive,sku_id],map: "project_sku_effective_idx")
+  @@map("project_sku")
+}
+model SkuMasterAuditEvent {
+  id String @id
+  org_id String
+  actor_id String
+  request_id String @unique
+  operation String
+  project_id String?
+  sku_id String
+  unit_id String?
+  unit_version BigInt?
+  project_kind String?
+  before_version BigInt
+  after_version BigInt
+  before_status String
+  after_status String
+  changed_mask Int
+  occurred_ms BigInt
+  actor AppUser @relation(fields: [org_id,actor_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
+  project ProjectProfile? @relation(fields: [org_id,project_id], references: [org_id,project_id], onDelete: Restrict,onUpdate: Restrict)
+  sku Sku @relation(fields: [org_id,sku_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
+  link ProjectSku? @relation(fields: [org_id,project_id,sku_id], references: [org_id,project_id,sku_id], onDelete: Restrict,onUpdate: Restrict)
+  unit SkuUnit? @relation(fields: [org_id,sku_id,unit_id], references: [org_id,sku_id,id], onDelete: Restrict,onUpdate: Restrict)
+  unitVersion SkuUnitVersion? @relation(fields: [org_id,sku_id,unit_id,unit_version], references: [org_id,sku_id,unit_id,version], onDelete: Restrict,onUpdate: Restrict)
+  commands SkuMasterCommand[]
+  @@unique([org_id,actor_id,operation,id])
+  @@index([org_id,occurred_ms,id],map: "sku_master_audit_company_time_idx")
+  @@map("sku_master_audit_event")
+}
+model SkuMasterCommand {
+  org_id String
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  audit_id String @unique
+  audit SkuMasterAuditEvent @relation(fields: [org_id,actor_id,operation,audit_id], references: [org_id,actor_id,operation,id], onDelete: Restrict,onUpdate: Restrict)
+  @@id([org_id,actor_id,operation,idem_key])
+  @@map("sku_master_command")
 }
