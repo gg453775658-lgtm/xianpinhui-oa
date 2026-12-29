@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { HEALTH_ROUTE, createHealthResponse, healthResponseSchema } from '@xph/contracts';
 import { registerFixtureAuthRoutes,type FixtureAuthConfig } from './modules/core/auth-routes.js';
+import { registerFixtureMasterRoutes } from './modules/core/master-routes.js';
 
 export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig}>={}): FastifyInstance {
   // Default startup remains health-only. Auth and sample read surfaces require explicit isolation.
@@ -20,7 +21,10 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig}>={}):
   app.get(HEALTH_ROUTE, {
     schema: { response: { 200: healthResponseSchema } },
   }, async (request) => createHealthResponse(request.id));
-  if(options.fixtureAuth) registerFixtureAuthRoutes(app,options.fixtureAuth);
+  if(options.fixtureAuth) {
+    registerFixtureAuthRoutes(app,options.fixtureAuth);
+    registerFixtureMasterRoutes(app,options.fixtureAuth);
+  }
   app.setNotFoundHandler((request, reply) => {
     return reply.code(404).send({ code: 'NOT_FOUND', message: 'Route not found', requestId: request.id });
   });

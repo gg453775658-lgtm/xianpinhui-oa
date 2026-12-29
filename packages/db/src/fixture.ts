@@ -16,30 +16,36 @@ const exec = promisify(execFile);
 const localRequire=createRequire(import.meta.url);
 const cli = join(dirname(localRequire.resolve('prisma/package.json')), 'build', 'index.js');
 const dbRoot = fileURLToPath(new URL('..',import.meta.url));
-const MIGRATIONS = ['20261230000100_foundation','20261230000200_rbac','20261230000300_core_session'] as const;
+const MIGRATIONS = ['20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer'] as const;
 const RBAC_MIGRATIONS=MIGRATIONS.slice(0,2);
-export interface FixtureOptions { readonly throughRbac?:boolean }
+const SESSION_MIGRATIONS=MIGRATIONS.slice(0,3);
+export interface FixtureOptions { readonly throughRbac?:boolean; readonly throughSession?:boolean }
+function migrationPrefix(options:FixtureOptions):readonly string[] {
+  if(options.throughRbac&&options.throughSession) throw new Error('Ambiguous migration prefix');
+  return options.throughRbac?RBAC_MIGRATIONS:options.throughSession?SESSION_MIGRATIONS:MIGRATIONS;
+}
 
 export interface Fixture {
   readonly db: Database;
   readonly fork: () => Database;
-  readonly migrate: () => Promise<void>;
+  readonly migrate: (options?:FixtureOptions) => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
-async function migrateFixture(dialect: Dialect, url: string,throughRbac=false): Promise<void> {
+async function migrateFixture(dialect: Dialect, url: string,options:FixtureOptions={}): Promise<void> {
   const env = { ...process.env, NODE_ENV:'test', XPH_FIXTURE_CONFIRM:TEST_CONFIRM, XPH_FIXTURE_DIALECT:dialect, XPH_FIXTURE_DATABASE_URL:url };
   assertMigrationFixtureUrl(dialect,env);
   let config = join(dbRoot,'prisma',dialect,'prisma.config.ts');
   let prefix:string|undefined;
   try {
-    if(throughRbac) {
-      // Independently apply the exact two previously merged SQL migration files using Prisma.
+    const selected=migrationPrefix(options);
+    if(selected.length!==MIGRATIONS.length) {
+      // Independently apply the selected exact previously merged SQL migration prefix using Prisma.
       // Work in a private temporary directory; do NOT remove or rename repository migrations.
       prefix=mkdtempSync(join(realpathSync(tmpdir()),'xph-oa-prefix-'));
       const migrations=join(prefix,'migrations');
       mkdirSync(migrations);
-      for(const name of RBAC_MIGRATIONS) cpSync(join(dbRoot,'prisma',dialect,'migrations',name),join(migrations,name),{recursive:true});
+      for(const name of selected) cpSync(join(dbRoot,'prisma',dialect,'migrations',name),join(migrations,name),{recursive:true});
       cpSync(join(dbRoot,'prisma',dialect,'migrations','migration_lock.toml'),join(migrations,'migration_lock.toml'));
       config=join(prefix,'prisma.config.ts');
       writeFileSync(config,
@@ -54,8 +60,8 @@ async function migrateFixture(dialect: Dialect, url: string,throughRbac=false): 
   } finally { if(prefix) rmSync(prefix,{recursive:true,force:false}); }
 }
 
-export async function verifyMigrationHistory(db: Database,throughRbac=false): Promise<void> {
-  const expected = (throughRbac?RBAC_MIGRATIONS:MIGRATIONS).map(name=>({name,checksum:createHash('sha256').update(readFileSync(join(dbRoot,'prisma',db.dialect,'migrations',name,'migration.sql'))).digest('hex')}));
+export async function verifyMigrationHistory(db: Database,options:FixtureOptions={}): Promise<void> {
+  const expected = migrationPrefix(options).map(name=>({name,checksum:createHash('sha256').update(readFileSync(join(dbRoot,'prisma',db.dialect,'migrations',name,'migration.sql'))).digest('hex')}));
   const rows = await db.read(sql`SELECT migration_name,checksum,finished_at,rolled_back_at FROM _prisma_migrations ORDER BY migration_name`);
   if (rows.length!==expected.length||rows.some((row,i)=>row.migration_name!==expected[i]?.name||row.checksum!==expected[i]?.checksum||
       row.finished_at==null||row.rolled_back_at!==null)) throw new Error('Unexpected migration history or checksum');
@@ -68,13 +74,13 @@ export async function createSQLiteFixture(options:FixtureOptions={}): Promise<Fi
   const url = pathToFileURL(filename).href;
   const close = async () => { rmSync(directory,{recursive:true,force:false}); };
   try {
-    await migrateFixture('sqlite',url,options.throughRbac===true);
+    await migrateFixture('sqlite',url,options);
     const setup = new DatabaseSync(filename);
     try { setup.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;'); }
     finally { setup.close(); }
     const db = Database.sqliteFixture(filename);
-    await verifyMigrationHistory(db,options.throughRbac===true);
-    return {db,fork:()=>Database.sqliteFixture(filename),close,migrate:async()=>{await migrateFixture('sqlite',url);await verifyMigrationHistory(db);}};
+    await verifyMigrationHistory(db,options);
+    return {db,fork:()=>Database.sqliteFixture(filename),close,migrate:async(next={})=>{await migrateFixture('sqlite',url,next);await verifyMigrationHistory(db,next);}};
   } catch(error) { await close(); throw error; }
 }
 
@@ -94,10 +100,10 @@ export async function createPostgresFixture(options:FixtureOptions={}): Promise<
   try {
     await control.query('CREATE DATABASE "'+name+'"');
     created = true;
-    await migrateFixture('postgres',url.href,options.throughRbac===true);
+    await migrateFixture('postgres',url.href,options);
     const db = Database.postgresFixture(url.href);
-    await verifyMigrationHistory(db,options.throughRbac===true);
-    return {db,fork:()=>Database.postgresFixture(url.href),close,migrate:async()=>{await migrateFixture('postgres',url.href);await verifyMigrationHistory(db);}};
+    await verifyMigrationHistory(db,options);
+    return {db,fork:()=>Database.postgresFixture(url.href),close,migrate:async(next={})=>{await migrateFixture('postgres',url.href,next);await verifyMigrationHistory(db,next);}};
   } catch(error) { await close(); throw error; }
 }
 export { setFixturePassword } from './session.js';
