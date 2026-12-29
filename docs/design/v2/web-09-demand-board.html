@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>销售需求汇总与采购任务看板 [示例] - 鲜品荟 OA 配送中心 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 销售需求与采购任务看板]</strong>
+      仅汇总「已审批销售订单」剩余需求；隔离桶库存严禁抵扣可用量；生成采购任务仅产出采购草稿（绝不直接增加库存或生成应付 AP）。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: delivery / OA-013A (web-09)</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 左侧三区分组业务导航 -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v2 三区 [示例]</span>
+      </div>
+
+      <div class="nav-group-title">一、核心 OA (CORE)</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html"><span>00 跨区待办工作台</span><span class="nav-badge">8</span></a></li>
+        <li><a href="../design-v1/web-02-purchase-receipt.html"><span>02 采购制单与验收</span><span class="nav-badge">3</span></a></li>
+        <li><a href="../design-v1/web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04 送货单快照与打印</span></a></li>
+        <li><a href="../design-v1/web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="../design-v1/web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">二、配送中心 (DELIVERY)</div>
+      <ul class="nav-list">
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04-D 结构化订单导入</span></a></li>
+        <li><a href="./web-07-price-rules.html"><span>07 客户分级与价格规则</span></a></li>
+        <li><a href="./web-08-proxy-order.html"><span>08 代客录单中心</span></a></li>
+        <li><a href="./web-09-demand-board.html" class="active"><span>09 销售需求与采购看板</span><span class="nav-badge">1</span></a></li>
+        <li><a href="./web-10-picking.html"><span>10 拣货分拣与装箱标签</span></a></li>
+        <li><a href="./web-11-route-delivery.html"><span>11 手工路线与配送签拒</span></a></li>
+        <li><a href="./web-12-stock-alert-count.html"><span>12 库存预警与盘点损耗</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">三、智能工具 &amp; 移动端</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html#smart-intake-todo"><span>18 AI 录单工作台(本地)</span></a></li>
+        <li><a href="./mini-00-nav-roles.html"><span>M0 小程序六角色导航</span></a></li>
+      </ul>
+
+      <div class="sidebar-footer">
+        主体：广西鲜品荟供应链服务有限公司 <span class="demo-tag">[示例]</span><br>
+        缺口公式：已审剩余 - 已预留 - 合格未锁 - 准点未到货<br>
+        账实红线：生采购任务 ≠ 入库 ≠ 记 AP
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>销售需求汇总与采购任务看板</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-info">排除未确认 AI 草稿与未审订单 · 保留底层原子订单行追溯</span>
+        </div>
+        <div class="topbar-meta">
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>角色视角(DTO 过滤)：</strong></label>
+            <select id="roleSelect" onchange="switchRole(this.value)">
+              <option value="purchase">采购/老板 (周采 [示例] · 全缺口汇总与采购草稿追踪/不见对客售价)</option>
+              <option value="warehouse">仓库 (李仓 [示例] · 仅本仓实物水位与预计到货量/成本脱敏)</option>
+              <option value="sales">业务员 (陈业务 [示例] · 仅项目甲缺口保障进度/采购成本脱敏)</option>
+            </select>
+          </div>
+          <span class="text-muted mono">发运截点: 2026-12-31 05:30</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖 1 & 2：重复请求幂等复用 (Duplicate) + 供应延迟自动重算告警 (Error/Warn) -->
+        <div class="grid-2">
+          <div class="alert-bar alert-info">
+            <div>
+              <strong>[状态示例：重复请求幂等复用 Duplicate]</strong>
+              针对原子需求批次签名 <span class="mono">DEM-HASH-1230A</span> 再次点击「生成采购任务」时，系统命中既有草稿 <span class="mono">PO-DFT-20261230-04</span> 原样返回复用，绝不双倍生成采购计划；<strong>注：生成草稿不产生库存与 AP</strong> <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-info">Idempotent Reused</span>
+          </div>
+          <div class="alert-bar alert-danger">
+            <div>
+              <strong>[状态示例：供应延迟触发缺口重算]</strong>
+              在途采购单 <span class="mono">PO-202612-019</span> (桂粮商贸大豆油 40.000 桶) 预计到仓时间延至 <span class="mono">12-31 11:00</span>（晚于早班配送截点 05:30），已从本轮「有效确认未到货」剔除并重算暴露净缺口 <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-danger">供应延迟重算</span>
+          </div>
+        </div>
+
+        <!-- 分仓 / 项目筛选与汇总操作栏 -->
+        <section class="panel">
+          <div class="toolbar">
+            <div class="filter-group">
+              <label class="fw-600">目标分仓：</label>
+              <select class="input">
+                <option>[示例] 南宁江南主仓 (WH-NN-01)</option>
+                <option>[示例] 南宁五象分仓 (WH-NN-02)</option>
+              </select>
+              <label class="fw-600">需求项目范围：</label>
+              <select class="input">
+                <option>全部获权项目 (项目甲 + 项目乙 + 公共池补货) [示例]</option>
+                <option>[示例] PRJ-2026-A 项目甲 (南宁一中食堂)</option>
+                <option>[示例] PRJ-2026-B 项目乙 (机关团餐)</option>
+              </select>
+              <label class="fw-600">交付日期：</label>
+              <input type="text" class="input mono" value="2026-12-31 (明日早班)" style="width:155px;">
+              <button type="button" class="btn">重算实时缺口</button>
+            </div>
+            <div class="filter-group">
+              <button type="button" class="btn btn-primary">勾选缺口项批量生成采购草稿 (不生库存/AP)</button>
+            </div>
+          </div>
+
+          <!-- 核心水位与缺口核算大表（严格分列：已审剩余 / 已预留 / 合格未锁 / 确认未到货 / 隔离 / 缺口） -->
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>商品 SKU / 规格</th>
+                  <th>分仓 / 项目分布</th>
+                  <th class="num">已审订单剩余</th>
+                  <th class="num">本单已预留</th>
+                  <th class="num">合格未锁可用</th>
+                  <th class="num">确认未到货(准点)</th>
+                  <th class="num">质量隔离(禁抵扣)</th>
+                  <th class="num">净采购缺口</th>
+                  <th>采购任务 / 草稿追踪</th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- 行 1：状态覆盖【隔离库存不抵扣缺口 Quarantine】 -->
+                <tr class="row-quarantine">
+                  <td>
+                    [示例] 冷鲜猪后腿肉 10kg/箱<br>
+                    <span class="mono text-muted">SKU-PRK-005</span>
+                  </td>
+                  <td>
+                    江南主仓<br>
+                    <span class="text-muted">项目甲 25 + 项目乙 10</span>
+                  </td>
+                  <td class="num"><strong>35.000 箱</strong></td>
+                  <td class="num">8.000 箱</td>
+                  <td class="num">12.000 箱</td>
+                  <td class="num">0.000 箱</td>
+                  <td class="num">
+                    <span class="badge badge-quarantine">30.000 箱 隔离中</span><br>
+                    <span class="text-muted" style="font-size:11px;">LOT-M2 报告待复核(=0可用)</span>
+                  </td>
+                  <td class="num text-danger">
+                    <strong>15.000 箱</strong>
+                  </td>
+                  <td>
+                    <span class="badge badge-info">已生草稿 PO-DFT-1230-04</span><br>
+                    <span class="cost-field text-muted">参考进价 ¥184.0000/箱 [示例]</span>
+                    <span class="masked-cost">[采购价脱敏]</span>
+                  </td>
+                </tr>
+
+                <!-- 行 2：状态覆盖【供应延迟重算】在途晚于截点失效 -->
+                <tr class="row-danger">
+                  <td>
+                    [示例] 一级非转基因大豆油 20L/桶<br>
+                    <span class="mono text-muted">SKU-OIL-001</span>
+                  </td>
+                  <td>
+                    江南主仓<br>
+                    <span class="text-muted">项目甲 45.000 桶</span>
+                  </td>
+                  <td class="num"><strong>45.000 桶</strong></td>
+                  <td class="num">10.000 桶</td>
+                  <td class="num">15.000 桶</td>
+                  <td class="num text-danger">
+                    0.000 桶<br>
+                    <span style="font-size:11px;">(40桶晚点已剔除)</span>
+                  </td>
+                  <td class="num">4.000 桶 (销退待检)</td>
+                  <td class="num text-danger">
+                    <strong>20.000 桶</strong>
+                  </td>
+                  <td>
+                    <span class="badge badge-danger">延迟重算 · 待转临采草稿</span><br>
+                    <button type="button" class="btn btn-xs btn-primary" style="margin-top:3px;">生成临采草稿</button>
+                  </td>
+                </tr>
+
+                <!-- 行 3：状态覆盖【已接计划差异待核 Concurrency/Diff】 -->
+                <tr class="row-warn">
+                  <td>
+                    [示例] 东北珍珠米 25kg/袋<br>
+                    <span class="mono text-muted">SKU-RIC-003</span>
+                  </td>
+                  <td>
+                    江南主仓<br>
+                    <span class="text-muted">项目甲 30 + 项目乙 22</span>
+                  </td>
+                  <td class="num">
+                    <strong>52.000 袋</strong><br>
+                    <span class="text-warn" style="font-size:11px;">(原60, 减8.000袋)</span>
+                  </td>
+                  <td class="num">12.000 袋</td>
+                  <td class="num">10.000 袋</td>
+                  <td class="num">10.000 袋 (04:30到)</td>
+                  <td class="num">0.000 袋</td>
+                  <td class="num text-warn">
+                    <strong>20.000 袋</strong><br>
+                    <span style="font-size:11px;">(已接计划为28袋)</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-warn">状态：已接计划差异待核</span><br>
+                    <span class="text-warn" style="font-size:11px;">PTASK-088 多出 8 袋，待核减草稿</span>
+                  </td>
+                </tr>
+
+                <!-- 行 4：库存充足零缺口 -->
+                <tr>
+                  <td>
+                    [示例] 鲜土鸡蛋 360枚/箱<br>
+                    <span class="mono text-muted">SKU-EGG-002</span>
+                  </td>
+                  <td>
+                    江南主仓<br>
+                    <span class="text-muted">项目甲 14.000 箱</span>
+                  </td>
+                  <td class="num">14.000 箱</td>
+                  <td class="num">6.000 箱</td>
+                  <td class="num text-ok">22.000 箱</td>
+                  <td class="num">0.000 箱</td>
+                  <td class="num">0.000 箱</td>
+                  <td class="num text-ok"><strong>0.000 箱 (足额)</strong></td>
+                  <td><span class="badge badge-ok">无需补采 · 可直接配货</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 下半区：左为原子订单需求追溯与采购草稿联动表，右为空状态示例 -->
+        <div class="grid-main-side">
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                原子需求行与采购草稿双向追溯 — <span class="mono">SKU-RIC-003 (东北珍珠米 · 已接计划差异核对)</span>
+                <span class="demo-tag">[示例]</span>
+              </h2>
+              <a href="../design-v1/web-02-purchase-receipt.html" class="btn btn-xs">跳转核心 OA 采购制单页审批</a>
+            </div>
+            <div class="panel-body tight table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>原子销售订单号 / 行</th>
+                    <th>归属项目 &amp; 客户收货点</th>
+                    <th class="num">原纳入计划量</th>
+                    <th class="num">最新有效剩余量</th>
+                    <th>变动原因</th>
+                    <th>关联采购任务 / 草稿状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="mono">SO-202612-104 / L01</td>
+                    <td>[示例] 项目甲 · 南宁一中第一食堂</td>
+                    <td class="num">30.000 袋</td>
+                    <td class="num">30.000 袋</td>
+                    <td>无变动</td>
+                    <td class="mono">绑定 PTASK-088 → PO-DFT-1230-02</td>
+                  </tr>
+                  <tr class="row-warn">
+                    <td class="mono">SO-202612-109 / L03</td>
+                    <td>[示例] 项目乙 · 机关第二食堂</td>
+                    <td class="num">30.000 袋</td>
+                    <td class="num text-warn"><strong>22.000 袋 (-8.000)</strong></td>
+                    <td>客户截单前合法审定减量审批通过 (rev.2)</td>
+                    <td>
+                      <button type="button" class="btn btn-xs btn-primary">确认同步调减采购草稿至 20.000 袋</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 状态覆盖 5：空状态 (Empty) -->
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                五象分仓 · 明日干货缺口队列
+                <span class="badge badge-quarantine">状态示例：空状态 Empty</span>
+              </h2>
+            </div>
+            <div class="panel-body">
+              <div class="empty-state">
+                <strong>五象分仓当前无待补采净缺口 [示例]</strong>
+                全部已审批销售订单均已由本仓「已预留 + 合格未锁」批次全额覆盖；未过审草稿单不提前计入采购缺口。
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 底部必含：交互注释与角色字段差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-09-demand-board 销售需求汇总与采购任务看板）</span>
+            <span class="mono">对应清单：delivery / OA-013A · 原子缺口追踪与隔离禁抵扣规则</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 缺口计算口径与业财边界：</strong>
+              <ul>
+                <li><strong>严格分列不虚增可用库存：</strong>质量隔离库存（缺报告、报告已传待复核、销退待复检）与晚于配送截点的延迟在途 PO 一律单列展示且<strong>按 0 抵扣可用库存</strong>，杜绝账面“假有货”导致现场断供。</li>
+                <li><strong>生任务不生库存/AP：</strong>本看板产出物仅为关联了底层原子订单行 ID 的「采购任务 / 采购草稿」，须经核心 OA <code>web-02</code> 采购审批与到货实收验收后才形成批次库存及应付账款 AP。</li>
+                <li><strong>可见状态实例（共 5 项）：</strong>顶部 <strong>【重复请求幂等复用 Duplicate】</strong> 与 <strong>【供应延迟重算】</strong>、主表 <strong>【隔离库存禁抵扣 Quarantine】</strong>、<strong>【已接计划差异待核】</strong> 及右下 <strong>【零缺口空状态 Empty】</strong>。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>需求与采购看板可见字段与操作</th>
+                    <th>必须隐藏 / 脱敏 / 拒绝项</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>采购</strong></td>
+                    <td>按仓/项目查看汇总需求、各水位分列、净缺口及原子需求变动；接领采购任务并生成/同步调减采购草稿</td>
+                    <td><strong>销售报价隔离：</strong>原子订单追溯中隐藏对客合同销售单价、销售金额与项目毛利</td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库</strong></td>
+                    <td>仅查看<strong>本人授权仓库</strong>的需求总量、预留、合格未锁、隔离水位与预计到货时间，辅助安排收货月台</td>
+                    <td><strong>成本脱敏：</strong>隐藏参考采购进价、采购金额、供应商结算账期与销售价格</td>
+                  </tr>
+                  <tr>
+                    <td><strong>业务员</strong></td>
+                    <td>仅查看<strong>本人授权项目</strong>关联 SKU 的备货覆盖状态与缺口预警（只读跟进）</td>
+                    <td>不可下达全仓采购草稿；隐藏他项目订单量、上游供应商名称及采购成本价</td>
+                  </tr>
+                  <tr>
+                    <td><strong>老板 / 财务</strong></td>
+                    <td>全仓全项目缺口、在途与采购草稿金额总览；监督临采异常与计划差异</td>
+                    <td>制审分离：采购员生成的正式 PO 仍按权限由非本人审批，不在本看板越过验收直接记账</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function switchRole(role) {
+      document.body.classList.remove('role-mask-cost');
+      if (role === 'warehouse' || role === 'sales') {
+        document.body.classList.add('role-mask-cost');
+      }
+    }
+  </script>
+</body>
+</html>

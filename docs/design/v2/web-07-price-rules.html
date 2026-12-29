@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>客户分级与价格规则台账 [示例] - 鲜品荟 OA 配送中心 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 配送中心价格规则原型]</strong>
+      全部客户分级、合同单价、税率与公式系数均为架构核对 <strong>[示例]</strong> 数据；已引用价格版本不可覆盖修改，演示态禁正式过账生效。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: delivery / OA-012A (web-07)</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 左侧三区分组业务导航 -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v2 三区 [示例]</span>
+      </div>
+
+      <div class="nav-group-title">一、核心 OA (CORE)</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html"><span>00 跨区待办工作台</span><span class="nav-badge">8</span></a></li>
+        <li><a href="../design-v1/web-02-purchase-receipt.html"><span>02 采购制单与验收</span></a></li>
+        <li><a href="../design-v1/web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04 送货单快照与打印</span></a></li>
+        <li><a href="../design-v1/web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="../design-v1/web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">二、配送中心 (DELIVERY)</div>
+      <ul class="nav-list">
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04-D 结构化订单导入</span></a></li>
+        <li><a href="./web-07-price-rules.html" class="active"><span>07 客户分级与价格规则</span><span class="nav-badge">2</span></a></li>
+        <li><a href="./web-08-proxy-order.html"><span>08 代客录单中心</span></a></li>
+        <li><a href="./web-09-demand-board.html"><span>09 销售需求与采购看板</span></a></li>
+        <li><a href="./web-10-picking.html"><span>10 拣货分拣与装箱标签</span></a></li>
+        <li><a href="./web-11-route-delivery.html"><span>11 手工路线与配送签拒</span></a></li>
+        <li><a href="./web-12-stock-alert-count.html"><span>12 库存预警与盘点损耗</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">三、智能工具 &amp; 移动端</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html#smart-intake-todo"><span>18 AI 录单工作台(本地)</span></a></li>
+        <li><a href="./mini-00-nav-roles.html"><span>M0 小程序六角色导航</span></a></li>
+      </ul>
+
+      <div class="sidebar-footer">
+        主体：广西鲜品荟供应链服务有限公司 <span class="demo-tag">[示例]</span><br>
+        定价铁律：合同 &gt; 分级 &gt; 基础指导<br>
+        历史保护：已用版本锁死不可改
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>客户分级与价格规则台账</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-info">优先级审计：P1 项目合同锁价 &gt; P2 客户分级价 &gt; P3 基础/公式指导价</span>
+        </div>
+        <div class="topbar-meta">
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>角色视角(DTO 过滤)：</strong></label>
+            <select id="roleSelect" onchange="switchRole(this.value)">
+              <option value="finance">财务/老板 (苏财务 [示例] · 全项目复核/成本基准可见/禁自审)</option>
+              <option value="sales">授权业务员 (陈业务 [示例] · 仅见项目甲报价/上游成本基准脱敏)</option>
+              <option value="purchase">采购员 (周采 [示例] · 不自动获授全客户销售报价 · 403/隐藏)</option>
+            </select>
+          </div>
+          <span class="text-muted mono">精度: price_e4 (0.0001元)</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖 1 & 2：并发版本冲突 (409) + 采购越权/同人自审拒绝 (403) -->
+        <div class="grid-2">
+          <div class="alert-bar alert-danger">
+            <div>
+              <strong>[状态示例：并发冲突 HTTP 409]</strong>
+              提交规则 <span class="mono">PRC-2026-A01</span> 复核时携带 <span class="mono">lock_ver=2</span>，但库内已被老板更新至 <span class="mono">lock_ver=3</span>；事务已回滚，请刷新核对最新冲突期段 <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-danger">409 Conflict</span>
+          </div>
+          <div class="alert-bar alert-quarantine">
+            <div>
+              <strong>[状态示例：拒绝 403 · 角色与自审边界]</strong>
+              1) <strong>采购角色不自动获得全客户销售报价台账</strong>（服务端默认拒绝 403）；2) 业务员提交调价版本后，本人点击「复核生效」因 <code>actor_id</code> 相同硬拦截 <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-quarantine">403 Forbidden</span>
+          </div>
+        </div>
+
+        <!-- 筛选与新建派生工具栏 -->
+        <section class="panel">
+          <div class="toolbar">
+            <div class="filter-group">
+              <label class="fw-600">适用项目/分级：</label>
+              <select class="input">
+                <option>全部获权范围 (项目甲 + 项目乙 + 分级A/B) [示例]</option>
+                <option>P1 合同锁价 · [示例] 项目甲 (南宁一中食堂 / A1学校级)</option>
+                <option>P2 客户分级 · [示例] B1 机关团餐标准级</option>
+                <option>P3 基础指导 · 全公司通用公式基线</option>
+              </select>
+              <label class="fw-600">规则状态：</label>
+              <select class="input">
+                <option>全部状态 (生效已用 / 冲突待核 / 待复核 / 过期 / 未配置)</option>
+              </select>
+              <input type="text" class="input" placeholder="检索 SKU 编码 / 品名 [示例]" value="大豆油 / 猪后腿 / 巴沙鱼" style="width:190px;">
+              <button type="button" class="btn">查询台账</button>
+            </div>
+            <div class="filter-group">
+              <button type="button" class="btn btn-primary">+ 基于现行版本派生新调价草稿 [示例]</button>
+            </div>
+          </div>
+
+          <!-- 价格规则主台账表 -->
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>规则编号 / 版本</th>
+                  <th>优先级与适用对象</th>
+                  <th>商品 SKU / 规格</th>
+                  <th>计价单位 &amp; 换算比</th>
+                  <th class="num">含税单价(e4) / 税率</th>
+                  <th>公式参数 &amp; 基准参考</th>
+                  <th>生效起止期(含首尾)</th>
+                  <th>状态与版本锁</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- 行 1：已生效且已被订单引用 -> 不可直接修改 -->
+                <tr>
+                  <td class="mono">
+                    PRC-2026-A01<br>
+                    <strong>ver.2 (现行)</strong>
+                  </td>
+                  <td>
+                    <span class="badge badge-info">P1 项目合同价</span><br>
+                    [示例] 项目甲 · 一中食堂 (A1级)
+                  </td>
+                  <td>
+                    [示例] 一级非转基因大豆油<br>
+                    <span class="mono text-muted">SKU-OIL-001 (20L/桶)</span>
+                  </td>
+                  <td class="mono">
+                    桶 (计价)<br>
+                    <span class="text-muted">1 桶 = 1.000 基础桶</span>
+                  </td>
+                  <td class="num">
+                    <strong>¥104.5000</strong><br>
+                    <span class="text-muted">税率 9% [示例] | 未税 ¥95.8716</span>
+                  </td>
+                  <td>
+                    固定合同锁价 (无浮动公式)<br>
+                    <span class="cost-field text-muted">最近入库层成本参考: ¥91.2000</span>
+                    <span class="masked-cost">[上游采购成本已脱敏]</span>
+                  </td>
+                  <td class="mono">2026-10-01<br>至 2026-12-31</td>
+                  <td>
+                    <span class="badge badge-ok">生效中 · 已用不可改</span><br>
+                    <span class="text-muted" style="font-size:11px;">已被 14 张订单快照引用</span>
+                  </td>
+                  <td>
+                    <button type="button" class="btn btn-xs btn-disabled" disabled title="已用版本严禁篡改">改原版(锁死)</button>
+                    <button type="button" class="btn btn-xs">派生 v3</button>
+                  </td>
+                </tr>
+
+                <!-- 行 2：状态覆盖【冲突待核】同客户同 SKU 日期交叠 -->
+                <tr class="row-warn">
+                  <td class="mono">
+                    PRC-2026-A01-D3<br>
+                    <strong>ver.3 (草稿)</strong>
+                  </td>
+                  <td>
+                    <span class="badge badge-info">P1 项目合同价</span><br>
+                    [示例] 项目甲 · 一中食堂 (A1级)
+                  </td>
+                  <td>
+                    [示例] 一级非转基因大豆油<br>
+                    <span class="mono text-muted">SKU-OIL-001 (20L/桶)</span>
+                  </td>
+                  <td class="mono">
+                    桶 (计价)<br>
+                    <span class="text-muted">1 桶 = 1.000 基础桶</span>
+                  </td>
+                  <td class="num text-warn">
+                    <strong>¥106.0000</strong><br>
+                    <span class="text-muted">税率 9% [示例] | 未税 ¥97.2477</span>
+                  </td>
+                  <td>
+                    合同补充协议调价 (+¥1.5000)<br>
+                    <span class="text-warn">与 ver.2 在 12-28~12-31 重叠 4 天</span>
+                  </td>
+                  <td class="mono text-warn">2026-12-28<br>至 2027-03-31</td>
+                  <td>
+                    <span class="badge badge-warn">状态：冲突待核</span><br>
+                    <span class="text-warn" style="font-size:11px;">日期交叠阻断自动取价</span>
+                  </td>
+                  <td>
+                    <a href="#version-review" class="btn btn-xs btn-primary">裁定复核</a>
+                  </td>
+                </tr>
+
+                <!-- 行 3：P2 分级公式指导报价 -->
+                <tr class="prj-b-row">
+                  <td class="mono">
+                    PRC-LVL-B04<br>
+                    <strong>ver.1 (现行)</strong>
+                  </td>
+                  <td>
+                    <span class="badge badge-ok">P2 客户分级价</span><br>
+                    [示例] B1 机关团餐级 (含项目乙)
+                  </td>
+                  <td>
+                    [示例] 冷鲜猪后腿肉 10kg/箱<br>
+                    <span class="mono text-muted">SKU-PRK-005</span>
+                  </td>
+                  <td class="mono">
+                    kg (计价)<br>
+                    <span class="text-muted">1 箱 = 10.000 kg</span>
+                  </td>
+                  <td class="num">
+                    <strong>¥21.0000 / kg</strong><br>
+                    <span class="text-muted">折箱 ¥210.0000 | 税率 9% [示例]</span>
+                  </td>
+                  <td>
+                    公式: <code>手工核准基准价 × (1+12%) + ¥0.40/kg运费</code><br>
+                    <span class="cost-field text-muted">核准采购基准: ¥18.3929/kg</span>
+                    <span class="masked-cost">[公式底价参数已脱敏]</span>
+                  </td>
+                  <td class="mono">2026-12-01<br>至 2027-01-15</td>
+                  <td><span class="badge badge-ok">生效中 · 已用不可改</span></td>
+                  <td><button type="button" class="btn btn-xs">查看快照</button></td>
+                </tr>
+
+                <!-- 行 4：状态覆盖【已过期】禁止新单命中 -->
+                <tr class="row-quarantine">
+                  <td class="mono">
+                    PRC-2026-A08<br>
+                    <strong>ver.1 (历史)</strong>
+                  </td>
+                  <td>
+                    <span class="badge badge-info">P1 项目合同价</span><br>
+                    [示例] 项目甲 · 一中食堂 (A1级)
+                  </td>
+                  <td>
+                    [示例] 冷鲜鸡胸肉 10kg/箱<br>
+                    <span class="mono text-muted">SKU-CHK-012</span>
+                  </td>
+                  <td class="mono">
+                    箱 (计价)<br>
+                    <span class="text-muted">1 箱 = 10.000 kg</span>
+                  </td>
+                  <td class="num text-muted">
+                    ¥142.0000<br>
+                    <span class="text-muted">税率 9% [示例]</span>
+                  </td>
+                  <td>冬令阶段锁价协议到期自动失效；未续签时按规则回退 P2 分级价或阻断待核</td>
+                  <td class="mono text-danger">2026-11-01<br>至 2026-12-25</td>
+                  <td>
+                    <span class="badge badge-danger">状态：已过期</span><br>
+                    <span class="text-muted" style="font-size:11px;">新单禁命中·历史快照不变</span>
+                  </td>
+                  <td><button type="button" class="btn btn-xs">续签派生 v2</button></td>
+                </tr>
+
+                <!-- 行 5：状态覆盖【未配置】新商品阻断零元过审 -->
+                <tr class="row-danger">
+                  <td class="mono">
+                    -- (无规则记录)<br>
+                    <span class="text-muted">待建 v1</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-quarantine">P1/P2/P3 全缺</span><br>
+                    [示例] 项目甲 &amp; 通用基线
+                  </td>
+                  <td>
+                    [示例] 冷冻巴沙鱼柳 5kg/件<br>
+                    <span class="mono text-muted">SKU-FSH-019 (新准入)</span>
+                  </td>
+                  <td class="mono">
+                    件 (基础)<br>
+                    <span class="text-danger">计价换算待绑定</span>
+                  </td>
+                  <td class="num text-danger">
+                    <strong>未配置 (禁 ¥0.00)</strong>
+                  </td>
+                  <td>新准入品项尚未录入任何合同价、分级价或基础指导价；代客录单命中时强制挂起待核价</td>
+                  <td class="mono text-muted">--</td>
+                  <td><span class="badge badge-danger">状态：未配置</span></td>
+                  <td><button type="button" class="btn btn-xs btn-primary">+ 首次配置报价</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 下半区双栏：左为版本详情与冲突复核面板，右为空状态示例 -->
+        <div class="grid-main-side" id="version-review">
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                版本详情对比与复核裁定 — <span class="mono">PRC-2026-A01 (ver.2 现行已锁 → ver.3 待核草稿)</span>
+                <span class="demo-tag">[示例]</span>
+              </h2>
+              <span class="badge badge-warn">冲突裁定：生效期重叠 4 天待截断</span>
+            </div>
+            <div class="panel-body">
+              <div class="form-grid" style="margin-bottom:12px;">
+                <div class="field">
+                  <label>现行已用版本 (只读锁死)</label>
+                  <input type="text" class="input mono" value="ver.2 | ¥104.5000/桶 (已引14单)" readonly>
+                  <span class="field-hint">已写入历史订单报价快照，物理禁改</span>
+                </div>
+                <div class="field">
+                  <label class="req">待核新版本含税价 (price_e4)</label>
+                  <input type="text" class="input mono" value="106.0000">
+                  <span class="field-hint">税率 9% [示例] · 单位: 桶 (1:1.000)</span>
+                </div>
+                <div class="field">
+                  <label class="req">裁定后 ver.3 生效起始日</label>
+                  <input type="text" class="input mono" value="2027-01-01 (建议顺延消解重叠)">
+                  <span class="field-hint text-warn">原填 2026-12-28 与 ver.2 交叠冲突</span>
+                </div>
+                <div class="field">
+                  <label>提交人 / 独立审批人校验</label>
+                  <input type="text" class="input" value="提交: 陈业务 | 审批: 苏财务 [示例]" readonly>
+                  <span class="field-hint">制审分离通过 (actor_id ≠ reviewer_id)</span>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:8px;border-top:1px solid var(--color-border-subtle);">
+                <span class="text-muted" style="font-size:12px;">
+                  注：批准新版本仅对生效日起新建/重算的未过账订单生效，绝不追溯改写历史已审批订单与冻结送货单快照。
+                </span>
+                <div class="filter-group">
+                  <button type="button" class="btn btn-danger">驳回草稿 (退回修改日期)</button>
+                  <button type="button" class="btn btn-primary btn-disabled" disabled>[示例禁过账] 批准 ver.3 按裁定日生效</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 状态覆盖 4：空状态 (Empty) -->
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                C级临采客户组 · 特殊阶梯/区域加成
+                <span class="badge badge-quarantine">状态示例：空状态 Empty</span>
+              </h2>
+            </div>
+            <div class="panel-body">
+              <div class="empty-state">
+                <strong>当前客户分级下未设置特殊公式或阶梯规则 [示例]</strong>
+                未命中 P1 合同价与 P2 分级规则时，系统仅回退读取 P3 基础指导价；若 P3 亦未配置，录单将显式阻断转人工待核价。
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 底部必含：交互注释与角色字段差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-07-price-rules 客户分级与价格规则台账）</span>
+            <span class="mono">对应清单：delivery / OA-012A · 价格优先级与版本不可变约束</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 核心定价规则与可见状态定位：</strong>
+              <ul>
+                <li><strong>三级优先级与已用版本不可变：</strong>取价严格按 <code>合同价(P1) &gt; 分级价(P2) &gt; 基础/公式价(P3)</code> 审计命中并写入订单报价快照；凡已被任一订单或送货单引用的版本（如 <code>ver.2</code>）永久锁为只读，调价必须派生新版本并校验生效期不交叠。</li>
+                <li><strong>可见状态实例（共 6 项）：</strong>顶部 <strong>【并发冲突 409】</strong> 与 <strong>【拒绝 403】</strong>（采购禁看全客户报价 / 同人禁自审）、主表 <strong>【已用版本不可改】</strong>、<strong>【冲突待核】</strong>（日期交叠阻断）、<strong>【已过期】</strong>、<strong>【未配置】</strong>（禁 0 元放行）以及右下 <strong>【空状态 Empty】</strong>。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>价格规则台账可见范围与操作权</th>
+                    <th>必须隐藏 / 脱敏 / 拒绝项（DTO 强约束）</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>老板 / 财务</strong></td>
+                    <td>可见全公司客户分级、全部项目合同价、公式底价参数与税率；按权限审批价格版本与裁定日期冲突</td>
+                    <td><strong>禁止自审</strong>本人发起的价格草稿；禁止直接编辑已被订单引用的历史生效版本</td>
+                  </tr>
+                  <tr>
+                    <td><strong>授权业务员</strong></td>
+                    <td><strong>仅可见本人已授权项目</strong>（如项目甲）的客户报价与生效期，可提交调价新版本草稿待审</td>
+                    <td><strong>项目隔离与成本脱敏：</strong>隐藏他项目（如项目乙）客户报价；公式列中的上游采购入库成本与毛利率强制脱敏</td>
+                  </tr>
+                  <tr>
+                    <td><strong>采购</strong></td>
+                    <td><strong>默认无权访问全客户销售报价台账</strong>（仅在 P1 询价页按授权查看所派单据）</td>
+                    <td><strong>不自动授予客户售价：</strong>防止采购端泄漏全盘对客合同底价；直接请求本接口返回 <code>403</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库 / 司机 / 行政</strong></td>
+                    <td>导航不显示本模块，无价格规则查询或维护入口</td>
+                    <td>服务端全量拒绝 <code>403</code>，不返回任何采购价或客户销售价字段</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function switchRole(role) {
+      document.body.classList.remove('role-mask-cost');
+      var prjBRows = document.querySelectorAll('.prj-b-row');
+      prjBRows.forEach(function(r) { r.style.display = ''; });
+      if (role === 'sales') {
+        document.body.classList.add('role-mask-cost');
+        prjBRows.forEach(function(r) { r.style.display = 'none'; });
+      } else if (role === 'purchase') {
+        document.body.classList.add('role-mask-cost');
+        prjBRows.forEach(function(r) { r.style.display = 'none'; });
+      }
+    }
+  </script>
+</body>
+</html>

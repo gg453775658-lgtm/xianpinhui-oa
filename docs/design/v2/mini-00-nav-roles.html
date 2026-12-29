@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · 按角色分区导航对比 (375px×6) [示例] - 鲜品荟 OA (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+  <style>
+    .phones-matrix {
+      width: 100%;
+      max-width: 1240px;
+      display: grid;
+      grid-template-columns: repeat(3, 375px);
+      justify-content: center;
+      gap: 26px 24px;
+    }
+    @media (max-width: 1200px) {
+      .phones-matrix { grid-template-columns: repeat(2, 375px); }
+    }
+    @media (max-width: 800px) {
+      .phones-matrix { grid-template-columns: 375px; }
+    }
+    .zone-pill {
+      display: inline-block;
+      padding: 1px 6px;
+      font-size: 10px;
+      font-weight: 700;
+      border-radius: var(--radius-xs);
+      font-family: var(--font-mono);
+    }
+    .wx-tabbar-3 { grid-template-columns: repeat(3, 1fr); }
+    .wx-tabbar-2 { grid-template-columns: repeat(2, 1fr); }
+  </style>
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 小程序六角色分区裁剪原型]</strong>
+      全部手机框严格按 375px 视口呈现；按「启用模块 ∩ 登录员工角色作用域」动态裁剪可见区 Tab 与入口，所有人员与数据均标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">design-v2 | mini-00-nav-roles.html</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>v2 三区与配送补稿：</strong>
+      <a href="./web-00-nav-dashboard.html">Web-00 三区导航台</a> ·
+      <a href="./mini-00-nav-roles.html" class="fw-700">[Mini-00 六角色手机框对比]</a> ·
+      <a href="./web-07-price-rules.html">07 价格</a> ·
+      <a href="./web-08-proxy-order.html">08 代录</a> ·
+      <a href="./web-09-demand-board.html">09 需求</a> ·
+      <a href="./web-10-picking.html">10 拣货</a> ·
+      <a href="./web-11-route-delivery.html">11 路线</a> ·
+      <a href="./web-12-stock-alert-count.html">12 盘点</a>
+      <span class="text-muted">|</span>
+      <a href="../design-v1/mini-01-home.html">对照 v1 Mini-01~04</a>
+    </nav>
+
+    <!-- 6 角色 375px 手机框全景矩阵 -->
+    <div class="phones-matrix">
+      <!-- 手机框 1：老板 (跨区获权概览 · 复杂审批留 Web) -->
+      <div class="phone-frame" role="region" aria-label="老板角色 375px 视口">
+        <div class="wx-statusbar"><span>09:45</span><span>5G · 老板视角</span></div>
+        <div class="wx-navbar">
+          <div class="wx-navbar-title">鲜品荟 OA · 经营总览 [示例]</div>
+          <div class="wx-capsule"><span>•••</span><span>|</span><span>◎</span></div>
+        </div>
+        <div class="wx-body">
+          <div class="wx-card" style="background:var(--color-brand-950);color:#fff;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>吴总 <span class="demo-tag">[示例]</span> · 老板</strong>
+              <span class="badge badge-ok" style="font-size:10px;">三区获权只读/轻审</span>
+            </div>
+            <div style="font-size:11px;color:#cbd5e1;margin-top:4px;">
+              可见区：[核心 OA] + [配送中心] + [智能工具]<br>
+              <span style="color:#fde68a;">红线：移动端无食安特批放行；大表核销/定价回 Web</span>
+            </div>
+          </div>
+          <div class="alert-bar alert-info" style="padding:6px 8px;font-size:11px;">
+            <div><strong>[状态：加载 Loading]</strong> 正在汇总 2 仓食安与跨区异常 <span class="mono">(req_m0_b1)</span></div>
+          </div>
+          <div class="wx-card">
+            <div class="wx-card-title"><span>跨区重点监控摘要</span><span class="demo-tag">[示例]</span></div>
+            <div class="wx-kv"><span class="k"><span class="badge badge-info">核心OA</span> 食安临期/过期/隔离</span><span class="v mono text-danger">2 / 1 / 4 批</span></div>
+            <div class="wx-kv"><span class="k"><span class="badge badge-info">核心OA</span> 已签收未核 AR 总额</span><span class="v mono">¥186,420.00</span></div>
+            <div class="wx-kv"><span class="k"><span class="badge badge-warn">配送区</span> 今日超时/部分拒收</span><span class="v mono text-warn">1 超时 / 1 拒收</span></div>
+            <div class="wx-kv"><span class="k"><span class="badge badge-ok">智能区</span> 本地 OCR 待确认草稿</span><span class="v mono">2 单 (未入账)</span></div>
+          </div>
+          <div class="wx-card">
+            <div class="wx-card-title"><span>便携获权入口 (按区归类)</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px;">
+              <a href="../design-v1/mini-04-project.html" class="btn">查项目账 (核心)</a>
+              <a href="../design-v1/mini-03-stockout-scan.html" class="btn">扫码查批追溯 (核心)</a>
+              <span class="btn">配送签拒异常 (配送)</span>
+              <span class="btn">录单质量简报 (智能)</span>
+            </div>
+          </div>
+        </div>
+        <nav class="wx-tabbar">
+          <a href="#boss" class="active"><span>●</span><span>跨区总览</span></a>
+          <a href="../design-v1/mini-04-project.html"><span>○</span><span>项目账</span></a>
+          <a href="#boss-dlv"><span>○</span><span>配送监控</span></a>
+          <a href="#boss-ai"><span>○</span><span>录单统计</span></a>
+        </nav>
+      </div>
+
+      <!-- 手机框 2：财务 (仅核心 OA 精简视图 · 隐藏配送现场与 AI 拍单) -->
+      <div class="phone-frame" role="region" aria-label="财务角色 375px 视口">
+        <div class="wx-statusbar"><span>09:45</span><span>5G · 财务视角</span></div>
+        <div class="wx-navbar">
+          <div class="wx-navbar-title">鲜品荟 OA · 核心账务 [示例]</div>
+          <div class="wx-capsule"><span>•••</span><span>|</span><span>◎</span></div>
+        </div>
+        <div class="wx-body">
+          <div class="wx-card" style="background:var(--color-brand-950);color:#fff;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>苏财务 <span class="demo-tag">[示例]</span> · 财务</strong>
+              <span class="badge badge-info" style="font-size:10px;">仅显：核心 OA</span>
+            </div>
+            <div style="font-size:11px;color:#cbd5e1;margin-top:4px;">
+              已隐藏：配送拣货/司机装车/AI 拍照录单 Tab<br>
+              说明：收付核销、发票勾稽与价格复核固定在 Web 端操作
+            </div>
+          </div>
+          <div class="wx-card">
+            <div class="wx-card-title"><span>核心账务便携查询</span><span class="demo-tag">[示例]</span></div>
+            <div class="wx-kv"><span class="k">项目甲已签收未核 AR</span><span class="v mono">¥118,420.00</span></div>
+            <div class="wx-kv"><span class="k">项目乙逾期应收 (1 笔)</span><span class="v mono text-danger">¥26,600.00</span></div>
+            <div class="wx-kv"><span class="k">发运在途 (未签收 AR=0)</span><span class="v mono text-muted">¥24,860.00</span></div>
+            <div class="wx-kv"><span class="k">未核预收款 (非收入)</span><span class="v mono">¥15,000.00</span></div>
+            <div style="margin-top:8px;display:flex;gap:6px;">
+              <a href="../design-v1/mini-04-project.html" class="btn btn-primary" style="flex:1;">查各项目应收与毛利</a>
+              <span class="btn" style="flex:1;">扫码查批次凭证</span>
+            </div>
+          </div>
+          <div class="wx-card">
+            <div class="wx-card-title"><span>移动审批与过账限制</span><span class="badge badge-quarantine">状态：空 Empty</span></div>
+            <div class="empty-state" style="padding:10px 8px;font-size:11px;">
+              <strong>移动端无收付核销过账队列 [示例]</strong>
+              原子项核销、发票勾稽与盘点损耗过账请登录桌面 Web-05 / Web-12 处理。
+            </div>
+          </div>
+        </div>
+        <nav class="wx-tabbar wx-tabbar-3">
+          <a href="#fin" class="active"><span>●</span><span>核心账务</span></a>
+          <a href="../design-v1/mini-04-project.html"><span>○</span><span>查项目账</span></a>
+          <a href="#fin-trace"><span>○</span><span>查批追溯</span></a>
+        </nav>
+      </div>
+
+      <!-- 手机框 3：仓库 (优先配送分拣 + 保留核心 OA 已授仓储门 · 成本财务全脱敏) -->
+      <div class="phone-frame" role="region" aria-label="仓库角色 375px 视口">
+        <div class="wx-statusbar"><span>09:45</span><span>5G · 仓库视角</span></div>
+        <div class="wx-navbar">
+          <div class="wx-navbar-title">江南主仓 · 分拣与库务 [示例]</div>
+          <div class="wx-capsule"><span>•••</span><span>|</span><span>◎</span></div>
+        </div>
+        <div class="wx-body">
+          <div class="wx-card" style="background:var(--color-brand-950);color:#fff;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>李仓 <span class="demo-tag">[示例]</span> · 仓管员</strong>
+              <span class="badge badge-warn" style="font-size:10px;">配送优先 + 核心已授门</span>
+            </div>
+            <div style="font-size:11px;color:#cbd5e1;margin-top:4px;">
+              授权仓：南宁江南主仓 (五象分仓已物理隔离)<br>
+              <span style="color:#fde68a;">DTO 脱敏：无采购价/无库存金额/无项目账 Tab</span>
+            </div>
+          </div>
+          <div class="wx-card">
+            <div class="wx-card-title"><span>1. 配送中心优先任务</span><span class="zone-pill badge-warn">DELIVERY</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <span class="btn btn-primary">临场分拣称重贴标 (4)</span>
+              <span class="btn">多人盘点盲录 (1)</span>
+            </div>
+            <div class="wx-kv" style="margin-top:6px;">
+              <span class="k">待拣：项目甲冷鲜肉/粮油</span>
+              <span class="v mono">绑定箱码 BOX-A01</span>
+            </div>
+          </div>
+          <div class="wx-card">
+            <div class="wx-card-title"><span>2. 核心 OA 已授仓储门</span><span class="zone-pill badge-info">CORE</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <a href="../design-v1/mini-02-receipt-photo.html" class="btn">采购验收拍照</a>
+              <a href="../design-v1/mini-03-stockout-scan.html" class="btn">扫码出库核验</a>
+            </div>
+            <div class="alert-bar alert-quarantine" style="margin-top:8px;padding:6px 8px;font-size:11px;">
+              <div><strong>[状态：隔离 Quarantine]</strong> 猪后腿肉 <span class="mono">LOT-M2</span> 报告待复核 &amp; 拒收退回鸡胸肉 2 箱锁止隔离，扫码拣货硬拦截 422。</div>
+            </div>
+          </div>
+        </div>
+        <nav class="wx-tabbar">
+          <a href="#wh-pick" class="active"><span>●</span><span>配送分拣</span></a>
+          <a href="../design-v1/mini-02-receipt-photo.html"><span>○</span><span>核心验收</span></a>
+          <a href="../design-v1/mini-03-stockout-scan.html"><span>○</span><span>扫码出库</span></a>
+          <a href="#wh-trace"><span>○</span><span>扫码查批</span></a>
+        </nav>
+      </div>
+
+      <!-- 手机框 4：司机 (仅配送中心本人任务 · 最小必要信息 + 弱网回单) -->
+      <div class="phone-frame" role="region" aria-label="司机角色 375px 视口">
+        <div class="wx-statusbar"><span>09:45</span><span>4G弱信号 · 司机视角</span></div>
+        <div class="wx-navbar">
+          <div class="wx-navbar-title">当日配送任务 [示例]</div>
+          <div class="wx-capsule"><span>•••</span><span>|</span><span>◎</span></div>
+        </div>
+        <div class="wx-body">
+          <div class="wx-card" style="background:var(--color-brand-950);color:#fff;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>马司机 <span class="demo-tag">[示例]</span> · 桂A·8821X</strong>
+              <span class="badge badge-warn" style="font-size:10px;">仅显：配送本人任务</span>
+            </div>
+            <div style="font-size:11px;color:#cbd5e1;margin-top:4px;">
+              仅下发当次指派站点/箱数/时限；已移交任务立即隐藏<br>
+              <span style="color:#fde68a;">隐藏：采购成本、全客户档案、毛利与财务账单</span>
+            </div>
+          </div>
+          <div class="alert-bar alert-warn" style="padding:6px 8px;font-size:11px;">
+            <div>
+              <strong>[状态：弱网暂存 Weak Network]</strong> 食堂地下收货区 <span class="mono">RTT 2850ms</span>，站点 #1 签字照片与部分拒收数量已绑幂等键暂存本地；<strong>后端过账确认前绝不显示“已入账”</strong>。
+            </div>
+          </div>
+          <div class="wx-card">
+            <div class="wx-card-title"><span>早班江南学区线 R-01 (3 站)</span><span class="demo-tag">[示例]</span></div>
+            <div class="wx-kv">
+              <span class="k">#1 一中第一食堂 (06:00-07:00)</span>
+              <span class="v"><span class="badge badge-warn">实签8/拒2·待同步</span></span>
+            </div>
+            <div class="wx-kv">
+              <span class="k">#2 一中教工餐厅 (06:30-07:15)</span>
+              <span class="v"><span class="badge badge-danger">超时告警·去签收</span></span>
+            </div>
+            <div class="wx-kv">
+              <span class="k">#3 江南区实验幼儿园 (07:30前)</span>
+              <span class="v"><span class="badge badge-info">已扫码装车 5 箱</span></span>
+            </div>
+            <div style="margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <span class="btn">装车箱码扫描</span>
+              <span class="btn btn-primary">现场签字 / 拒收登记</span>
+            </div>
+          </div>
+        </div>
+        <nav class="wx-tabbar wx-tabbar-2">
+          <a href="#drv-route" class="active"><span>●</span><span>今日路线任务</span></a>
+          <a href="#drv-sign"><span>○</span><span>装车与签拒回单</span></a>
+        </nav>
+      </div>
+
+      <!-- 手机框 5：业务员 (配送便携代录 + 核心本项目应收 + 获权拍单 · 成本脱敏) -->
+      <div class="phone-frame" role="region" aria-label="业务员角色 375px 视口">
+        <div class="wx-statusbar"><span>09:45</span><span>5G · 业务员视角</span></div>
+        <div class="wx-navbar">
+          <div class="wx-navbar-title">业务代录与项目跟进 [示例]</div>
+          <div class="wx-capsule"><span>•••</span><span>|</span><span>◎</span></div>
+        </div>
+        <div class="wx-body">
+          <div class="wx-card" style="background:var(--color-brand-950);color:#fff;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>陈业务 <span class="demo-tag">[示例]</span> · 内部员工</strong>
+              <span class="badge badge-info" style="font-size:10px;">仅授权：项目甲</span>
+            </div>
+            <div style="font-size:11px;color:#cbd5e1;margin-top:4px;">
+              开放区：配送代录草稿 + 核心查项目应收 + 智能拍单<br>
+              <span style="color:#fde68a;">严禁外客自助登录；隐藏他项目、全部采购成本与毛利</span>
+            </div>
+          </div>
+          <div class="alert-bar alert-danger" style="padding:6px 8px;font-size:11px;">
+            <div>
+              <strong>[状态：重复拦截 Duplicate]</strong> 弱网重传命中同一源草稿键 <span class="mono">IDEM-M09-771</span>，已自动复用草稿 <span class="mono">SO-DFT-089</span>，未产生重复订单 <span class="demo-tag">[示例]</span>。
+            </div>
+          </div>
+          <div class="wx-card">
+            <div class="wx-card-title"><span>项目甲 · 便携授权操作</span><span class="demo-tag">[示例]</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <span class="btn btn-primary">便携代客录单 (草稿)</span>
+              <span class="btn">AI 拍单/粘贴转草稿</span>
+              <a href="../design-v1/mini-04-project.html" class="btn">查本项目应收进度</a>
+              <span class="btn">在途送货签收追踪</span>
+            </div>
+            <div class="wx-kv" style="margin-top:6px;">
+              <span class="k">价格规则预览：一级大豆油</span>
+              <span class="v mono">合同锁价 ¥104.5000/桶</span>
+            </div>
+            <div class="wx-kv">
+              <span class="k">采购底价 / 预计毛利</span>
+              <span class="v"><span class="badge badge-quarantine">服务端 DTO 已脱敏</span></span>
+            </div>
+          </div>
+        </div>
+        <nav class="wx-tabbar wx-tabbar-3">
+          <a href="#sales-order" class="active"><span>●</span><span>便携代录</span></a>
+          <a href="#sales-ai"><span>○</span><span>AI识单确认</span></a>
+          <a href="../design-v1/mini-04-project.html"><span>○</span><span>项目应收</span></a>
+        </nav>
+      </div>
+
+      <!-- 手机框 6：专项录单员 (仅智能工具 + 待确认草稿池 · 无仓权无财权) -->
+      <div class="phone-frame" role="region" aria-label="专项录单员角色 375px 视口">
+        <div class="wx-statusbar"><span>09:45</span><span>5G · 录单员视角</span></div>
+        <div class="wx-navbar">
+          <div class="wx-navbar-title">AI 录单与人工确认 [示例]</div>
+          <div class="wx-capsule"><span>•••</span><span>|</span><span>◎</span></div>
+        </div>
+        <div class="wx-body">
+          <div class="wx-card" style="background:var(--color-brand-950);color:#fff;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>林录单 <span class="demo-tag">[示例]</span> · 专项录单员</strong>
+              <span class="badge badge-ok" style="font-size:10px;">仅显：智能工具</span>
+            </div>
+            <div style="font-size:11px;color:#cbd5e1;margin-top:4px;">
+              授权代录池：项目甲 / 项目乙；不读微信聊天历史<br>
+              <span style="color:#fde68a;">隐藏：财务项目账、仓库出入库、采购单价与司机排线</span>
+            </div>
+          </div>
+          <div class="alert-bar alert-warn" style="padding:6px 8px;font-size:11px;">
+            <div>
+              <strong>[状态：权限拒绝降级 &amp; 错误阻断]</strong> 相机权限被拒，已自动切换为「相册选文件 / 粘贴订单文字」；任务 <span class="mono">#AI-07</span> 含 2 行数量低置信度，<strong>人工逐行确认前阻断生成草稿</strong>。
+            </div>
+          </div>
+          <div class="wx-card">
+            <div class="wx-card-title"><span>双入口采集与待确认队列</span><span class="demo-tag">[示例]</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+              <span class="btn btn-primary">选图上传 (本地OCR)</span>
+              <span class="btn">粘贴聊天文字解析</span>
+            </div>
+            <div class="wx-kv">
+              <span class="k"><span class="badge badge-danger">低置信必核</span> 一中手写单 (6行)</span>
+              <span class="v mono">识别差额 ¥12.00</span>
+            </div>
+            <div class="wx-kv">
+              <span class="k"><span class="badge badge-ok">已转草稿</span> 机关食堂文本单</span>
+              <span class="v mono">草稿 SO-DFT-091(未审)</span>
+            </div>
+          </div>
+        </div>
+        <nav class="wx-tabbar wx-tabbar-2">
+          <a href="#ai-capture" class="active"><span>●</span><span>传图/粘贴录单</span></a>
+          <a href="#ai-confirm"><span>○</span><span>逐行确认队列(2)</span></a>
+        </nav>
+      </div>
+    </div>
+
+    <!-- 底部必含：交互注释与六角色字段权限差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-00-nav-roles 小程序多角色分区导航 · 375px×6）</span>
+        <span class="mono">对应清单：三区导航差分 · 功能模块分区方案 · OA-020</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 小程序按角色与开关双层裁剪规则：</strong>
+          <ul>
+            <li><strong>不渲染无关分区：</strong>底部 <code>wx-tabbar</code> 与金刚区严格由服务端根据「已启用分区开关 ∩ 登录员工角色授权」下发配置，禁止前端伪造角色切换绕过鉴权；未启用模块在全角色手机端均不显现。</li>
+            <li><strong>仓库与核心 OA 兼容：</strong>当「配送中心」启用时，仓库员首屏优先展示临场分拣称重贴标，同时<strong>保留核心 OA 已授权的采购验收拍照、扫码出库与查批追溯入口</strong>；若配送中心关闭则平滑退回纯核心仓储视图。</li>
+            <li><strong>可见状态实例（覆盖 6 种）：</strong>老板框 <strong>【加载 Loading】</strong>、财务框 <strong>【空 Empty】</strong>、仓库框 <strong>【隔离 Quarantine】</strong>、司机框 <strong>【弱网暂存 Weak Network】</strong>、业务员框 <strong>【重复草稿拦截 Duplicate】</strong>、录单员框 <strong>【相机权限拒绝降级 &amp; 低置信错误阻断】</strong>。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>小程序角色</th>
+                <th>显现分区与底部 Tab 构成</th>
+                <th>必须隐藏分区 / 成本与敏感字段脱敏红线</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>老板</strong></td>
+                <td>跨区总览、项目账(core)、配送异常监控(delivery)、录单质量(smart)</td>
+                <td>不提供过期/隔离食安特批；复杂核销、价格版本配置固定在桌面 Web 完成</td>
+              </tr>
+              <tr>
+                <td><strong>财务</strong></td>
+                <td>仅显现<strong>核心 OA</strong>（核心账务概览、查项目账、扫码查批追溯）</td>
+                <td>隐藏配送拣货、司机装车、AI 拍单入口；不在手机端开放复杂多原子项核销过账</td>
+              </tr>
+              <tr>
+                <td><strong>仓库</strong></td>
+                <td><strong>配送中心</strong>（分拣称重/盘点盲录）+ <strong>核心 OA</strong>（验收拍照/扫码出库/查批）</td>
+                <td>隐藏项目账与智能工具；<strong>DTO 剥离一切采购成本、库存金额、客户应收与毛利</strong>；未授权分仓不可见</td>
+              </tr>
+              <tr>
+                <td><strong>司机</strong></td>
+                <td>仅显现<strong>配送中心本人任务</strong>（今日路线次序、装车扫描、签字/部分拒收登记）</td>
+                <td>仅见当次任务必要收货点与箱数；已移交任务即刻隐藏；<strong>无成本、无毛利、确认前禁标“已入账”</strong></td>
+              </tr>
+              <tr>
+                <td><strong>业务员</strong></td>
+                <td><strong>配送中心</strong>（便携代录草稿）+ <strong>智能工具</strong>（获权识单）+ <strong>核心 OA</strong>（本项目应收）</td>
+                <td>仅内部在职账号可用（禁作外客商城）；<strong>隐藏他项目数据、上游采购底价与全部毛利</strong></td>
+              </tr>
+              <tr>
+                <td><strong>专项录单员</strong></td>
+                <td>仅显现<strong>智能工具</strong>（传图/粘贴录单、逐行人工确认队列）及本人代录草稿状态</td>
+                <td>无财务账、无仓库出入库、无采购成本；确认操作仅生成普通待审核订单草稿 ID</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
