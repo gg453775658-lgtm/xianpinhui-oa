@@ -29,6 +29,9 @@ importers:
       '@xph/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@xph/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       fastify:
         specifier: 5.12.10
         version: 5.12.10
