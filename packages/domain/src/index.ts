@@ -37,3 +37,7 @@ export function validateBalancedJournal(input: readonly JournalLineInput[]): {
   if (debit !== credit || debit === 0n) throw new RangeError('Journal debit and credit must balance');
   return { lines, totalCents: debit };
 }
+
+// Fixed catalogue and pure input normalization, not actual business access.
+export {FEATURE_PLANNING_CATALOG,type FeaturePlanningEntry,type FeaturePlanningKey} from './core/feature-planning.js';
+export {FEATURE_CONFIGURATION_ROLE_ORDER,normalizeFeatureRoles,exactFeatureObject,normalizeFeatureConfiguration,type FeatureConfigurationRole,type FeatureConfigurationProposal,type FeatureConfigurationNormalization} from './core/feature-configuration-core.js';

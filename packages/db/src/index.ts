@@ -3,7 +3,7 @@ export { recordFoundationPosting, PostingConflict, type FoundationPostingInput, 
 export { sql, type SqlStatement } from './sql.js';
 export { fieldBigInt, isUniqueViolation, type Database, type Transaction, type Dialect } from './connection.js';
 export { ACTION_CODES, ROLE_CODES, definition, type ActionCode, type RoleCode } from './role-catalog.js';
-export { authorize, requireAccess, loadEnabledSubject, projectAuthorizedRecord, AuthorizationDenied, type AuthenticatedSubject, type AccessRequest, type AccessGrant } from './authorization.js';
+export { authorize, requireAccess, narrowAccess, loadEnabledSubject, projectAuthorizedRecord, AuthorizationDenied, type AuthenticatedSubject, type AccessRequest, type AccessGrant } from './authorization.js';
 export { readAuthorizedHeader, listAuthorizedHeaders, type DocumentKind } from './authorized-documents.js';
 export { AuthSessions, SessionUnauthorized, type SessionChannel, type LoginInput, type RequestContext } from './session.js';
 export { executeMasterCommand,MasterError,readMasterProject,listMasterProjects,listMasterCustomers,listProjectCustomers,readProjectCustomer,listMasterProjectLinks,readMasterProjectLink,type MasterOperation } from './core/project-customer.js';
@@ -15,3 +15,5 @@ export { EVIDENCE_LIMIT,EVIDENCE_MIMES,EvidenceError,isEvidenceMime,type Evidenc
 export { EvidenceRegister,EVIDENCE_TYPES,EVIDENCE_SCOPES,EVIDENCE_REJECT_REASONS,EVIDENCE_REVOKE_REASONS,type EvidenceRegisterOperation } from './core/evidence-register.js';
 
 export {PurchaseOrders,PurchaseError,PURCHASE_REJECT_REASONS,type PurchaseOperation,type PurchaseSession} from "./core/purchase-order.js";
+
+export {FeatureConfiguration,FeatureConfigError,FEATURE_REJECT_REASONS,type FeatureOperation,type FeatureSession} from "./core/feature-configuration.js";

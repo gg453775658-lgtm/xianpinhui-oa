@@ -11,6 +11,7 @@ import {registerFixtureEvidenceRoutes} from './modules/core/evidence-attachment-
 import {registerFixtureEvidenceRegisterRoutes} from './modules/core/evidence-register-routes.js';
 import type {EvidenceFixtureStore} from '@xph/db';
 import {registerFixturePurchaseRoutes} from './modules/core/purchase-order-routes.js';
+import {registerFixtureFeatureConfigurationRoutes} from './modules/core/feature-configuration-routes.js';
 
 export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtureEvidence?:EvidenceFixtureStore}>={}): FastifyInstance {
   // Default startup remains health-only. Auth and sample read surfaces require explicit isolation.
@@ -37,6 +38,7 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtur
     registerFixturePartyRoutes(app,options.fixtureAuth);
     registerFixtureWarehouseRoutes(app,options.fixtureAuth);
     registerFixturePurchaseRoutes(app,options.fixtureAuth);
+    registerFixtureFeatureConfigurationRoutes(app,options.fixtureAuth);
     if(options.fixtureEvidence){
       registerFixtureEvidenceRoutes(app,options.fixtureAuth,options.fixtureEvidence);
       registerFixtureEvidenceRegisterRoutes(app,options.fixtureAuth,options.fixtureEvidence);
