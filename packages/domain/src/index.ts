@@ -41,3 +41,5 @@ export function validateBalancedJournal(input: readonly JournalLineInput[]): {
 // Fixed catalogue and pure input normalization, not actual business access.
 export {FEATURE_PLANNING_CATALOG,type FeaturePlanningEntry,type FeaturePlanningKey} from './core/feature-planning.js';
 export {FEATURE_CONFIGURATION_ROLE_ORDER,normalizeFeatureRoles,exactFeatureObject,normalizeFeatureConfiguration,type FeatureConfigurationRole,type FeatureConfigurationProposal,type FeatureConfigurationNormalization} from './core/feature-configuration-core.js';
+
+export {ArrivalPlanningError,ARRIVAL_REJECTION_REASONS,ARRIVAL_REVIEW_RETURN_REASONS,normalizeReviewReturnReason,normalizeArrivalObservation,shanghaiCaptureDay,evaluateReceiptSplitCandidate,evaluateSourceQuotaCandidate,evaluateArrivalRevisionCandidate,type NormalizedArrivalObservation,type LotIdentityCandidate,type ExpiryAtArrival} from './core/receipt-arrival-planning.js';

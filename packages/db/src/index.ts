@@ -17,3 +17,5 @@ export { EvidenceRegister,EVIDENCE_TYPES,EVIDENCE_SCOPES,EVIDENCE_REJECT_REASONS
 export {PurchaseOrders,PurchaseError,PURCHASE_REJECT_REASONS,type PurchaseOperation,type PurchaseSession} from "./core/purchase-order.js";
 
 export {FeatureConfiguration,FeatureConfigError,FEATURE_REJECT_REASONS,type FeatureOperation,type FeatureSession} from "./core/feature-configuration.js";
+
+export {ReceiptArrivals,ReceiptArrivalError,ARRIVAL_REJECTION_REASONS,ARRIVAL_REVIEW_RETURN_REASONS,ARRIVAL_REPORT_TYPES,type ReceiptArrivalOperation,type ReceiptArrivalSession} from './core/receipt-arrival.js';
