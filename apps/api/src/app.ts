@@ -1,3 +1,4 @@
+import {registerFixtureCustomerGradeRoutes} from './modules/core/customer-grade-routes.js';
 import {registerFixtureGoodsReceiptPostingRoutes} from './modules/core/goods-receipt-posting-routes.js';
 import {registerFixtureComplianceRuleRoutes} from './modules/core/compliance-rule-routes.js';
 import {registerFixtureReceiptDispositionRoutes} from './modules/core/receipt-disposition-routes.js';
@@ -38,6 +39,7 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtur
   if(options.fixtureAuth) {
     registerFixtureAuthRoutes(app,options.fixtureAuth);
     registerFixtureMasterRoutes(app,options.fixtureAuth);
+    registerFixtureCustomerGradeRoutes(app,options.fixtureAuth);
     registerFixtureSkuRoutes(app,options.fixtureAuth);
     registerFixturePartyRoutes(app,options.fixtureAuth);
     registerFixtureWarehouseRoutes(app,options.fixtureAuth);

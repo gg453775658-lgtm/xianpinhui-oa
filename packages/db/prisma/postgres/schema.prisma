@@ -3,6 +3,8 @@ datasource db {
   provider = "postgresql"
 }
 model Organization {
+  cg_req_org_fk_back CustomerGradeRequest[] @relation("cg_req_org_fk")
+  cg_ident_org_fk_back CustomerGrade[] @relation("cg_ident_org_fk")
   fc_req_org_fk_back FeatureFlagRequest[] @relation("fc_req_org_fk")
   id String @id
   code String @unique
@@ -159,6 +161,13 @@ model Warehouse {
   @@map("warehouse")
 }
 model AppUser {
+  cg_req_maker_fk_back CustomerGradeRequest[] @relation("cg_req_maker_fk")
+  cg_dec_actor_fk_back CustomerGradeDecision[] @relation("cg_dec_actor_fk")
+  cg_ver_maker_fk_back CustomerGradeVersion[] @relation("cg_ver_maker_fk")
+  cg_ver_review_fk_back CustomerGradeVersion[] @relation("cg_ver_review_fk")
+  cg_assign_maker_fk_back ProjectCustomerGradeVersion[] @relation("cg_assign_maker_fk")
+  cg_assign_review_fk_back ProjectCustomerGradeVersion[] @relation("cg_assign_review_fk")
+  cg_ev_actor_fk_back CustomerGradeEvent[] @relation("cg_ev_actor_fk")
   fc_req_maker_fk_back FeatureFlagRequest[] @relation("fc_req_maker_fk")
   fc_dec_reviewer_fk_back FeatureFlagDecision[] @relation("fc_dec_reviewer_fk")
   fc_ev_actor_fk_back FeatureConfigEvent[] @relation("fc_ev_actor_fk")
@@ -352,6 +361,8 @@ model Customer {
   @@map("customer")
 }
 model ProjectCustomer {
+  cg_req_link_fk_back CustomerGradeRequest[] @relation("cg_req_link_fk")
+  cg_link_base_fk_back ProjectCustomerGrade? @relation("cg_link_base_fk")
   org_id String
   project_id String
   customer_id String
@@ -1791,4 +1802,206 @@ model OpenItem {
   @@unique([posting_id],map:"gr_ap_post_uk")
   @@index([org_id,project_id,id],map:"gr_ap_scope_idx")
   @@map("open_item")
+}
+
+
+model CustomerGradeRequest {
+  cg_dec_req_fk_back CustomerGradeDecision[] @relation("cg_dec_req_fk")
+  cg_ev_req_fk_back CustomerGradeEvent[] @relation("cg_ev_req_fk")
+  id String
+  org_id String
+  kind String
+  code String?
+  label String?
+  state String
+  grade_id String?
+  project_id String?
+  customer_id String?
+  expected_version BigInt
+  expected_project_version BigInt?
+  expected_customer_version BigInt?
+  expected_link_version BigInt?
+  expected_grade_version BigInt?
+  valid_until_exclusive String?
+  maker_id String
+  created_ms BigInt
+  created_day String
+  event_id String
+  event_operation String
+  cg_req_org_fk Organization @relation("cg_req_org_fk",fields:[org_id],references:[id],onDelete:Restrict,onUpdate:Restrict,map:"cg_req_org_fk")
+  cg_req_maker_fk AppUser @relation("cg_req_maker_fk",fields:[org_id,maker_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"cg_req_maker_fk")
+  cg_req_link_fk ProjectCustomer? @relation("cg_req_link_fk",fields:[org_id,project_id,customer_id],references:[org_id,project_id,customer_id],onDelete:Restrict,onUpdate:Restrict,map:"cg_req_link_fk")
+  cg_req_grade_fk CustomerGradeVersion? @relation("cg_req_grade_fk",fields:[org_id,grade_id,expected_grade_version],references:[org_id,grade_id,version],onDelete:Restrict,onUpdate:Restrict,map:"cg_req_grade_fk")
+  cg_req_event_fk CustomerGradeEvent @relation("cg_req_event_fk",fields:[org_id,id,maker_id,event_operation,event_id],references:[org_id,request_id,actor_id,operation,id],onDelete:NoAction,onUpdate:NoAction,map:"cg_req_event_fk")
+  @@id([id],map:"cg_0_pk")
+  @@unique([org_id,id],map:"cg_req_org_uk")
+  @@unique([org_id,id,kind,expected_version,maker_id],map:"cg_req_maker_uk")
+  @@index([org_id,kind,project_id,customer_id,id],map:"cg_req_scope_idx")
+  @@map("customer_grade_request")
+}
+
+model CustomerGradeDecision {
+  cg_ver_dec_fk_back CustomerGradeVersion[] @relation("cg_ver_dec_fk")
+  cg_assign_dec_fk_back ProjectCustomerGradeVersion[] @relation("cg_assign_dec_fk")
+  cg_ev_dec_fk_back CustomerGradeEvent[] @relation("cg_ev_dec_fk")
+  id String
+  org_id String
+  request_id String
+  kind String
+  expected_version BigInt
+  maker_id String
+  reviewer_id String
+  operation String
+  result_version BigInt?
+  reason String?
+  decided_ms BigInt
+  decided_day String
+  event_id String
+  approved_grade_id String?
+  approved_project_id String?
+  approved_customer_id String?
+  cg_dec_req_fk CustomerGradeRequest @relation("cg_dec_req_fk",fields:[org_id,request_id,kind,expected_version,maker_id],references:[org_id,id,kind,expected_version,maker_id],onDelete:Restrict,onUpdate:Restrict,map:"cg_dec_req_fk")
+  cg_dec_actor_fk AppUser @relation("cg_dec_actor_fk",fields:[org_id,reviewer_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"cg_dec_actor_fk")
+  cg_dec_ev_fk CustomerGradeEvent @relation("cg_dec_ev_fk",fields:[org_id,request_id,reviewer_id,operation,event_id],references:[org_id,request_id,actor_id,operation,id],onDelete:NoAction,onUpdate:NoAction,map:"cg_dec_ev_fk")
+  @@id([id],map:"cg_1_pk")
+  cg_dec_def_back_fk CustomerGradeVersion? @relation("cg_dec_def_back_fk",fields:[org_id,approved_grade_id,result_version,request_id,id],references:[org_id,grade_id,version,request_id,decision_id],onDelete:NoAction,onUpdate:NoAction,map:"cg_dec_def_back_fk")
+  cg_dec_asg_back_fk ProjectCustomerGradeVersion? @relation("cg_dec_asg_back_fk",fields:[org_id,approved_project_id,approved_customer_id,result_version,request_id,id],references:[org_id,project_id,customer_id,version,request_id,decision_id],onDelete:NoAction,onUpdate:NoAction,map:"cg_dec_asg_back_fk")
+  @@unique([org_id,request_id],map:"cg_dec_req_uk")
+  @@unique([org_id,request_id,id],map:"cg_dec_ref_uk")
+  @@unique([org_id,request_id,id,result_version],map:"cg_dec_ver_uk")
+  @@map("customer_grade_decision")
+}
+
+model CustomerGrade {
+  cg_ver_ident_fk_back CustomerGradeVersion[] @relation("cg_ver_ident_fk")
+  org_id String
+  id String
+  code String
+  current_version BigInt
+  cg_ident_org_fk Organization @relation("cg_ident_org_fk",fields:[org_id],references:[id],onDelete:Restrict,onUpdate:Restrict,map:"cg_ident_org_fk")
+  cg_ident_head_fk CustomerGradeVersion @relation("cg_ident_head_fk",fields:[org_id,id,current_version],references:[org_id,grade_id,version],onDelete:NoAction,onUpdate:NoAction,map:"cg_ident_head_fk")
+  @@id([org_id,id],map:"cg_2_pk")
+  @@unique([id],map:"cg_identity_id_uk")
+  @@unique([org_id,code],map:"cg_identity_code_uk")
+  @@map("customer_grade")
+}
+
+model CustomerGradeVersion {
+  cg_dec_def_back_fk_back CustomerGradeDecision[] @relation("cg_dec_def_back_fk")
+  cg_req_grade_fk_back CustomerGradeRequest[] @relation("cg_req_grade_fk")
+  cg_ident_head_fk_back CustomerGrade[] @relation("cg_ident_head_fk")
+  cg_assign_def_fk_back ProjectCustomerGradeVersion[] @relation("cg_assign_def_fk")
+  org_id String
+  grade_id String
+  version BigInt
+  label String
+  status String
+  approved_ms BigInt
+  approved_day String
+  maker_id String
+  reviewer_id String
+  request_id String
+  decision_id String
+  cg_ver_ident_fk CustomerGrade @relation("cg_ver_ident_fk",fields:[org_id,grade_id],references:[org_id,id],onDelete:NoAction,onUpdate:NoAction,map:"cg_ver_ident_fk")
+  cg_ver_dec_fk CustomerGradeDecision @relation("cg_ver_dec_fk",fields:[org_id,request_id,decision_id,version],references:[org_id,request_id,id,result_version],onDelete:Restrict,onUpdate:Restrict,map:"cg_ver_dec_fk")
+  cg_ver_maker_fk AppUser @relation("cg_ver_maker_fk",fields:[org_id,maker_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"cg_ver_maker_fk")
+  cg_ver_review_fk AppUser @relation("cg_ver_review_fk",fields:[org_id,reviewer_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"cg_ver_review_fk")
+  @@id([org_id,grade_id,version],map:"cg_3_pk")
+  @@unique([org_id,grade_id,version,request_id,decision_id],map:"cg_ver_scope_uk")
+  @@unique([request_id],map:"cg_ver_req_uk")
+  @@unique([decision_id],map:"cg_ver_dec_uk")
+  @@map("customer_grade_version")
+}
+
+model ProjectCustomerGrade {
+  cg_assign_link_fk_back ProjectCustomerGradeVersion[] @relation("cg_assign_link_fk")
+  org_id String
+  project_id String
+  customer_id String
+  current_version BigInt
+  cg_link_base_fk ProjectCustomer @relation("cg_link_base_fk",fields:[org_id,project_id,customer_id],references:[org_id,project_id,customer_id],onDelete:Restrict,onUpdate:Restrict,map:"cg_link_base_fk")
+  cg_link_head_fk ProjectCustomerGradeVersion @relation("cg_link_head_fk",fields:[org_id,project_id,customer_id,current_version],references:[org_id,project_id,customer_id,version],onDelete:NoAction,onUpdate:NoAction,map:"cg_link_head_fk")
+  @@id([org_id,project_id,customer_id],map:"cg_4_pk")
+  @@map("project_customer_grade")
+}
+
+model ProjectCustomerGradeVersion {
+  cg_dec_asg_back_fk_back CustomerGradeDecision[] @relation("cg_dec_asg_back_fk")
+  cg_link_head_fk_back ProjectCustomerGrade[] @relation("cg_link_head_fk")
+  org_id String
+  project_id String
+  customer_id String
+  version BigInt
+  state String
+  project_version BigInt
+  customer_version BigInt
+  link_version BigInt
+  grade_id String?
+  grade_version BigInt?
+  valid_until_exclusive String?
+  approved_ms BigInt
+  approved_day String
+  maker_id String
+  reviewer_id String
+  request_id String
+  decision_id String
+  cg_assign_link_fk ProjectCustomerGrade @relation("cg_assign_link_fk",fields:[org_id,project_id,customer_id],references:[org_id,project_id,customer_id],onDelete:NoAction,onUpdate:NoAction,map:"cg_assign_link_fk")
+  cg_assign_def_fk CustomerGradeVersion? @relation("cg_assign_def_fk",fields:[org_id,grade_id,grade_version],references:[org_id,grade_id,version],onDelete:Restrict,onUpdate:Restrict,map:"cg_assign_def_fk")
+  cg_assign_dec_fk CustomerGradeDecision @relation("cg_assign_dec_fk",fields:[org_id,request_id,decision_id,version],references:[org_id,request_id,id,result_version],onDelete:Restrict,onUpdate:Restrict,map:"cg_assign_dec_fk")
+  cg_assign_maker_fk AppUser @relation("cg_assign_maker_fk",fields:[org_id,maker_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"cg_assign_maker_fk")
+  cg_assign_review_fk AppUser @relation("cg_assign_review_fk",fields:[org_id,reviewer_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"cg_assign_review_fk")
+  @@id([org_id,project_id,customer_id,version],map:"cg_5_pk")
+  @@unique([org_id,project_id,customer_id,version,request_id,decision_id],map:"cg_asg_scope_uk")
+  @@unique([request_id],map:"cg_assign_req_uk")
+  @@unique([decision_id],map:"cg_assign_dec_uk")
+  @@map("project_customer_grade_version")
+}
+
+model CustomerGradeEvent {
+  cg_req_event_fk_back CustomerGradeRequest[] @relation("cg_req_event_fk")
+  cg_dec_ev_fk_back CustomerGradeDecision[] @relation("cg_dec_ev_fk")
+  cg_cmd_ev_fk_back CustomerGradeCommand[] @relation("cg_cmd_ev_fk")
+  id String
+  org_id String
+  request_id String
+  kind String
+  actor_id String
+  operation String
+  expected_version BigInt
+  result_version BigInt?
+  decision_id String?
+  grade_id String?
+  project_id String?
+  customer_id String?
+  state String
+  expected_project_version BigInt?
+  expected_customer_version BigInt?
+  expected_link_version BigInt?
+  expected_grade_version BigInt?
+  occurred_ms BigInt
+  occurred_day String
+  reason String?
+  cg_ev_req_fk CustomerGradeRequest @relation("cg_ev_req_fk",fields:[org_id,request_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"cg_ev_req_fk")
+  cg_ev_actor_fk AppUser @relation("cg_ev_actor_fk",fields:[org_id,actor_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"cg_ev_actor_fk")
+  cg_ev_dec_fk CustomerGradeDecision? @relation("cg_ev_dec_fk",fields:[org_id,request_id,decision_id],references:[org_id,request_id,id],onDelete:Restrict,onUpdate:Restrict,map:"cg_ev_dec_fk")
+  cg_ev_cmd_fk CustomerGradeCommand @relation("cg_ev_cmd_fk",fields:[id],references:[event_id],onDelete:NoAction,onUpdate:NoAction,map:"cg_ev_cmd_fk")
+  @@id([id],map:"cg_6_pk")
+  @@unique([org_id,request_id,actor_id,operation,id],map:"cg_ev_scope_uk")
+  @@unique([org_id,request_id,operation],map:"cg_ev_op_uk")
+  @@map("customer_grade_event")
+}
+
+model CustomerGradeCommand {
+  cg_ev_cmd_fk_back CustomerGradeEvent? @relation("cg_ev_cmd_fk")
+  org_id String
+  actor_id String
+  request_id String
+  operation String
+  idem_key String
+  request_hash String
+  event_id String
+  cg_cmd_ev_fk CustomerGradeEvent @relation("cg_cmd_ev_fk",fields:[org_id,request_id,actor_id,operation,event_id],references:[org_id,request_id,actor_id,operation,id],onDelete:Restrict,onUpdate:Restrict,map:"cg_cmd_ev_fk")
+  @@id([org_id,actor_id,operation,idem_key],map:"cg_7_pk")
+  @@unique([event_id],map:"cg_cmd_event_uk")
+  @@map("customer_grade_command")
 }
