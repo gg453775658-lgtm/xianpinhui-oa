@@ -108,8 +108,12 @@ export function requiredSlots(policy:PolicyFields):readonly PolicySlot[]{
     ...(policy.requiredBatchTypes.includes('CONFORMITY_CERTIFICATE')?['BATCH_CONFORMITY_CERTIFICATE' as const]:[]),
   ];
 }
-export function policyCurrent(p:CurrentPolicy|null,day:string):p is CurrentPolicy{
-  return p!==null&&p.state==='ACTIVE'&&p.validUntilExclusive!==null&&p.validUntilExclusive>day;
+export interface TrustedD2Moment{readonly ms:bigint;readonly day:string}
+export function noLaterThan(momentMs:bigint,now:TrustedD2Moment):boolean{
+  return momentMs<=now.ms&&shanghaiCaptureDay(new Date(Number(momentMs)).toISOString())<=now.day;
+}
+export function policyCurrent(p:CurrentPolicy|null,now:TrustedD2Moment):p is CurrentPolicy{
+  return p!==null&&p.state==='ACTIVE'&&p.validUntilExclusive!==null&&p.validUntilExclusive>now.day&&noLaterThan(p.approvedMs,now);
 }
 export async function readCurrentPolicy(tx:Transaction,w:PolicyScope):Promise<CurrentPolicy|null>{
   const r=(await tx.query(sql`SELECT q.*,h.version AS current_version,d.id AS decision_id,d.occurred_ms AS approved_ms FROM compliance_rule h
@@ -187,7 +191,7 @@ async function command(tx:Transaction,s:AuthenticatedSubject,c:Command,eventId:s
   const hash=digest(s,c),prior=await replay(tx,s,c,hash);if(prior)return prior;
   const current=await readCurrentPolicy(tx,w),version=current?.version??0n;
   if(c.op==='REQUESTED'){
-    if(c.expected!==version)d2fail(409);if(c.expected>=MAX)d2fail(422);
+    if(c.expected!==version)d2fail(409);if(c.expected>=MAX||current!==null&&!noLaterThan(current.approvedMs,now))d2fail(422);
     const f=c.input!;if(f.state==='ACTIVE'){await skuScope(tx,w,now.day);if(f.validUntilExclusive===null||f.validUntilExclusive<=now.day)d2fail(422);}
     if(replayError!==undefined)throw replayError;
     const id=randomUUID(),v=values(f);
@@ -200,6 +204,7 @@ async function command(tx:Transaction,s:AuthenticatedSubject,c:Command,eventId:s
   let result:bigint|null=null;
   if(c.op==='APPROVED'){
     if(c.expected!==version)d2fail(409);
+    if(current!==null&&!noLaterThan(current.approvedMs,now))d2fail(422);
     const valid=await tx.query(sql`SELECT u.id FROM app_user u JOIN user_role ur ON ur.org_id=u.org_id AND ur.user_id=u.id AND ur.role_code='OWNER' JOIN role_permission rp ON rp.role_code=ur.role_code AND rp.permission_code='compliance.policy.request' WHERE u.org_id=${w.orgId} AND u.id=${r.makerId} AND u.enabled=1`);
     if(valid.length!==1)d2fail(422);
     if(r.state==='ACTIVE'){await skuScope(tx,w,now.day);if(r.validUntilExclusive===null||r.validUntilExclusive<=now.day)d2fail(422);}
@@ -215,9 +220,9 @@ async function command(tx:Transaction,s:AuthenticatedSubject,c:Command,eventId:s
   }
   return writeEvent(tx,s,c,r.id,decisionId,result,now.ms,eventId,hash);
 }
-function policyDto(tx:Transaction,g:AccessGrant,w:PolicyScope,p:CurrentPolicy|null,day:string){
+function policyDto(tx:Transaction,g:AccessGrant,w:PolicyScope,p:CurrentPolicy|null,now:TrustedD2Moment){
   return {...projectAuthorizedRecord(tx,g,{profile:'COMPLIANCE_RULE',orgId:w.orgId,projectId:w.projectId,skuId:w.skuId,state:p?.state??'UNCONFIGURED',
-    policyVersion:p?.version??0n,version:p?.version??0n,effectiveAt:p?actualDay(p.approvedMs):null,policyCurrent:policyCurrent(p,day),isConfigured:p!==null,
+    policyVersion:p?.version??0n,version:p?.version??0n,effectiveAt:p?actualDay(p.approvedMs):null,policyCurrent:policyCurrent(p,now),isConfigured:p!==null,
     validUntilExclusive:p?.validUntilExclusive??null,minimumRemainingDays:p?.minimumRemainingDays??null,allowOwnedQuarantine:p?.allowOwnedQuarantine??null,costBasis:p?.costBasis??null}),
     requiredSupplierSubjectTypes:p?.requiredSupplierSubjectTypes??[],requiredManufacturerSubjectTypes:p?.requiredManufacturerSubjectTypes??[],requiredBatchTypes:p?.requiredBatchTypes??[]};
 }
@@ -241,13 +246,13 @@ export class ComplianceRules{
   }
   async list(a:D2Session,pid:string,limit:number,after:string,skuId?:string){
     d2id(pid);d2page(limit);if(after)d2id(after);if(skuId!==undefined)d2id(skuId);
-    const day=d2moment(this.#clock).day;
+    const now=d2moment(this.#clock);
     return this.#sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
       const g=await grant(tx,s,pid,'compliance.policy.read');
-      if(skuId!==undefined){const w={orgId:s.orgId,projectId:pid,skuId};await skuScope(tx,w);return policyDto(tx,g,w,await readCurrentPolicy(tx,w),day);}
+      if(skuId!==undefined){const w={orgId:s.orgId,projectId:pid,skuId};await skuScope(tx,w);return policyDto(tx,g,w,await readCurrentPolicy(tx,w),now);}
       const total=d2n((await tx.query(sql`SELECT COUNT(*) AS n FROM project_sku WHERE org_id=${s.orgId} AND project_id=${pid}`))[0]??{},'n');
       const rows=await tx.query(sql`SELECT sku_id FROM project_sku WHERE org_id=${s.orgId} AND project_id=${pid} AND sku_id>${after} ORDER BY sku_id LIMIT ${limit}`);
-      const items=[];for(const r of rows){const w={orgId:s.orgId,projectId:pid,skuId:d2id(r.sku_id)};items.push(policyDto(tx,g,w,await readCurrentPolicy(tx,w),day));}return {items,total:total.toString()};
+      const items=[];for(const r of rows){const w={orgId:s.orgId,projectId:pid,skuId:d2id(r.sku_id)};items.push(policyDto(tx,g,w,await readCurrentPolicy(tx,w),now));}return {items,total:total.toString()};
     });
   }
   async requests(a:D2Session,pid:string,skuId:string,limit:number,after:string,rid?:string){

@@ -4,7 +4,7 @@ import {Buffer} from 'node:buffer';
 import {readFile,writeFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {buildApp} from '../../apps/api/dist/app.js';
-import {AuthSessions,ACTION_CODES,ROLE_CODES,definition,sql,fieldBigInt,buildEvidenceManifest,restoreEvidenceFixture} from '../../packages/db/dist/index.js';
+import {AuthSessions,ComplianceRules,ReceiptDispositions,ACTION_CODES,ROLE_CODES,definition,sql,fieldBigInt,buildEvidenceManifest,restoreEvidenceFixture} from '../../packages/db/dist/index.js';
 import {featureFixtureHelpers as H} from './purchase-order-suite.mjs';
 const CONFIRM='ISOLATED_TEST_ONLY',u=()=>randomUUID(),n=fieldBigInt;
 const dateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -437,5 +437,162 @@ export async function runDispositionUpgrade(t,fixture){
     const manifest=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(manifest.format,'XPH_EVIDENCE_V3');
     assert.deepEqual(manifest.schema.slice(0,12),oldManifest.schema);assert.deepEqual(manifest.objects,oldManifest.objects);assert.deepEqual(manifest.bindings,oldManifest.bindings);assert.deepEqual(manifest.titleProofBindings,[]);
     assert.equal(n((await db.read(sql`SELECT total_cents FROM journal_event`))[0].total_cents),9007199254740993n);
+  });
+}
+
+/** Actual two-dialect causal-clock regression using trusted service injection only.
+ * Auth and all setup originate from the same real isolated Web/Mini sessions.
+ * No system-clock change, client clock parameter, production data or network provider.
+ */
+export async function runDispositionClockSuite(t,fixture){
+  const {db,evidenceStore:store}=fixture,p=H.plan(),rate=randomBytes(32),tokens={},authClock=Date.now(),svc=AuthSessions.fixture(db,CONFIRM,rate,()=>authClock);
+  let ep,C,a,b,firstApproval,secondApproval,policyApproval,requestId,policyBody,subject,factory,report,title,request,requestBody,requestClock,titleClock,reportClock,oldLedger;
+  let trusted=Date.now();
+  const rules=new ComplianceRules(svc,()=>trusted),service=new ReceiptDispositions(svc,store,()=>trusted);
+  const session=r=>({channel:'MINI',token:tokens[r+':MINI'],csrfToken:undefined});
+  const changePolicy=(r,op,rid,body,key=u())=>rules.mutate(session(r),op,p.project.p1,p.sku.k1,rid,body,key,u());
+  const change=(r,op,x,did,body,key=u())=>service.mutate(session(r),op,x.project,x.warehouse,did,body,key,u());
+  const denied=(promise,status)=>assert.rejects(promise,e=>e.statusCode===status);
+  const rejectInvariant=fn=>assert.rejects(db.transaction(fn),/Invalid receipt disposition invariant/);
+  const eventMs=async x=>n((await db.read(sql`SELECT e.occurred_ms FROM receipt_arrival_fact f JOIN receipt_arrival_event e
+    ON e.org_id=f.org_id AND e.project_id=f.project_id AND e.header_id=f.header_id AND e.header_version=f.approval_header_version AND e.content_version=f.content_version AND e.operation=f.approval_operation
+    WHERE f.header_id=${x.id} AND f.line_id=${x.split.splitId}`))[0].occurred_ms);
+  const stamp=()=>BigInt(Date.now());
+  t.after(async()=>{try{if(ep)await ep.app.close();}finally{await fixture.close();}});
+  const policyKey=u(),policyApprovalKey=u(),historyKey=u(),financeKey=u(),finalKey=u();
+  await t.test('[示例] R2 actual current policy approval lower instant and date, new policy version ordering, exact history unaffected',async()=>{
+    await H.seed(db,p);await H.credentials(db,p);await H.seedPosting(db,p);oldLedger=await ledger(db);
+    ep=await H.endpoint(svc,store);await login(ep,p,tokens,[...ROLE_CODES,'DUAL']);C=clients(ep,tokens);
+    const po=await approvedPo(C,p);a=await arrival(C,p,po);firstApproval=await eventMs(a);
+    policyBody=config('0',{minimumRemainingDays:30});const path=policyRoot(p.project.p1,p.sku.k1)+'/requests';
+    const req=H.ok(await C.post('OWNER',path,policyBody,policyKey));requestId=req.id;
+    H.ok(await C.post('DUAL',path+'/'+req.id+'/approve',{expectedVersion:'0'},policyApprovalKey));
+    policyApproval=n((await db.read(sql`SELECT occurred_ms FROM compliance_rule_decision WHERE request_id=${req.id} AND operation='APPROVED'`))[0].occurred_ms);
+    assert(policyApproval>firstApproval);
+    const before=await allCounts(db);
+    trusted=Number(policyApproval-1n);
+    const future=await rules.list(session('OWNER'),p.project.p1,1,'',p.sku.k1);
+    assert.equal(future.policyVersion,'1');assert.equal(future.policyCurrent,false);assert.equal(future.state,'ACTIVE');
+    await denied(change('WAREHOUSE','SUBMITTED',a,undefined,input(a,100,'READY_OWNED_QUARANTINE')),422);
+    await denied(changePolicy('OWNER','REQUESTED',undefined,config('1')),422);
+    assert.equal((await changePolicy('OWNER','REQUESTED',undefined,policyBody,policyKey)).replayed,true);
+    assert.equal((await changePolicy('DUAL','APPROVED',requestId,{expectedVersion:'0'},policyApprovalKey)).replayed,true);
+    trusted=Date.parse(day(-1)+'T00:00:00+08:00');
+    assert.equal((await rules.list(session('OWNER'),p.project.p1,1,'',p.sku.k1)).policyCurrent,false);
+    await denied(change('WAREHOUSE','SUBMITTED',a,undefined,input(a,100,'READY_OWNED_QUARANTINE')),422);
+    assert.deepEqual(await allCounts(db),before);
+    // An approved current revision cannot be used for a subsequent request stamped before its real approval.
+    await rejectInvariant(tx=>tx.execute(sql`INSERT INTO compliance_rule_request(id,org_id,project_id,sku_id,expected_version,maker_id,created_ms,request_operation,event_id,state,require_supplier_license,require_manufacturer_license,require_manufacturer_sc,require_batch_inspection,require_batch_conformity,minimum_remaining_days,valid_until_exclusive,allow_owned_quarantine,cost_basis)
+      SELECT ${u()},org_id,project_id,sku_id,1,maker_id,${policyApproval-1n},'REQUESTED',${u()},state,require_supplier_license,require_manufacturer_license,require_manufacturer_sc,require_batch_inspection,require_batch_conformity,minimum_remaining_days,valid_until_exclusive,allow_owned_quarantine,cost_basis FROM compliance_rule_request WHERE id=${requestId}`));
+    const pending=H.ok(await C.post('OWNER',path,config('1')));
+    trusted=Number(policyApproval-1n);
+    await denied(changePolicy('DUAL','APPROVED',pending.id,{expectedVersion:'1'}),422);
+    trusted=Date.now();
+    assert.equal((await changePolicy('DUAL','REJECTED',pending.id,{expectedVersion:'1',reason:'REQUEST_NOT_NEEDED'})).event,'REJECTED');
+  });
+  await t.test('[示例] R2 actual D1 approved event lower bound for all targets, both clocks and strict historical replay',async()=>{
+    const po=await approvedPo(C,p);b=await arrival(C,p,po);secondApproval=await eventMs(b);assert(secondApproval>policyApproval);
+    const physical=input(b,100,'REJECTED'),before=await allCounts(db);
+    trusted=Number(secondApproval-1n);
+    await denied(change('WAREHOUSE','SUBMITTED',b,undefined,physical),422);
+    await denied(change('WAREHOUSE','SUBMITTED',b,undefined,input(b,100,'READY_OWNED_QUARANTINE')),422);
+    trusted=Date.parse(day(-1)+'T00:00:00+08:00');
+    await denied(change('WAREHOUSE','SUBMITTED',b,undefined,physical),422);
+    assert.deepEqual(await allCounts(db),before);
+    const snapshot=await service.source(session('ADMIN'),b.project,b.warehouse,b.id);assert.equal(snapshot.splits[0].temporaryCustodyBaseQtyE3,'6000');
+    trusted=Date.now();
+    const actual=await change('WAREHOUSE','SUBMITTED',b,undefined,physical,historyKey);assert.equal(actual.version,'1');
+    trusted=Number(secondApproval-1n);assert.equal((await change('WAREHOUSE','SUBMITTED',b,undefined,physical,historyKey)).replayed,true);
+    const after=await allCounts(db);
+    const direct=(x,ms,target,policy,rejection)=>rejectInvariant(tx=>tx.execute(sql`INSERT INTO receipt_disposition(id,org_id,project_id,warehouse_id,receipt_id,receipt_content_version,split_id,sku_id,maker_id,qty_e3,target,policy_version,rejection_reason,created_ms,initial_version,initial_operation)
+      VALUES(${u()},${p.org},${x.project},${x.warehouse},${x.id},${BigInt(x.cv)},${x.split.splitId},${p.sku.k1},${p.user.WAREHOUSE},100,${target},${policy},${rejection},${ms},1,'SUBMITTED')`));
+    await direct(b,secondApproval-1n,'REJECTED',null,'QUALITY_FAILED');
+    await direct(a,policyApproval-1n,'READY_OWNED_QUARANTINE',1n,null);
+    assert.deepEqual(await allCounts(db),after);
+  });
+  await t.test('[示例] R2 selected report event lower bound, actual approved/required slots and future state cannot be treated as missing quarantine',async()=>{
+    subject=await evidence(C,ep,p,'SUPPLIER_BUSINESS_LICENSE');factory=await evidence(C,ep,p,'MANUFACTURER_SC_LICENSE');
+    report=await evidence(C,ep,p,'BATCH_INSPECTION_REPORT',{approve:false});
+    H.ok(await C.post('PURCHASER',report.version+'/submit',{expectedRevision:'1'}));
+    requestBody=input(b,1000,'READY_OWNED_QUARANTINE',[subject.ref,factory.ref,report.ref]);
+    request=receive(await begin(C,b,requestBody),1,'SUBMITTED');
+    requestClock=n((await db.read(sql`SELECT created_ms FROM receipt_disposition WHERE id=${request.id}`))[0].created_ms);
+    H.ok(await C.post('ADMIN',report.version+'/approve',{expectedRevision:'2'},u(),'MINI'));
+    reportClock=n((await db.read(sql`SELECT occurred_ms FROM evidence_event WHERE record_id=${report.ref.recordId} AND operation='APPROVED'`))[0].occurred_ms);
+    assert(reportClock>requestClock);
+    const old=await allCounts(db);trusted=Number(reportClock-1n);
+    await denied(change('WAREHOUSE','SUBMITTED',b,undefined,requestBody),404);
+    await denied(change('ADMIN','QUALITY_REVIEWED',b,request.id,qualityBody(1)),422);
+    assert.deepEqual(await allCounts(db),old);
+    // Direct DB reference insertion at an otherwise valid chronological request,
+    // before the selected actual version's last event, must fail at statement time.
+    await rejectInvariant(async tx=>{
+      const did=u();
+      await tx.execute(sql`INSERT INTO receipt_disposition(id,org_id,project_id,warehouse_id,receipt_id,receipt_content_version,split_id,sku_id,maker_id,qty_e3,target,policy_version,rejection_reason,created_ms,initial_version,initial_operation)
+        VALUES(${did},${p.org},${b.project},${b.warehouse},${b.id},${BigInt(b.cv)},${b.split.splitId},${p.sku.k1},${p.user.WAREHOUSE},100,'READY_OWNED_QUARANTINE',1,NULL,${reportClock-1n},1,'SUBMITTED')`);
+      await tx.execute(sql`INSERT INTO receipt_disposition_report_ref(org_id,project_id,disposition_id,slot,record_id,evidence_version)
+        VALUES(${p.org},${b.project},${did},'BATCH_INSPECTION_REPORT',${report.ref.recordId},1)`);
+    });
+    // Actual current material IDs valid for the day, but real event millisecond
+    // is later than the forged chronological parent. The sealed event must fail.
+    const documents=[subject,factory,report],details=[];
+    for(const doc of documents){
+      const r=(await db.read(sql`SELECT v.attachment_id,v.maker_id,e.revision FROM evidence_version v JOIN evidence_event e ON e.org_id=v.org_id AND e.project_id=v.project_id AND e.record_id=v.record_id AND e.version=v.version
+        WHERE v.record_id=${doc.ref.recordId} AND v.version=1 AND e.after_state='APPROVED'`))[0];
+      details.push({doc,r});
+    }
+    await rejectInvariant(async tx=>{
+      for(const {doc,r} of details)await tx.execute(sql`INSERT INTO receipt_disposition_evidence_check(org_id,project_id,disposition_id,event_version,slot,actor_id,operation,outcome,checked_day,record_id,evidence_version,evidence_revision,attachment_id,uploader_id)
+       VALUES(${p.org},${b.project},${request.id},2,${doc.slot},${p.user.ADMIN},'QUALITY_REVIEWED','CURRENT_APPROVED_VERIFIED',${day()},${doc.ref.recordId},1,${n(r.revision)},${r.attachment_id},${r.maker_id})`);
+      await tx.execute(sql`INSERT INTO receipt_disposition_event(org_id,project_id,disposition_id,event_version,actor_id,operation,reason,physical_check,hold_batch,hold_days,occurred_ms,request_id)
+        VALUES(${p.org},${b.project},${request.id},2,${p.user.ADMIN},'QUALITY_REVIEWED',NULL,'CHECKED_NO_BLOCKING_PHYSICAL_DEFECT',0,1,${reportClock-1n},${u()})`);
+    });
+    assert.deepEqual(await allCounts(db),old);
+  });
+  await t.test('[示例] R2 actual title creation lower bound and same-day lock-out rollback, final read and historical receipts unchanged',async()=>{
+    title=await upload(C,ep,p);
+    titleClock=n((await db.read(sql`SELECT created_ms FROM attachment WHERE id=${title.id}`))[0].created_ms);
+    assert(titleClock>reportClock&&titleClock>requestClock);
+    const initial=await allCounts(db),finance=financeBody(1,title);
+    trusted=Number(titleClock-1n);
+    await denied(change('FINANCE','FINANCE_REVIEWED',b,request.id,finance),422);
+    const actual=(await db.read(sql`SELECT uploader_id FROM attachment WHERE id=${title.id}`))[0];
+    await rejectInvariant(async tx=>{
+      await tx.execute(sql`INSERT INTO receipt_disposition_title_proof(org_id,project_id,disposition_id,event_version,actor_id,operation,proof_kind,proof_ref,attachment_id,uploader_id,cost_basis,confirmed)
+        VALUES(${p.org},${b.project},${request.id},2,${p.user.FINANCE},'FINANCE_REVIEWED','SIGNED_DELIVERY_ACCEPTANCE','EXAMPLE-TIME',${title.id},${actual.uploader_id},'GROSS_CENTS',1)`);
+      await tx.execute(sql`INSERT INTO receipt_disposition_event(org_id,project_id,disposition_id,event_version,actor_id,operation,reason,physical_check,hold_batch,hold_days,occurred_ms,request_id)
+        VALUES(${p.org},${b.project},${request.id},2,${p.user.FINANCE},'FINANCE_REVIEWED',NULL,NULL,NULL,NULL,${titleClock-1n},${u()})`);
+    });
+    assert.deepEqual(await allCounts(db),initial);
+    const proto=Object.getPrototypeOf(store),real=proto.readVerified;
+    let hit=false;
+    try{
+      trusted=Number(stamp())+1000;
+      proto.readVerified=async function(...args){const bytes=await real.apply(this,args);if(this===store&&!hit){hit=true;trusted-=1;}return bytes;};
+      await denied(change('FINANCE','FINANCE_REVIEWED',b,request.id,finance,financeKey),409);assert(hit);
+    }finally{proto.readVerified=real;}
+    assert.deepEqual(await allCounts(db),initial);
+    trusted=Number(stamp())+1000;
+    assert.equal((await change('FINANCE','FINANCE_REVIEWED',b,request.id,finance,financeKey)).event,'FINANCE_REVIEWED');
+    trusted+=1;
+    assert.equal((await change('ADMIN','QUALITY_REVIEWED',b,request.id,qualityBody(2))).event,'QUALITY_REVIEWED');
+    const preFinal=await allCounts(db);hit=false;
+    try{
+      trusted+=1000;
+      proto.readVerified=async function(...args){const bytes=await real.apply(this,args);if(this===store&&!hit){hit=true;trusted-=1;}return bytes;};
+      await denied(change('OWNER','APPROVED',b,request.id,{expectedVersion:'3'},finalKey),409);assert(hit);
+    }finally{proto.readVerified=real;}
+    assert.deepEqual(await allCounts(db),preFinal);
+    trusted+=1000;
+    const confirmed=await change('OWNER','APPROVED',b,request.id,{expectedVersion:'3'},finalKey);assert.equal(confirmed.version,'4');
+    const historical=await allCounts(db);
+    trusted=Number(firstApproval-1n);
+    assert.equal((await change('FINANCE','FINANCE_REVIEWED',b,request.id,finance,financeKey)).replayed,true);
+    assert.equal((await change('OWNER','APPROVED',b,request.id,{expectedVersion:'3'},finalKey)).replayed,true);
+    const d=await service.list(session('OWNER'),b.project,b.warehouse,1,'',request.id);
+    assert.equal(d.status,'APPROVED');assert.equal(d.currentReadinessNotEvaluated,true);
+    assert.deepEqual(await allCounts(db),historical);
+    assert.equal((await service.source(session('ADMIN'),b.project,b.warehouse,b.id)).splits[0].remainingTemporaryBaseQtyE3,'5000');
+    assert.deepEqual(await ledger(db),oldLedger);
   });
 }
