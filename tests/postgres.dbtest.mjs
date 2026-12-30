@@ -67,3 +67,6 @@ test('PostgreSQL populated 14→15 retains actual GR/AP, scoped role sessions an
 import {runFefoSuite,runFefoUpgrade} from './core/fefo-suite.mjs';
 test('PostgreSQL actual OA014-B scoped current quality and FEFO candidate reads',async t=>runFefoSuite(t,await createPostgresFixture()));
 test('PostgreSQL actual populated 14→15 read eligibility and unchanged V3 restore',async t=>runFefoUpgrade(t,await createPostgresFixture({throughGoodsReceiptPosting:true}),createPostgresFixture));
+
+import {runSalesSuite} from './core/sales-order-suite.mjs';
+test('PostgreSQL 016 manual sales source, independent approvals and zero fulfillment/financial side effects',async t=>runSalesSuite(t,await createPostgresFixture()));

@@ -42,7 +42,7 @@ export async function runGradeSuite(t,fixture){
  t.after(async()=>{try{if(ep)await ep.app.close();}finally{await fixture.close();}});
  await t.test('[示例] 015 fresh exact history, no grade defaults, six actions and six real roles Web/Mini',async()=>{
   const history=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-  assert.equal(history.length,15);assert.equal(history[14].migration_name,'20261230001500_core_customer_grade');assert.equal(history[13].migration_name,'20261230001400_core_goods_receipt_posting');
+  assert.equal(history.length,16);assert.equal(history[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(history[14].migration_name,'20261230001500_core_customer_grade');assert.equal(history[13].migration_name,'20261230001400_core_goods_receipt_posting');
   assert.deepEqual(await counts(db),Array(8).fill(0n));
   assert.deepEqual(ACTION_CODES.filter(gradeAction).sort(),['customer.grade.assignment.read','customer.grade.assignment.request','customer.grade.assignment.review','customer.grade.catalog.read','customer.grade.catalog.request','customer.grade.catalog.review']);
   assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(r=>r.code),[...ACTION_CODES].sort());
@@ -405,7 +405,7 @@ export async function runGradeUpgrade(t,fixture,createFixture){
   assert.deepEqual(newManifest.objects,oldManifest.objects);assert.deepEqual(newManifest.bindings,oldManifest.bindings);assert.deepEqual(newManifest.titleProofBindings,oldManifest.titleProofBindings);
   oldTarget=await createFixture({throughGoodsReceiptPosting:true});await H.seed(oldTarget.db,p);
   await assert.rejects(restoreEvidenceFixture(db,store,oldTarget.db,oldTarget.evidenceStore,newManifest,CONFIRM));
-  target=await createFixture();await H.seed(target.db,p);await H.credentials(target.db,p,['OWNER','DUAL','PURCHASER','WAREHOUSE']);
+  target=await createFixture({throughGrade:true});await H.seed(target.db,p);await H.credentials(target.db,p,['OWNER','DUAL','PURCHASER','WAREHOUSE']);
   await D.cloneEvidenceReferences(db,target.db);
   targetEp=await H.endpoint(AuthSessions.fixture(target.db,CONFIRM,randomBytes(32)),target.evidenceStore);
   const tt={};await D.login(targetEp,p,tt,['OWNER','DUAL','PURCHASER','WAREHOUSE']);const T=D.clients(targetEp,tt);
@@ -414,5 +414,32 @@ export async function runGradeUpgrade(t,fixture,createFixture){
   assert.deepEqual(await restoreEvidenceFixture(db,store,target.db,target.evidenceStore,newManifest,CONFIRM),{missingIds:[],corruptIds:[],orphanKeys:[]});
   assert.deepEqual(await buildEvidenceManifest(target.db,target.evidenceStore,CONFIRM),newManifest);
   assert.deepEqual(await buildEvidenceManifest(db,store,CONFIRM),newManifest);
+ });
+ await t.test('[示例] populated 15→16: real approved G1, GR/AP, old sales header, 6-role sessions, exact checksums and 15/16 V3 restore boundaries',async()=>{
+  const so='/api/v1/core/projects/'+p.project.p1+'/sales-orders';
+  await H.expect(C.get('OWNER',so),404);
+  const g=H.ok(await C.post('OWNER',BASE+'/requests',create('EX_UPGRADE16')));
+  H.ok(await review(C,'DUAL',BASE+'/requests',g,'0'));
+  const cr=H.ok(await C.post('OWNER',path(p.project.p1,ids.c)+'/grade-requests',assign(g.gradeId)));
+  H.ok(await review(C,'DUAL',path(p.project.p1,ids.c)+'/grade-requests',cr,'0'));
+  const legacyId=u();await db.transaction(tx=>tx.execute(sql`INSERT INTO doc_header(id,org_id,project_id,doc_type,doc_no,status,version,maker_id,approver_id) VALUES(${legacyId},${p.org},${p.project.p1},'SALES_ORDER','EX-LEGACY-S1','DRAFT',1,${p.user.SALESPERSON},NULL)`));
+  const h=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`),all=[...new Set([...retained,...NEW,'app_user','employee_credential','auth_session','auth_audit_event','login_rate_bucket'])],before=await snapshot(db,all);
+  await fixture.migrate({});const after=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);
+  assert.equal(after.length,16);assert.deepEqual(after.slice(0,15),h);assert.equal(after[15].migration_name,'20261230001600_core_manual_sales_order');
+  assert.deepEqual(await snapshot(db,all),before);
+  assert.deepEqual(await snapshot(db,['sales_order','sales_order_event','sales_order_command']),[[],[],[]]);assert.equal(H.ok(await C.get('OWNER',so)).total,'0');await H.expect(C.get('OWNER',so+'/'+legacyId),404);
+  for(const role of ROLE_CODES)for(const channel of ['WEB','MINI'])assert.equal(H.ok(await C.get(role,'/api/v1/auth/'+channel.toLowerCase()+'/me',channel)).userId,p.user[role]);
+  const m=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(m.format,'XPH_EVIDENCE_V3');assert.equal(m.schema.length,16);assert.deepEqual(m.objects,newManifest.objects);assert.deepEqual(m.titleProofBindings,newManifest.titleProofBindings);
+  await assert.rejects(restoreEvidenceFixture(db,store,target.db,target.evidenceStore,m,CONFIRM));await assert.rejects(restoreEvidenceFixture(target.db,target.evidenceStore,db,store,newManifest,CONFIRM));
+  const dst=await createFixture();let dep;
+  try{
+   await H.seed(dst.db,p);await H.credentials(dst.db,p,['OWNER','DUAL','PURCHASER','WAREHOUSE']);await D.cloneEvidenceReferences(db,dst.db);
+   dep=await H.endpoint(AuthSessions.fixture(dst.db,CONFIRM,randomBytes(32)),dst.evidenceStore);const tt={};await D.login(dep,p,tt,['OWNER','DUAL','PURCHASER','WAREHOUSE']);const T=D.clients(dep,tt);
+   await D.approvePolicy(T,p);const po=await D.approvedPo(T,p,p.project.p1,p.warehouse.w1,'10000'),arr=await D.arrival(T,p,po,'10000','10000','0');
+   await D.cloneTitleReference(db,dst.db,m.titleProofBindings[0],arr);
+   await assert.rejects(restoreEvidenceFixture(target.db,target.evidenceStore,dst.db,dst.evidenceStore,newManifest,CONFIRM)); // destination is empty, only schema differs
+   assert.deepEqual(await restoreEvidenceFixture(db,store,dst.db,dst.evidenceStore,m,CONFIRM),{missingIds:[],corruptIds:[],orphanKeys:[]});
+   assert.deepEqual(await buildEvidenceManifest(dst.db,dst.evidenceStore,CONFIRM),m);
+  }finally{try{if(dep)await dep.app.close();}finally{await dst.close();}}
  });
 }
