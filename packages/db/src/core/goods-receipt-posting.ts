@@ -55,9 +55,16 @@ async function postedDisposition(tx:Transaction,w:Scope,did:string):Promise<bigi
   return n((await tx.query(sql`SELECT COALESCE(SUM(g.qty_e3),0) AS n FROM goods_receipt g JOIN posting_event ep ON ep.org_id=g.org_id AND ep.project_id=g.project_id AND ep.id=g.posting_id AND ep.event_kind=${KIND}
     WHERE g.org_id=${w.orgId} AND g.project_id=${w.projectId} AND g.warehouse_id=${w.warehouseId} AND g.disposition_id=${did}`))[0]??{},'n');
 }
-async function postedPO(tx:Transaction,w:Scope,po:{poId:string;poVersion:bigint;poLineId:string}):Promise<bigint>{
-  return n((await tx.query(sql`SELECT COALESCE(SUM(g.qty_e3),0) AS n FROM goods_receipt g JOIN posting_event ep ON ep.org_id=g.org_id AND ep.project_id=g.project_id AND ep.id=g.posting_id AND ep.event_kind=${KIND}
-    WHERE g.org_id=${w.orgId} AND g.project_id=${w.projectId} AND g.po_id=${po.poId} AND g.po_content_version=${po.poVersion} AND g.po_line_id=${po.poLineId}`))[0]??{},'n');
+async function postedPO(tx:Transaction,w:Scope,po:{poId:string;poVersion:bigint;poLineId:string}){
+  // All earlier allocations of this exact approved PO line are causal facts.
+  // A later request cannot use their cumulative quantity and backdate its costs.
+  const r=(await tx.query(sql`SELECT COALESCE(SUM(g.qty_e3),0) AS n,MAX(g.posted_ms) AS max_ms,MAX(g.post_day) AS max_day
+    FROM goods_receipt g JOIN posting_event ep ON ep.org_id=g.org_id AND ep.project_id=g.project_id AND ep.id=g.posting_id AND ep.event_kind=${KIND}
+      AND ep.posted_at=g.posted_at AND ep.business_day=g.post_day
+    WHERE g.org_id=${w.orgId} AND g.project_id=${w.projectId} AND g.po_id=${po.poId} AND g.po_content_version=${po.poVersion} AND g.po_line_id=${po.poLineId}`))[0]??{};
+  const qty=n(r,'n'),lastMs=r.max_ms===null?null:n(r,'max_ms'),lastDay=r.max_day===null?null:str(r.max_day);
+  if((lastMs===null)!==(lastDay===null)||(qty===0n)!==(lastMs===null))throw new Error('Invalid sealed goods source time');
+  return {qty,lastMs,lastDay};
 }
 function receipt(r:Row,replayed:boolean){return {postingId:id(r.posting_id),receiptId:id(r.id),layerId:id(r.layer_id),qtyE3:n(r,'qty_e3').toString(),bucket:d2enum(r.bucket,BUCKETS),actualPostedAt:str(r.posted_at),replayed};}
 type Result=ReturnType<typeof receipt>;
@@ -78,12 +85,13 @@ async function prepare(tx:Transaction,s:AuthenticatedSubject,w:Scope,c:PostComma
   if(i.approval!==c.approval)d2fail(409);
   const before=await postedDisposition(tx,w,c.id);if(before!==c.expectedPosted)d2fail(409);
   if(before>i.qty||c.qty>i.qty-before)d2fail(422);
-  const current=await revalidateGoodsReceiptSource(tx,w,c.id,c.approval,now),sourceBefore=await postedPO(tx,w,current.po);
+  const current=await revalidateGoodsReceiptSource(tx,w,c.id,c.approval,now),priorSource=await postedPO(tx,w,current.po);
+  if(priorSource.lastMs!==null&&priorSource.lastDay!==null&&(priorSource.lastMs>now.ms||priorSource.lastDay>now.day))d2fail(422);
   if(current.d.qty!==i.qty||current.final.actorId!==i.approverId||current.d.makerId!==i.makerId)throw new Error('Invalid goods source identity');
   let allocated:ReturnType<typeof allocateGoodsReceipt>;
-  try{allocated=allocateGoodsReceipt({approvedQty:current.po.baseQty,gross:current.s.gross,net:current.s.net,tax:current.s.tax,previousQty:sourceBefore,qty:c.qty,basis:current.proof.basis});}
+  try{allocated=allocateGoodsReceipt({approvedQty:current.po.baseQty,gross:current.s.gross,net:current.s.net,tax:current.s.tax,previousQty:priorSource.qty,qty:c.qty,basis:current.proof.basis});}
   catch(e){if(e instanceof GoodsAllocationError)d2fail(422);throw e;}
-  return {kind:'PLAN' as const,w,c,i,h,current,allocated,before,now,actorId:s.userId,bucket:(i.target==='READY_OWNED_QUALIFIED'?'QUALIFIED':'QUARANTINE') as Bucket};
+  return {kind:'PLAN' as const,w,c,i,h,current,allocated,before,priorSource,now,actorId:s.userId,bucket:(i.target==='READY_OWNED_QUALIFIED'?'QUALIFIED':'QUARANTINE') as Bucket};
 }
 type Plan=Extract<Awaited<ReturnType<typeof prepare>>,{kind:'PLAN'}>;
 function comparable(p:Plan){return d2json({...p,now:{day:p.now.day}});}

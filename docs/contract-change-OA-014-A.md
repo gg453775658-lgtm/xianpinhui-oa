@@ -25,3 +25,6 @@ GROSS明确策略：借应库存 INTERNAL INVENTORY_ASSET g，贷AP g；NET明�
 
 ## 5. 升级与真实验收约束
 原1–13 SQL与历史版本逐checksum保持；throughReceiptDisposition精确1–13，原throughReceiptArrival默认到13不漂，新throughReceiptDisposition→14。精确附件清单8..14实际已完成migration name与本机checksum；8仍V1、9–12 V2、13–14 V3直接产权引用算法不变（本包只间接引用，不创造第二附件绑定），同schema恢复、13↔14拒、保源不改。此仅隔离原件参考恢复测试，不是真实完整DB切换。合成金样A10×2/B10×3/C5×1（C真实[示例]合规策略允许缺批报告隔离且货权已审核）目标25单位/5500分/AP5500分，20合格历史桶/5隔离历史桶。实际双言真实请求、原账保全、无现金或税控，精确测试结果见实际CI与同SHA独立审查/tester。所有正常失败、竞争、权限、文件完整性、时钟和数学约束均按原真实状态拒绝/回滚。OA014-B真实可售判定、FEFO、预留和出库，OA017应付期限、核销等另审批；该包无前端设计或上线。
+
+## R2 定点复审修复
+同一真实批准PO源行累计分摊既取已封口且posting事件id/范围/kind/真实posted_at/business_day一致的SUM，也取实际MAX(posted_ms)/MAX(post_day)。首次与锁外最终真实可信时点不得早于任一真实前序（同毫秒可；无先单null不推断公司全局时钟），原初末同日/单调与历史精确回执优先不变。同D2和同PO异D2、同日1毫秒或跨Shanghai日回拨均不可按未来累计分摊；双方言源代际序列中最终封口也硬拒真实未来前序。库存固定最小正向标志 `notFoodSafetyCertification:true` 随原 `currentSellabilityNotEvaluated:true` 返回，真实Owner/Finance/Warehouse双端，成本原字段隔离不改。真实[示例]内部时钟、同源两处分及数据库硬封口专项验收，不更改机器时钟、不提供客户端时间入口。

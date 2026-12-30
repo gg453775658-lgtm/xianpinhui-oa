@@ -126,10 +126,13 @@ export async function runGoodsSuite(t,fixture,createFixture){
     const prior=await snapshot(db,OLD);for(let i=0;i<old.length;i++)for(const row of old[i])assert(prior[i].includes(row));
     const source=H.ok(await C.get('WAREHOUSE',sources+'/'+A.id));assert.equal(source.postedQtyE3,'10000');assert.equal(source.remainingQtyE3,'0');
     const last=H.ok(await C.get('WAREHOUSE',receipts+'/'+gotA.receiptId));noMoney(last);
-    for(const r of ['OWNER','FINANCE','WAREHOUSE']){
-      const layer=H.ok(await C.get(r,layers+'/'+gotA.layerId,'MINI'));
-      assert.equal(layer.quantityE3,'10000');assert.equal(layer.currentSellabilityNotEvaluated,true);
-      if(r==='WAREHOUSE')assert(!('costCents' in layer));else assert.equal(layer.costCents,'2000');
+    for(const r of ['OWNER','FINANCE','WAREHOUSE'])for(const ch of ['WEB','MINI']){
+      const detail=H.ok(await C.get(r,layers+'/'+gotA.layerId,ch)),list=H.ok(await C.get(r,layers,ch)),layer=list.items.find(x=>x.id===gotA.layerId);
+      assert(layer);
+      for(const row of [detail,layer]){
+        assert.equal(row.quantityE3,'10000');assert.equal(row.currentSellabilityNotEvaluated,true);assert.equal(row.notFoodSafetyCertification,true);
+        if(r==='WAREHOUSE')assert(!('costCents' in row));else assert.equal(row.costCents,'2000');
+      }
     }
     for(const r of ['ADMIN','PURCHASER','SALESPERSON','FOREIGN_OWNER'])await H.expect(C.get(r,layers+'/'+gotA.layerId),404);
     for(const r of ['OWNER','FINANCE']){const ap=H.ok(await C.get(r,payables,'MINI'));assert.equal(ap.total,'3');assert.equal(ap.items.reduce((z,x)=>z+BigInt(x.originalGrossCents),0n),5500n);assert(ap.items.every(x=>x.dueDate===null&&x.dueDateState==='UNCONFIRMED'&&x.paidCents==='0'));}
@@ -163,6 +166,68 @@ export async function runGoodsSuite(t,fixture,createFixture){
     try{await H.expect(C.post('DUAL',receipts,request(tinySource,1000)),503);assert.deepEqual(await snapshot(db,BOTH),before);}
     finally{await writeFile(path,bytes);}
     const result=H.ok(await C.post('DUAL',receipts,request(tinySource,1000)));await checkPosting(db,result,{qty_e3:1000,gross_cents:1,net_cents:1,cost_cents:1});
+  });
+  await t.test('[示例] R2 causal floor of actual sealed same-PO allocations: same-day and cross-day, DB seal and final lock-out',async()=>{
+    const batchNo='[示例]GR-causal-R2',order=await po(C,p,10000,20000),arr=await D.arrival(C,p,order,'10000','10000','0',{batchNo}),report=await D.evidence(C,ep,p,'BATCH_INSPECTION_REPORT',{extra:{batchNo}});
+    const a=await approve(C,arr,5000,'READY_OWNED_QUALIFIED',[...refs,report.ref],title,'2');
+    const b=await approve(C,arr,5000,'READY_OWNED_QUALIFIED',[...refs,report.ref],title,'2');
+    // A legitimate synthetic next-day trusted clock, still inside the actual
+    // approved policy and material periods. Never modify OS/client clocks.
+    const midnight=Date.parse(D.day(1)+'T00:00:00+08:00'),upper=midnight+2;
+    let now=upper;const service=new GoodsReceiptPosting(svc,store,()=>now);
+    const mini=r=>({channel:'MINI',token:tokens[r+':MINI']});
+    const post=(r,body,key=u())=>service.post(mini(r),p.project.p1,p.warehouse.w1,body,key,u());
+    const k=u(),firstBody=request(a,2000),first=await post('DUAL',firstBody,k);
+    await checkPosting(db,first,{qty_e3:2000,gross_cents:400});assert.equal(first.actualPostedAt,new Date(upper).toISOString());
+    const after=await snapshot(db,BOTH);
+    for(const earlier of [upper-1,midnight-1]){
+      now=earlier;
+      for(const [role,body] of [['DUAL',request(a,1000,2000)],['BUYER2',request(b,1000)]]){
+        await assert.rejects(post(role,body),e=>e.statusCode===422);assert.deepEqual(await snapshot(db,BOTH),after);
+      }
+      const replay=await post('DUAL',firstBody,k);assert.equal(replay.postingId,first.postingId);assert.equal(replay.replayed,true);
+      assert.deepEqual(await snapshot(db,BOTH),after);
+    }
+    // In this isolated test inject only a synthetic predecessor-time mismatch
+    // into an otherwise real authorized write, maintaining timestamp/child
+    // consistency; DB's actual cumulative-source seal must reject it.
+    now=upper+1;const normal=db.transaction;let wrote=false,quotaRefusal=false;
+    function alter(statement,replacements){
+      const names=statement.sqlite.slice(statement.sqlite.indexOf('(')+1,statement.sqlite.indexOf(')')).split(','),values=[...statement.values],parts=statement.sqlite.slice(statement.sqlite.indexOf('VALUES(')+7,statement.sqlite.lastIndexOf(')')).split(',').map(x=>x.trim());
+      for(const [key,value] of Object.entries(replacements)){const i=names.indexOf(key);assert(i>=0&&parts[i]==='?');const offset=parts.slice(0,i).filter(x=>x==='?').length;values[offset]=value;}
+      return {...statement,values};
+    }
+    const forgedTime=upper-1,forgedIso=new Date(forgedTime).toISOString();
+    try{
+      db.transaction=function(work){return normal.call(this,tx=>{
+        const execute=tx.execute;tx.execute=statement=>{
+          if(statement.sqlite.startsWith('INSERT INTO goods_receipt(')){wrote=true;return execute.call(tx,alter(statement,{posted_ms:BigInt(forgedTime),posted_at:forgedIso}));}
+          if(statement.sqlite.startsWith('INSERT INTO posting_event('))return execute.call(tx,alter(statement,{posted_at:forgedIso})).catch(e=>{quotaRefusal=String(e.message).includes('Invalid goods receipt allowance or exact allocation');throw e;});
+          return execute.call(tx,statement);
+        };
+        return work(tx);
+      });};
+      await assert.rejects(post('DUAL',request(a,1000,2000)));assert(wrote&&quotaRefusal);assert.deepEqual(await snapshot(db,BOTH),after);
+    }finally{db.transaction=normal;}
+    // Equality is valid. No default global clock floor or hidden cost reallocation.
+    now=upper;const equal=await post('DUAL',request(a,1000,2000));assert.equal(equal.actualPostedAt,first.actualPostedAt);
+    await checkPosting(db,equal,{qty_e3:1000,gross_cents:200});
+    // During the outer lock-free verification, another real same-line
+    // disposition posts at a later trusted moment on a separate DB handle.
+    // Distinct disposition CAS alone cannot detect this chronological dependency.
+    const nextSvc=new GoodsReceiptPosting(AuthSessions.fixture(fixture.fork(),CONFIRM,rate,()=>clock),store,()=>upper+1);
+    const proto=Object.getPrototypeOf(store),real=proto.readVerified;let hit=false,inner=null;
+    try{
+      proto.readVerified=async function(...args){const bytes=await real.apply(this,args);if(this===store&&!hit){hit=true;inner=await nextSvc.post(mini('BUYER2'),p.project.p1,p.warehouse.w1,request(a,2000,3000),u(),u());}return bytes;};
+      await assert.rejects(post('DUAL',request(b,2500)),e=>e.statusCode===422);
+      assert(hit&&inner);
+      const rows=await db.read(sql`SELECT qty_e3 FROM goods_receipt WHERE disposition_id=${b.id}`);assert.deepEqual(rows,[]);
+      await checkPosting(db,inner,{qty_e3:2000,gross_cents:400});
+    }finally{proto.readVerified=real;}
+    now=upper+1;const resumed=await post('BUYER2',request(b,5000));assert.equal(resumed.actualPostedAt,new Date(upper+1).toISOString());
+    await checkPosting(db,resumed,{qty_e3:5000,gross_cents:1000});
+    const posted=await db.read(sql`SELECT qty_e3,gross_cents FROM goods_receipt WHERE po_id=${order.id}`);
+    assert.equal(posted.reduce((z,x)=>z+n(x,'qty_e3'),0n),10000n);assert.equal(posted.reduce((z,x)=>z+n(x,'gross_cents'),0n),2000n);
   });
   await t.test('[示例] current four-party authorization, trusted time, two-handle CAS and DB seal fault containment',async()=>{
     const batchNo='[示例]GR-fault',order=await po(C,p,10000,20000),arr=await D.arrival(C,p,order,'10000','10000','0',{batchNo}),report=await D.evidence(C,ep,p,'BATCH_INSPECTION_REPORT',{extra:{batchNo}});
