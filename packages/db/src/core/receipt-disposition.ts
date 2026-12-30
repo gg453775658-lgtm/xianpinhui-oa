@@ -6,7 +6,7 @@ import {sql} from '../sql.js';
 import {fromRow,type Attachment} from './evidence-attachment.js';
 import {type EvidenceFixtureStore} from './evidence-storage.js';
 import {D2Error,d2fail,d2id,d2text,d2n,d2int,d2enum,d2object,d2key,d2moment,d2json,d2page,requireD2Schema,
-  POLICY_SLOTS,requiredSlots,policyCurrent,noLaterThan,readCurrentPolicy,type TrustedD2Moment,type CurrentPolicy,type PolicySlot,type CostBasis,type D2Session,type Row} from './compliance-rule.js';
+  POLICY_SLOTS,requiredSlots,policyCurrent,noLaterThan,readCurrentPolicy,readApprovedPolicyVersion,type TrustedD2Moment,type CurrentPolicy,type PolicySlot,type CostBasis,type D2Session,type Row} from './compliance-rule.js';
 
 export const DISPOSITION_TARGETS=Object.freeze(['REJECTED','READY_OWNED_QUARANTINE','READY_OWNED_QUALIFIED'] as const);
 export const DISPOSITION_REASONS=Object.freeze(['QUALITY_FAILED','TITLE_NOT_CONFIRMED','SOURCE_OR_POLICY_NOT_ACCEPTABLE','OTHER_REJECTION'] as const);
@@ -251,34 +251,97 @@ export async function revalidatePostedInventoryQuality(tx:Transaction,w:Scope,x:
       !noLaterThan(n(src,'po_approval_ms'),x.posted)||!noLaterThan(n(src,'captured_ms'),x.posted)||n(src,'po_approval_ms')>n(src,'captured_ms')||n(src,'captured_ms')>s.approvalMs)d2fail(503);
   if(s.manufacturerId!==null&&s.manufacturerId!==x.manufacturerId||s.batchNo!==null&&s.batchNo!==x.batchNo||
       s.productionDate!==null&&s.productionDate!==x.productionDate||s.expiry!==null&&s.expiry!==x.expiryExclusive)d2fail(503);
-  const history=d2json([d.id,d.policyVersion,d.events,s.receiptId,s.contentVersion,s.splitId,s.approvalMs,src]);
+  // Read the exact original approved policy, not the live head. Every normal
+  // ineligible outcome still depends on a coherent sealed historical chain.
+  // Later revocation, replacement, expiry or departure cannot rewrite it.
+  let historic:CurrentPolicy,history:string;
+  try{
+  const original=await readApprovedPolicyVersion(tx,{orgId:w.orgId,projectId:w.projectId,skuId:s.skuId},x.policyVersion);
+  if(!original||original.version!==x.policyVersion||original.state!=='ACTIVE'||original.approvedMs>d.createdMs||
+      d.events.some(e=>!policyCurrent(original,d2moment(()=>Number(e.ms)))))d2fail(503);
+  historic=original;
+  const slots=requiredSlots(historic),historicalRefs=await tx.query(sql`SELECT rr.slot,rr.record_id,rr.evidence_version,r.id AS bound_record,r.scope_kind,r.type,r.source_supplier_id,r.manufacturer_id,r.sku_id,r.batch_no,r.production_date,
+      ev.version AS bound_version,ev.attachment_id AS version_attachment,ev.maker_id AS version_maker,ev.issued_on,ev.valid_from,ev.end_exclusive,e0.occurred_ms AS version_created_ms,
+      a.id,a.org_id,a.project_id,a.uploader_id,a.object_key,a.sha256,a.byte_length,a.mime,a.created_ms,a.status,
+      (SELECT z.after_state FROM evidence_event z WHERE z.org_id=ev.org_id AND z.project_id=ev.project_id AND z.record_id=ev.record_id AND z.version=ev.version AND z.occurred_ms<=${d.createdMs} ORDER BY z.revision DESC LIMIT 1) AS state_at_reference
+    FROM receipt_disposition_report_ref rr
+    LEFT JOIN evidence_record r ON r.org_id=rr.org_id AND r.project_id=rr.project_id AND r.id=rr.record_id
+    LEFT JOIN evidence_version ev ON ev.org_id=rr.org_id AND ev.project_id=rr.project_id AND ev.record_id=rr.record_id AND ev.version=rr.evidence_version
+    LEFT JOIN evidence_event e0 ON e0.org_id=ev.org_id AND e0.project_id=ev.project_id AND e0.record_id=ev.record_id AND e0.version=ev.version AND e0.revision=ev.created_revision AND e0.operation='VERSION_CREATED'
+    LEFT JOIN attachment a ON a.org_id=ev.org_id AND a.project_id=ev.project_id AND a.id=ev.attachment_id AND a.uploader_id=ev.maker_id
+    WHERE rr.org_id=${w.orgId} AND rr.project_id=${w.projectId} AND rr.disposition_id=${d.id} ORDER BY rr.slot`);
+  const bound=new Map<PolicySlot,{recordId:string;version:bigint;descriptor:Attachment;row:Row}>();
+  for(const r of historicalRefs){
+    const slot=r.slot;
+    if(typeof slot!=='string'||!slots.includes(slot as PolicySlot)||bound.has(slot as PolicySlot)||r.bound_record!==r.record_id||
+        r.bound_version===null||n(r,'bound_version')!==n(r,'evidence_version')||typeof r.id!=='string'||r.id!==r.version_attachment||r.uploader_id!==r.version_maker||
+        r.org_id!==w.orgId||r.project_id!==w.projectId||!['SUBMITTED','APPROVED','REJECTED','REVOKED'].includes(String(r.state_at_reference))||r.version_created_ms===null||n(r,'created_ms')>n(r,'version_created_ms')||n(r,'version_created_ms')>d.createdMs||r.source_supplier_id!==s.supplierId)d2fail(503);
+    const actualScope=slot==='SUPPLIER_BUSINESS_LICENSE'?r.scope_kind==='SUPPLIER_SUBJECT'&&r.type==='BUSINESS_LICENSE'&&r.manufacturer_id===null&&r.sku_id===null&&r.batch_no===null&&r.production_date===null:
+      slot==='MANUFACTURER_BUSINESS_LICENSE'||slot==='MANUFACTURER_SC_LICENSE'?r.scope_kind==='MANUFACTURER_SUBJECT'&&r.type===(slot==='MANUFACTURER_SC_LICENSE'?'SC_LICENSE':'BUSINESS_LICENSE')&&r.manufacturer_id===s.manufacturerId&&r.sku_id===null&&r.batch_no===null&&r.production_date===null:
+      r.scope_kind==='PRODUCTION_BATCH'&&r.type===(slot==='BATCH_INSPECTION_REPORT'?'INSPECTION_REPORT':'CONFORMITY_CERTIFICATE')&&r.manufacturer_id===s.manufacturerId&&r.sku_id===s.skuId&&r.batch_no===s.batchNo&&r.production_date===s.productionDate;
+    if(!actualScope)d2fail(503);
+    bound.set(slot as PolicySlot,{recordId:id(r.record_id),version:n(r,'evidence_version'),descriptor:fromRow(r),row:r});
+  }
+  const sealed=await tx.query(sql`SELECT ec.event_version,ec.slot,ec.actor_id,ec.operation,ec.outcome,ec.checked_day,ec.record_id,ec.evidence_version,ec.evidence_revision,ec.attachment_id,ec.uploader_id,
+    ee.revision AS bound_revision,ee.occurred_ms AS evidence_approved_ms
+    FROM receipt_disposition_evidence_check ec
+    LEFT JOIN evidence_event ee ON ee.org_id=ec.org_id AND ee.project_id=ec.project_id AND ee.record_id=ec.record_id AND ee.version=ec.evidence_version AND ee.revision=ec.evidence_revision AND ee.operation='APPROVED' AND ee.after_state='APPROVED'
+    WHERE ec.org_id=${w.orgId} AND ec.project_id=${w.projectId} AND ec.disposition_id=${d.id} ORDER BY ec.event_version,ec.slot`);
+  if(sealed.length!==slots.length*2)d2fail(503);
+  const pair:unknown[]=[];
+  for(const e of [qevent,final]){
+    const dayAtReview=d2moment(()=>Number(e.ms)).day,group=sealed.filter(r=>n(r,'event_version')===e.version);
+    if(group.length!==slots.length)d2fail(503);
+    const normalized:unknown[]=[],missingSlots:PolicySlot[]=[];
+    for(const slot of slots){
+      const matches=group.filter(r=>r.slot===slot),r=matches[0],ref=bound.get(slot);
+      if(matches.length!==1||!r||r.actor_id!==e.actorId||r.operation!==e.operation||r.checked_day!==dayAtReview)d2fail(503);
+      if(r.outcome==='CURRENT_APPROVED_VERIFIED'){
+        if(!ref||r.record_id!==ref.recordId||r.evidence_version===null||n(r,'evidence_version')!==ref.version||r.evidence_revision===null||
+            r.attachment_id!==ref.descriptor.id||r.uploader_id!==ref.descriptor.uploaderId||r.bound_revision===null||n(r,'bound_revision')!==n(r,'evidence_revision')||
+            r.evidence_approved_ms===null||n(ref.row,'version_created_ms')>n(r,'evidence_approved_ms')||n(r,'evidence_approved_ms')>e.ms||
+            typeof ref.row.issued_on!=='string'||ref.row.issued_on>dayAtReview||typeof ref.row.valid_from!=='string'||ref.row.valid_from>dayAtReview||
+            typeof ref.row.end_exclusive!=='string'||ref.row.end_exclusive<=dayAtReview)d2fail(503);
+      }else if(r.outcome==='BATCH_REPORT_MISSING_OR_NOT_CURRENT_APPROVED'){
+        if(x.bucket!=='QUARANTINE'||historic.allowOwnedQuarantine!==true||!slot.startsWith('BATCH_')||
+            [r.record_id,r.evidence_version,r.evidence_revision,r.attachment_id,r.uploader_id,r.bound_revision,r.evidence_approved_ms].some(v=>v!==null))d2fail(503);
+        missingSlots.push(slot);
+      }else d2fail(503);
+      normalized.push([slot,r.outcome,r.record_id,r.evidence_version===null?null:n(r,'evidence_version'),r.evidence_revision===null?null:n(r,'evidence_revision'),r.attachment_id,r.uploader_id]);
+    }
+    const holdBatch=missingSlots.length>0,holdDays=s.expiry===null||civilDays(s.expiry,dayAtReview)<historic.minimumRemainingDays!;
+    if(e.holdBatch!==holdBatch||e.holdDays!==holdDays||x.bucket==='QUALIFIED'&&(holdBatch||holdDays)||
+        x.bucket==='QUARANTINE'&&(historic.allowOwnedQuarantine!==true||!holdBatch&&!holdDays))d2fail(503);
+    pair.push([normalized,holdBatch,holdDays]);
+  }
+  if(d2json(pair[0])!==d2json(pair[1]))d2fail(503);
+  const proofRows=await tx.query(sql`SELECT t.event_version,t.actor_id,t.operation,t.proof_kind,t.proof_ref,t.attachment_id AS title_attachment,t.uploader_id AS title_uploader,t.cost_basis,t.confirmed,
+    a.id,a.org_id,a.project_id,a.uploader_id,a.object_key,a.sha256,a.byte_length,a.mime,a.created_ms,a.status
+    FROM receipt_disposition_title_proof t LEFT JOIN attachment a ON a.org_id=t.org_id AND a.project_id=t.project_id AND a.id=t.attachment_id AND a.uploader_id=t.uploader_id
+    WHERE t.org_id=${w.orgId} AND t.project_id=${w.projectId} AND t.disposition_id=${d.id}`);
+  const pr=proofRows[0];
+  if(proofRows.length!==1||!pr||n(pr,'event_version')!==fevent.version||pr.actor_id!==fevent.actorId||pr.operation!=='FINANCE_REVIEWED'||
+      !TITLE_PROOF_KINDS.some(k=>k===pr.proof_kind)||typeof pr.proof_ref!=='string'||!pr.proof_ref||pr.cost_basis!==historic.costBasis||n(pr,'confirmed')!==1n||
+      pr.org_id!==w.orgId||pr.project_id!==w.projectId||typeof pr.id!=='string'||pr.id!==pr.title_attachment||pr.uploader_id!==pr.title_uploader||n(pr,'created_ms')>fevent.ms)d2fail(503);
+  const historicalTitle=fromRow(pr);
+  history=d2json([d.id,d.policyVersion,d.events,s.receiptId,s.contentVersion,s.splitId,s.approvalMs,src,historic,historicalRefs,pair,historicalTitle,pr.proof_kind,pr.proof_ref]);
+  }catch{
+    // No request input or authorization is evaluated inside this block: a malformed
+    // stored UUID/descriptor, missing association or unreadable history is one
+    // verification failure, never a client 400/404 or normal stock shortfall.
+    d2fail(503);
+  }
   const waiting=(reason:'QUARANTINE'|'EXPIRED'|'REVIEW_REQUIRED')=>({eligible:false as const,reason,history,files:[] as Attachment[],check:null});
   if(x.bucket==='QUARANTINE')return waiting('QUARANTINE');
   if(x.expiryExclusive<=now.day)return waiting('EXPIRED');
   if(!scopeCurrent||!noLaterThan(x.posted.ms,now)||s.identity!=='IDENTIFIED'||s.manufacturerId===null||s.batchNo===null||s.productionDate===null||s.expiry===null)return waiting('REVIEW_REQUIRED');
   // Only the same actual currently approved policy and same latest required
-  // evidence identities/versions are eligible. Never derive unsafe eligibility
-  // from historical approval or peek into a newer hidden draft.
+  // evidence identities/versions are eligible. Never peek into a newer draft.
   let p:CurrentPolicy;
   try{p=await current(tx,s,x.policyVersion,now);}
   catch(e){if(e instanceof D2Error&&[404,409,422].includes(e.statusCode))return waiting('REVIEW_REQUIRED');throw e;}
-  if(!noLaterThan(p.approvedMs,x.posted)||p.approvedMs>d.createdMs)return waiting('REVIEW_REQUIRED');
-  // The exact previously approved evidence check and title metadata must
-  // still have real immutable references. Their missing rows are structural
-  // faults rather than silently treating a once-verified file as absent.
-  const slots=requiredSlots(p),sealed=await tx.query(sql`SELECT ec.event_version,ec.slot,ec.outcome,ec.record_id,ec.evidence_version,ec.evidence_revision,ec.attachment_id,ec.uploader_id,
-    a.id AS material_id,a.created_ms AS material_created_ms,ev.version AS bound_version,ee.revision AS bound_revision,ee.occurred_ms AS evidence_approved_ms
-    FROM receipt_disposition_evidence_check ec
-    LEFT JOIN attachment a ON a.org_id=ec.org_id AND a.project_id=ec.project_id AND a.id=ec.attachment_id AND a.uploader_id=ec.uploader_id
-    LEFT JOIN evidence_version ev ON ev.org_id=ec.org_id AND ev.project_id=ec.project_id AND ev.record_id=ec.record_id AND ev.version=ec.evidence_version AND ev.attachment_id=ec.attachment_id AND ev.maker_id=ec.uploader_id
-    LEFT JOIN evidence_event ee ON ee.org_id=ec.org_id AND ee.project_id=ec.project_id AND ee.record_id=ec.record_id AND ee.version=ec.evidence_version AND ee.revision=ec.evidence_revision AND ee.after_state='APPROVED'
-    WHERE ec.org_id=${w.orgId} AND ec.project_id=${w.projectId} AND ec.disposition_id=${d.id}
-      AND ec.event_version IN (${qevent.version},${final.version})`);
-  if(sealed.length!==slots.length*2||[qevent,final].some(e=>slots.some(slot=>!sealed.some(r=>n(r,'event_version')===e.version&&r.slot===slot&&r.outcome==='CURRENT_APPROVED_VERIFIED'&&typeof r.material_id==='string'&&r.material_id===r.attachment_id&&r.bound_version!==null&&r.bound_revision!==null&&n(r,'material_created_ms')<=n(r,'evidence_approved_ms')&&n(r,'evidence_approved_ms')<=e.ms))))d2fail(503);
-  const proofRows=await tx.query(sql`SELECT t.event_version,t.actor_id,t.attachment_id,t.uploader_id,a.id AS material_id,a.created_ms AS material_created_ms
-    FROM receipt_disposition_title_proof t LEFT JOIN attachment a ON a.org_id=t.org_id AND a.project_id=t.project_id AND a.id=t.attachment_id AND a.uploader_id=t.uploader_id
-    WHERE t.org_id=${w.orgId} AND t.project_id=${w.projectId} AND t.disposition_id=${d.id}`);
-  if(proofRows.length!==1||!proofRows[0]||n(proofRows[0],'event_version')!==fevent.version||proofRows[0].actor_id!==fevent.actorId||typeof proofRows[0].material_id!=='string'||proofRows[0].material_id!==proofRows[0].attachment_id||n(proofRows[0],'material_created_ms')>fevent.ms)d2fail(503);
+  const policySignature=(v:CurrentPolicy)=>d2json([v.orgId,v.projectId,v.skuId,v.version,v.requestId,v.decisionId,v.approvedMs,v.state,v.requiredSupplierSubjectTypes,v.requiredManufacturerSubjectTypes,v.requiredBatchTypes,v.minimumRemainingDays,v.validUntilExclusive,v.allowOwnedQuarantine,v.costBasis]);
+  if(policySignature(p)!==policySignature(historic))d2fail(503);
   try{
     const q=await quality(tx,d,s,p,now);await previousQuality(tx,d,q);await previousQuality(tx,d,q,'APPROVED');
     const proof=await title(tx,d,p,null,now);

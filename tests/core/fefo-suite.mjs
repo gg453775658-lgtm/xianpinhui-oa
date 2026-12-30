@@ -41,6 +41,32 @@ async function disposition(C,a,qty,refs,title,target='READY_OWNED_QUALIFIED',pol
   return D.receive(await D.decide(C,a,d,'approve','OWNER',{expectedVersion:'3'},u(),'MINI'),4,'APPROVED');
 }
 const cmd=(d,qty,prev=0n)=>({dispositionId:d.id,expectedApprovalVersion:d.version,qtyE3:String(qty),expectedPostedQtyE3:String(prev)});
+/** [示例] Inject a missing or malformed *read adapter result* for one real
+ * historical association. No database write, constraint alteration or fake
+ * source is involved; the genuine business rows are preserved. */
+async function historicalFault(db,did,kind,work){
+  const selectors={policy:'SELECT q.*,v.version AS approved_version',ref:'SELECT rr.slot,rr.record_id,rr.evidence_version',check:'SELECT ec.event_version,ec.slot,ec.actor_id',title:'SELECT t.event_version,t.actor_id,t.operation,t.proof_kind',wrongRef:'SELECT rr.slot,rr.record_id,rr.evidence_version',wrongTitle:'SELECT t.event_version,t.actor_id,t.operation,t.proof_kind',badDescriptor:'SELECT t.event_version,t.actor_id,t.operation,t.proof_kind',otherProject:'SELECT rr.slot,rr.record_id,rr.evidence_version'};
+  const original=db.transaction;let hit=false;
+  try{
+    db.transaction=function(fn){return original.call(this,tx=>{
+      const query=tx.query;tx.query=async statement=>{
+        const rows=await query.call(tx,statement);
+        if(!statement.sqlite.startsWith(selectors[kind])||(kind!=='policy'&&!statement.values.includes(did)))return rows;
+        hit=true;
+        if(kind==='ref')return rows.filter(r=>r.slot!=='SUPPLIER_BUSINESS_LICENSE');
+        if(kind==='check')return rows.slice(1);
+        if(kind==='wrongRef')return rows.map(r=>r.slot==='BATCH_INSPECTION_REPORT'?{...r,sku_id:u()}:r);
+        if(kind==='badDescriptor')return rows.map(r=>({...r,id:'invalid',title_attachment:'invalid'}));
+        if(kind==='otherProject')return rows.map(r=>({...r,project_id:u()}));
+        if(kind==='wrongTitle')return rows.map(r=>({...r,confirmed:0n}));
+        return [];
+      };
+      return fn(tx);
+    });};
+    await work();assert(hit,'historical adapter fault must exercise the actual read');
+  }finally{db.transaction=original;}
+}
+
 async function setupMaterials(C,ep,p,project=p.project.p1){
   const supplier=await D.evidence(C,ep,p,'SUPPLIER_BUSINESS_LICENSE',{project}),factory=await D.evidence(C,ep,p,'MANUFACTURER_SC_LICENSE',{project}),title=await D.upload(C,ep,p,project);
   return {supplier,factory,title,refs:[supplier.ref,factory.ref]};
@@ -167,6 +193,65 @@ export async function runFefoSuite(t,fixture){
     }finally{db.transaction=original;}
     assert.deepEqual(await snapshot(db),before);
   });
+  await t.test('[示例] R2 immutable historical refs/checks/title verified before quarantine or expiry; real nullable missing batch is valid',async()=>{
+    const original=Object.getPrototypeOf(store).readVerified,proto=Object.getPrototypeOf(store);
+    let reads=0;
+    try{
+      proto.readVerified=async function(...args){if(this===store)reads++;return original.apply(this,args);};
+      assert.equal(H.ok(await C.get('WAREHOUSE',detail(got.Q.layerId))).reason,'QUARANTINE');assert.equal(reads,0);
+      const before=await snapshot(db);
+      const now=()=>Date.parse(D.day(10)+'T00:00:00+08:00'),expired=new FefoCandidates(svc,store,now);
+      assert.equal((await expired.eligibility(mini('DUAL'),proj,wid,got.B.layerId)).reason,'EXPIRED');assert.equal(reads,0);
+      for(const kind of ['policy','ref','check','title','wrongTitle','badDescriptor','otherProject']){
+        await historicalFault(db,Q.d.id,kind,async()=>{
+          await H.expect(C.get('WAREHOUSE',detail(got.Q.layerId),'MINI'),503);
+          const whole=await H.expect(C.get('WAREHOUSE',plan(1),'MINI'),503);assert(!Object.hasOwn(whole.data,'allocations'));safe(whole.data);
+        });
+        await historicalFault(db,B.d.id,kind,async()=>{
+          await assert.rejects(expired.eligibility(mini('DUAL'),proj,wid,got.B.layerId),e=>e.statusCode===503);
+        });
+        assert.equal(reads,0);assert.deepEqual(await snapshot(db),before);
+      }
+    }finally{proto.readVerified=original;}
+    // A second actual quarantine has an originally recorded but SUBMITTED
+    // batch version. Both historical check rows have the permitted five
+    // null references. That original recorded identity must still be intact,
+    // and later approval/revocation is not historical corruption or a release.
+    const tag='[示例]FEFO-R2-held-ref',po=await purchase(C,p,1000),a=await D.arrival(C,p,po,'1000','1000','0',{batchNo:tag,endDate:D.day(8)});
+    const report=await D.evidence(C,ep,p,'BATCH_INSPECTION_REPORT',{approve:false,extra:{batchNo:tag}});
+    H.ok(await C.post('PURCHASER',report.version+'/submit',{expectedRevision:'1'}));
+    const held=await disposition(C,a,1000,[...materials.refs,report.ref],materials.title,'READY_OWNED_QUARANTINE');
+    const posted=H.ok(await C.post('DUAL',src,cmd(held,1000),u(),'MINI'));
+    const heldRows=await db.read(sql`SELECT outcome,record_id,evidence_version,evidence_revision,attachment_id,uploader_id FROM receipt_disposition_evidence_check WHERE disposition_id=${held.id} AND slot='BATCH_INSPECTION_REPORT'`);
+    assert.equal(heldRows.length,2);assert(heldRows.every(r=>r.outcome==='BATCH_REPORT_MISSING_OR_NOT_CURRENT_APPROVED'&&[r.record_id,r.evidence_version,r.evidence_revision,r.attachment_id,r.uploader_id].every(v=>v===null)));
+    for(const step of [0,1,2]){
+      if(step===1)H.ok(await C.post('ADMIN',report.version+'/approve',{expectedRevision:'2'}));
+      if(step===2)H.ok(await C.post('ADMIN',report.version+'/revoke',{expectedRevision:'3',reason:'INVALIDATED'}));
+      const before=await snapshot(db);reads=0;
+      try{
+        proto.readVerified=async function(...args){if(this===store)reads++;return original.apply(this,args);};
+        assert.equal(H.ok(await C.get('WAREHOUSE',detail(posted.layerId))).reason,'QUARANTINE');assert.equal(reads,0);
+      }finally{proto.readVerified=original;}
+      await historicalFault(db,held.id,'wrongRef',async()=>{await H.expect(C.get('WAREHOUSE',detail(posted.layerId),'MINI'),503);await H.expect(C.get('WAREHOUSE',plan(1)),503);});
+      assert.deepEqual(await snapshot(db),before);
+    }
+  });
+  await t.test('[示例] historical quarantine on remaining days alone keeps every verified slot and reads no original',async()=>{
+    const batchNo='[示例]FEFO-R2-only-days',po=await purchase(C,p,1000),a=await D.arrival(C,p,po,'1000','1000','0',{batchNo,endDate:D.day(2)});
+    const report=await D.evidence(C,ep,p,'BATCH_INSPECTION_REPORT',{extra:{batchNo}});
+    const held=await disposition(C,a,1000,[...materials.refs,report.ref],materials.title,'READY_OWNED_QUARANTINE');
+    const posted=H.ok(await C.post('DUAL',src,cmd(held,1000),u(),'MINI'));
+    const events=await db.read(sql`SELECT hold_days,hold_batch FROM receipt_disposition_event WHERE disposition_id=${held.id} AND operation IN ('QUALITY_REVIEWED','APPROVED')`);
+    assert.equal(events.length,2);assert(events.every(e=>n(e.hold_days)===1n&&n(e.hold_batch)===0n));
+    const checks=await db.read(sql`SELECT outcome,record_id FROM receipt_disposition_evidence_check WHERE disposition_id=${held.id}`);
+    assert.equal(checks.length,6);assert(checks.every(r=>r.outcome==='CURRENT_APPROVED_VERIFIED'&&typeof r.record_id==='string'));
+    const before=await snapshot(db),proto=Object.getPrototypeOf(store),original=proto.readVerified;let reads=0;
+    try{
+      proto.readVerified=async function(...args){if(this===store)reads++;return original.apply(this,args);};
+      const out=H.ok(await C.get('WAREHOUSE',detail(posted.layerId),'MINI'));assert.equal(out.reason,'QUARANTINE');assert.equal(out.eligibility,'INELIGIBLE');safe(out);
+      assert.equal(reads,0);assert.deepEqual(await snapshot(db),before);
+    }finally{proto.readVerified=original;}
+  });
   await t.test('[示例] real exact signed-int64 inventory and 200/201 actual sealed layer boundary, no aggregate overflow',async()=>{
     const secondSku=p.sku.k2,secondUnit=p.unit.kg2;
     await D.approvePolicy(C,p,'0',{},secondSku);
@@ -204,11 +289,20 @@ export async function runFefoSuite(t,fixture){
     H.ok(await H.http(ep,'PATCH',link,{...C.head('OWNER','WEB',true),'idempotency-key':u()},{expectedVersion:'1',status:'INACTIVE'}));
     const inactive=H.ok(await C.get('WAREHOUSE',detail(got.A.layerId)));assert.equal(inactive.eligibility,'INELIGIBLE');assert.equal(inactive.reason,'REVIEW_REQUIRED');
     assert.deepEqual(H.ok(await C.get('WAREHOUSE',plan(1))).allocations,[]);
+    const inactiveBefore=await snapshot(db);
+    for(const kind of ['policy','ref','check','title'])await historicalFault(db,A.d.id,kind,async()=>{
+      await H.expect(C.get('WAREHOUSE',detail(got.A.layerId)),503);await H.expect(C.get('WAREHOUSE',plan(1),'MINI'),503);
+    });
+    assert.deepEqual(await snapshot(db),inactiveBefore);
     H.ok(await H.http(ep,'PATCH',link,{...C.head('OWNER','WEB',true),'idempotency-key':u()},{expectedVersion:'2',status:'ACTIVE'}));
     await D.approvePolicy(C,p,'1',{minimumRemainingDays:4});
     const stableBefore=await snapshot(db);
     assert.equal(H.ok(await C.get('WAREHOUSE',detail(got.A.layerId))).reason,'REVIEW_REQUIRED');
     const postChange=H.ok(await C.get('WAREHOUSE',plan(1)));assert.equal(postChange.status,'INSUFFICIENT');assert.deepEqual(postChange.allocations,[]);assert.deepEqual(await snapshot(db),stableBefore);
+    for(const kind of ['policy','ref','check','title'])await historicalFault(db,A.d.id,kind,async()=>{
+      await H.expect(C.get('WAREHOUSE',detail(got.A.layerId)),503);await H.expect(C.get('WAREHOUSE',plan(1),'MINI'),503);
+    });
+    assert.deepEqual(await snapshot(db),stableBefore);
   });
 }
 export async function runFefoUpgrade(t,fixture,createFixture){
