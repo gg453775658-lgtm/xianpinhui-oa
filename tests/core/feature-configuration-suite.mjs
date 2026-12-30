@@ -37,7 +37,7 @@ export async function runFeatureSuite(t,fixture){
   let C;
   await t.test('[示例] exact fresh 12 history, fixed catalogue and original actions, no configuration/user seed; pure public exports',async()=>{
     const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-    assert.equal(h.length,14);assert.equal(h[13].migration_name,'20261230001400_core_goods_receipt_posting');assert.equal(h[12].migration_name,'20261230001300_core_receipt_disposition');assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');assert.equal(h[9].migration_name,'20261230001000_core_purchase_order');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');
+    assert.equal(h.length,15);assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');assert.equal(h[13].migration_name,'20261230001400_core_goods_receipt_posting');assert.equal(h[12].migration_name,'20261230001300_core_receipt_disposition');assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');assert.equal(h[9].migration_name,'20261230001000_core_purchase_order');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');
     assert.deepEqual(await counts(db),Array(7).fill(0n));
     assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM app_user`))[0].n),0n);
     assert.deepEqual((await db.read(sql`SELECT key,zone,status,prerequisites_json FROM feature_catalog ORDER BY key`)).map(x=>({...x})),
@@ -278,7 +278,7 @@ export async function runFeatureUpgrade(t,fixture,createFixture){
     await ep.app.close();ep=null;
     snapBefore=await snapshot();assert(snapBefore.every(x=>x.length>0));
     oldUsers=await db.read(sql`SELECT * FROM app_user ORDER BY id`);oldActions=await db.read(sql`SELECT code FROM permission ORDER BY code`);oldEdges=await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`);
-    const oldExpected=ACTION_CODES.filter(x=>!x.startsWith('feature.config.')&&!x.startsWith('compliance.policy.')&&!x.startsWith('receipt.disposition.'));
+    const oldExpected=ACTION_CODES.filter(x=>!x.startsWith('feature.config.')&&!x.startsWith('compliance.policy.')&&!x.startsWith('receipt.disposition.')&&!x.startsWith('customer.grade.'));
     assert.deepEqual(oldActions.map(x=>x.code),[...oldExpected].sort());assert.deepEqual(oldEdges.map(x=>x.role_code+':'+x.permission_code),oldExpected.flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());
     manifest10=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(manifest10.format,'XPH_EVIDENCE_V2');assert.equal(manifest10.schema.length,10);assert.equal(manifest10.bindings.length,1);
     assert.deepEqual(await readFile(join(store.fixtureRootForTests(),manifest10.objects[0].objectKey)),pdf);
@@ -294,8 +294,8 @@ export async function runFeatureUpgrade(t,fixture,createFixture){
     const expected=oldUsers.map(x=>({...x,auth_version:db.dialect==='sqlite'?fieldBigInt(x.auth_version)+(ownerIds.has(x.id)?1n:0n):String(fieldBigInt(x.auth_version)+(ownerIds.has(x.id)?1n:0n))}));
     assert.deepEqual((await db.read(sql`SELECT * FROM app_user ORDER BY id`)).map(x=>({...x})),expected);
     assert.deepEqual(await snapshot(),snapBefore);assert.deepEqual(await counts(db),Array(7).fill(0n));
-    assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(x=>x.code),ACTION_CODES.filter(x=>!x.startsWith('compliance.policy.')&&!x.startsWith('receipt.disposition.')).sort());
-    assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(x=>x.role_code+':'+x.permission_code),ACTION_CODES.filter(x=>!x.startsWith('compliance.policy.')&&!x.startsWith('receipt.disposition.')).flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());
+    assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(x=>x.code),ACTION_CODES.filter(x=>!x.startsWith('compliance.policy.')&&!x.startsWith('receipt.disposition.')&&!x.startsWith('customer.grade.')).sort());
+    assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(x=>x.role_code+':'+x.permission_code),ACTION_CODES.filter(x=>!x.startsWith('compliance.policy.')&&!x.startsWith('receipt.disposition.')&&!x.startsWith('customer.grade.')).flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());
     await fixture.migrate();assert.deepEqual(await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`),h);
     assert.deepEqual((await db.read(sql`SELECT * FROM app_user ORDER BY id`)).map(x=>({...x})),expected);
     assert.deepEqual(await snapshot(),snapBefore);

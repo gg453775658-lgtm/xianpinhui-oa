@@ -3,11 +3,17 @@ export const ROLE_CODES = Object.freeze(["OWNER","FINANCE","ADMIN","WAREHOUSE","
 export type RoleCode = typeof ROLE_CODES[number];
 type Scope = 'ORG' | 'PROJECT' | 'PROJECT_WAREHOUSE';
 type Separation = 'NONE' | 'REVIEW' | 'POST';
-type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD' | 'FEATURE_CONFIG' | 'COMPLIANCE_RULE' | 'RECEIPT_DISPOSITION';
+type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD' | 'FEATURE_CONFIG' | 'COMPLIANCE_RULE' | 'RECEIPT_DISPOSITION' | 'GRADE_CATALOG' | 'GRADE_ASSIGNMENT';
 type ActionDefinition = Readonly<{
   scope: Scope; roles: readonly RoleCode[]; separation: Separation; own: boolean; profile: Profile;
 }>;
 const catalog = {
+  'customer.grade.catalog.read': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'GRADE_CATALOG' },
+  'customer.grade.catalog.request': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'NONE' },
+  'customer.grade.catalog.review': { scope: 'ORG', roles: ["OWNER"], separation: 'REVIEW', own: false, profile: 'NONE' },
+  'customer.grade.assignment.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE","SALESPERSON"], separation: 'NONE', own: false, profile: 'GRADE_ASSIGNMENT' },
+  'customer.grade.assignment.request': { scope: 'PROJECT', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'NONE' },
+  'customer.grade.assignment.review': { scope: 'PROJECT', roles: ["OWNER"], separation: 'REVIEW', own: false, profile: 'NONE' },
   'master.project.read': { scope: 'PROJECT', roles: ROLE_CODES, separation: 'NONE', own: false, profile: 'MASTER_PROJECT' },
   'master.customer.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE","SALESPERSON"], separation: 'NONE', own: false, profile: 'MASTER_CUSTOMER' },
   'master.project.maintain': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'MASTER_PROJECT_ADMIN' },

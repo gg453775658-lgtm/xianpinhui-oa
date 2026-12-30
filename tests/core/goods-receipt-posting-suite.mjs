@@ -85,7 +85,7 @@ export async function runGoodsSuite(t,fixture,createFixture){
   t.after(async()=>{try{if(ep)await ep.app.close();if(other)await other.app.close();for(const x of peers)await x.close();}finally{await fixture.close();}});
   await t.test('[示例] actual fresh14, exact catalog, six role two-channel sessions, genuine independent poster and no default policy',async()=>{
     const history=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-    assert.equal(history.length,14);assert.equal(history[13].migration_name,'20261230001400_core_goods_receipt_posting');
+    assert.equal(history.length,15);assert.equal(history[14].migration_name,'20261230001500_core_customer_grade');assert.equal(history[13].migration_name,'20261230001400_core_goods_receipt_posting');
     assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(r=>r.code),[...ACTION_CODES].sort());
     assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(r=>r.role_code+':'+r.permission_code),ACTION_CODES.flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());
     await H.seed(db,p);await addPoster(db,p,'DUAL');await addPoster(db,p,'BUYER2');await H.credentials(db,p);await H.seedPosting(db,p);old=await snapshot(db,OLD);
@@ -307,8 +307,8 @@ export async function runGoodsSuite(t,fixture,createFixture){
     if(db.dialect==='postgres')for(const tr of [...NEW,'doc_header','doc_line',...OLD])await assert.rejects(db.transaction(tx=>tx.execute(raw('TRUNCATE TABLE '+tr+' CASCADE'))));
     assert.deepEqual(await snapshot(db,BOTH),before);
   });
-  await t.test('[示例] exact 14 V3 title+report references retained; cross-schema mismatch fail closed',async()=>{
-    const m=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(m.format,'XPH_EVIDENCE_V3');assert.equal(m.schema.length,14);assert(m.titleProofBindings.some(x=>x.dispositionId===A.id&&x.attachmentId===title.id));assert(m.bindings.length>=5);
+  await t.test('[示例] exact 15 V3 title+report references retained; cross-schema mismatch fail closed',async()=>{
+    const m=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(m.format,'XPH_EVIDENCE_V3');assert.equal(m.schema.length,15);assert(m.titleProofBindings.some(x=>x.dispositionId===A.id&&x.attachmentId===title.id));assert(m.bindings.length>=5);
     const dst=await createFixture({throughReceiptDisposition:true});peers.push(dst);await H.seed(dst.db,p);
     await assert.rejects(restoreEvidenceFixture(db,store,dst.db,dst.evidenceStore,m,CONFIRM));
     assert.deepEqual(await buildEvidenceManifest(db,store,CONFIRM),m);
@@ -364,7 +364,7 @@ export async function runGoodsUpgrade(t,fixture,createFixture){
     // the already-restored 13 store. Reconstruct only actual approved reference
     // metadata in a new isolated 14 database, not a real business backup.
     await te.app.close();te=null;await target.close();target=null;
-    target=await createFixture();await H.seed(target.db,p);await H.credentials(target.db,p);await D.cloneEvidenceReferences(db,target.db);
+    target=await createFixture({throughGoodsReceiptPosting:true});await H.seed(target.db,p);await H.credentials(target.db,p);await D.cloneEvidenceReferences(db,target.db);
     te=await H.endpoint(AuthSessions.fixture(target.db,CONFIRM,randomBytes(32)),target.evidenceStore);const tt={};await D.login(te,p,tt,['OWNER','DUAL','PURCHASER','WAREHOUSE']);
     const T=D.clients(te,tt);await D.approvePolicy(T,p);const targetPo=await po(T,p,10000,20000),targetArrival=await D.arrival(T,p,targetPo,'10000','10000','0');
     await D.cloneTitleReference(db,target.db,now.titleProofBindings[0],targetArrival);

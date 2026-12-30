@@ -59,3 +59,7 @@ test('PostgreSQL actual R2 trusted causal clock bounds and stable historical rec
 import {runGoodsSuite,runGoodsUpgrade} from './core/goods-receipt-posting-suite.mjs';
 test('PostgreSQL actual OA014 goods receipt atomic posting plus real private ledger',async t=>runGoodsSuite(t,await createPostgresFixture(),createPostgresFixture));
 test('PostgreSQL actual populated 13→14 keeps actual independent approvals, V3 originals and existing sessions',async t=>runGoodsUpgrade(t,await createPostgresFixture({throughReceiptDisposition:true}),createPostgresFixture));
+
+import {runGradeSuite,runGradeUpgrade} from './core/customer-grade-suite.mjs';
+test('PostgreSQL actual 015 grade independent current role approvals',async t=>runGradeSuite(t,await createPostgresFixture()));
+test('PostgreSQL populated 14→15 retains actual GR/AP, scoped role sessions and V3 originals',async t=>runGradeUpgrade(t,await createPostgresFixture({throughGoodsReceiptPosting:true}),createPostgresFixture));
