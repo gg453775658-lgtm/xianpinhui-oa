@@ -3,6 +3,7 @@ datasource db {
   provider = "postgresql"
 }
 model Organization {
+  fc_req_org_fk_back FeatureFlagRequest[] @relation("fc_req_org_fk")
   id String @id
   code String @unique
   projects Project[]
@@ -150,6 +151,9 @@ model Warehouse {
   @@map("warehouse")
 }
 model AppUser {
+  fc_req_maker_fk_back FeatureFlagRequest[] @relation("fc_req_maker_fk")
+  fc_dec_reviewer_fk_back FeatureFlagDecision[] @relation("fc_dec_reviewer_fk")
+  fc_ev_actor_fk_back FeatureConfigEvent[] @relation("fc_ev_actor_fk")
   id String @id
   org_id String
   department_id String?
@@ -179,6 +183,7 @@ model AppUser {
   evidenceDownloadAudits EvidenceDownloadAudit[]
 }
 model Role {
+  fc_rr_role_fk_back FeatureFlagRequestRole[] @relation("fc_rr_role_fk")
   code String @id
   permissions RolePermission[]
   members UserRole[]
@@ -963,4 +968,135 @@ model PurchaseOrderCommand {
   @@id([org_id,project_id,actor_id,operation,idem_key])
   @@unique([org_id,project_id,header_id,header_version])
   @@map("purchase_order_command")
+}
+
+model FeatureCatalog {
+  key String @id(map:"fc_catalog_pk")
+  zone String
+  status String
+  prerequisites_json String?
+  fc_req_catalog_fk_back FeatureFlagRequest[] @relation("fc_req_catalog_fk")
+  @@map("feature_catalog")
+}
+
+model FeatureFlagRequest {
+  id String @id(map:"fc_f_request_pk")
+  org_id String
+  feature_key String
+  expected_version BigInt
+  state String
+  maker_id String
+  created_ms BigInt
+  role_count Int
+  request_operation String
+  event_id String
+  fc_req_org_fk Organization @relation("fc_req_org_fk",fields:[org_id],references:[id],onDelete:Restrict,onUpdate:Restrict,map:"fc_req_org_fk")
+  fc_req_catalog_fk FeatureCatalog @relation("fc_req_catalog_fk",fields:[feature_key],references:[key],onDelete:Restrict,onUpdate:Restrict,map:"fc_req_catalog_fk")
+  fc_req_maker_fk AppUser @relation("fc_req_maker_fk",fields:[org_id,maker_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"fc_req_maker_fk")
+  fc_req_event_fk FeatureConfigEvent @relation("fc_req_event_fk",fields:[org_id,feature_key,id,maker_id,request_operation,event_id],references:[org_id,feature_key,request_id,actor_id,operation,id],onDelete:NoAction,onUpdate:NoAction,map:"fc_req_event_fk")
+  fc_rr_req_fk_back FeatureFlagRequestRole[] @relation("fc_rr_req_fk")
+  fc_dec_req_fk_back FeatureFlagDecision[] @relation("fc_dec_req_fk")
+  fc_ev_req_fk_back FeatureConfigEvent[] @relation("fc_ev_req_fk")
+  @@unique([org_id,feature_key,id],map:"fc_req_scope_uk")
+  @@unique([org_id,feature_key,id,expected_version,maker_id],map:"fc_req_maker_uk")
+  @@map("feature_flag_request")
+}
+
+model FeatureFlagRequestRole {
+  org_id String
+  feature_key String
+  request_id String
+  role_code String
+  fc_rr_req_fk FeatureFlagRequest @relation("fc_rr_req_fk",fields:[org_id,feature_key,request_id],references:[org_id,feature_key,id],onDelete:NoAction,onUpdate:NoAction,map:"fc_rr_req_fk")
+  fc_rr_role_fk Role @relation("fc_rr_role_fk",fields:[role_code],references:[code],onDelete:Restrict,onUpdate:Restrict,map:"fc_rr_role_fk")
+  @@id([org_id,feature_key,request_id,role_code],map:"fc_f_request_role_pk")
+  @@map("feature_flag_request_role")
+}
+
+model FeatureFlagDecision {
+  id String @id(map:"fc_f_decision_pk")
+  org_id String
+  feature_key String
+  request_id String
+  expected_version BigInt
+  maker_id String
+  reviewer_id String
+  operation String
+  result_version BigInt?
+  reason String?
+  occurred_ms BigInt
+  event_id String
+  fc_dec_req_fk FeatureFlagRequest @relation("fc_dec_req_fk",fields:[org_id,feature_key,request_id,expected_version,maker_id],references:[org_id,feature_key,id,expected_version,maker_id],onDelete:Restrict,onUpdate:Restrict,map:"fc_dec_req_fk")
+  fc_dec_reviewer_fk AppUser @relation("fc_dec_reviewer_fk",fields:[org_id,reviewer_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"fc_dec_reviewer_fk")
+  fc_dec_event_fk FeatureConfigEvent @relation("fc_dec_event_fk",fields:[org_id,feature_key,request_id,reviewer_id,operation,event_id],references:[org_id,feature_key,request_id,actor_id,operation,id],onDelete:NoAction,onUpdate:NoAction,map:"fc_dec_event_fk")
+  fc_dec_rev_fk FeatureFlagRevision? @relation("fc_dec_rev_fk",fields:[org_id,feature_key,result_version,request_id,id],references:[org_id,feature_key,version,request_id,decision_id],onDelete:NoAction,onUpdate:NoAction,map:"fc_dec_rev_fk")
+  fc_rev_dec_fk_back FeatureFlagRevision[] @relation("fc_rev_dec_fk")
+  fc_ev_dec_fk_back FeatureConfigEvent[] @relation("fc_ev_dec_fk")
+  @@unique([org_id,feature_key,request_id],map:"fc_dec_req_uk")
+  @@unique([org_id,feature_key,request_id,id,result_version],map:"fc_dec_ver_uk")
+  @@unique([org_id,feature_key,request_id,id],map:"fc_dec_id_uk")
+  @@map("feature_flag_decision")
+}
+
+model FeatureFlagRevision {
+  org_id String
+  feature_key String
+  version BigInt
+  request_id String
+  decision_id String
+  state String
+  fc_rev_dec_fk FeatureFlagDecision @relation("fc_rev_dec_fk",fields:[org_id,feature_key,request_id,decision_id,version],references:[org_id,feature_key,request_id,id,result_version],onDelete:Restrict,onUpdate:Restrict,map:"fc_rev_dec_fk")
+  fc_dec_rev_fk_back FeatureFlagDecision[] @relation("fc_dec_rev_fk")
+  fc_flag_rev_fk_back FeatureFlag[] @relation("fc_flag_rev_fk")
+  @@id([org_id,feature_key,version],map:"fc_f_revision_pk")
+  @@unique([org_id,feature_key,version,request_id,decision_id],map:"fc_rev_dec_uk")
+  @@map("feature_flag_revision")
+}
+
+model FeatureFlag {
+  org_id String
+  feature_key String
+  version BigInt
+  fc_flag_rev_fk FeatureFlagRevision @relation("fc_flag_rev_fk",fields:[org_id,feature_key,version],references:[org_id,feature_key,version],onDelete:Restrict,onUpdate:Restrict,map:"fc_flag_rev_fk")
+  @@id([org_id,feature_key],map:"fc_flag_pk")
+  @@map("feature_flag")
+}
+
+model FeatureConfigEvent {
+  id String @id(map:"fc_c_event_pk")
+  org_id String
+  feature_key String
+  request_id String
+  actor_id String
+  operation String
+  expected_version BigInt
+  result_version BigInt?
+  decision_id String?
+  occurred_ms BigInt
+  fc_ev_req_fk FeatureFlagRequest @relation("fc_ev_req_fk",fields:[org_id,feature_key,request_id],references:[org_id,feature_key,id],onDelete:Restrict,onUpdate:Restrict,map:"fc_ev_req_fk")
+  fc_ev_actor_fk AppUser @relation("fc_ev_actor_fk",fields:[org_id,actor_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"fc_ev_actor_fk")
+  fc_ev_dec_fk FeatureFlagDecision? @relation("fc_ev_dec_fk",fields:[org_id,feature_key,request_id,decision_id],references:[org_id,feature_key,request_id,id],onDelete:Restrict,onUpdate:Restrict,map:"fc_ev_dec_fk")
+  fc_ev_cmd_fk FeatureConfigCommand @relation("fc_ev_cmd_fk",fields:[id],references:[event_id],onDelete:NoAction,onUpdate:NoAction,map:"fc_ev_cmd_fk")
+  fc_req_event_fk_back FeatureFlagRequest[] @relation("fc_req_event_fk")
+  fc_dec_event_fk_back FeatureFlagDecision[] @relation("fc_dec_event_fk")
+  fc_cmd_ev_fk_back FeatureConfigCommand[] @relation("fc_cmd_ev_fk")
+  @@unique([org_id,feature_key,request_id,actor_id,operation,id],map:"fc_event_obj_uk")
+  @@unique([org_id,feature_key,request_id,operation],map:"fc_event_op_uk")
+  @@map("feature_config_event")
+}
+
+model FeatureConfigCommand {
+  org_id String
+  feature_key String
+  request_id String
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  event_id String
+  fc_cmd_ev_fk FeatureConfigEvent @relation("fc_cmd_ev_fk",fields:[org_id,feature_key,request_id,actor_id,operation,event_id],references:[org_id,feature_key,request_id,actor_id,operation,id],onDelete:Restrict,onUpdate:Restrict,map:"fc_cmd_ev_fk")
+  fc_ev_cmd_fk_back FeatureConfigEvent? @relation("fc_ev_cmd_fk")
+  @@id([org_id,actor_id,operation,idem_key],map:"fc_c_command_pk")
+  @@unique([event_id],map:"fc_cmd_event_uk")
+  @@map("feature_config_command")
 }

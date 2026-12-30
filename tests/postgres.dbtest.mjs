@@ -42,3 +42,7 @@ test('PostgreSQL populated 00800 to 00900 preservation and true 8/9 attachment m
 import {runPurchaseSuite,runPurchaseUpgrade} from './core/purchase-order-suite.mjs';
 test('PostgreSQL actual 01000 purchase order immutable plan, exact price/tax and independent review',async t=>runPurchaseSuite(t,await createPostgresFixture()));
 test('PostgreSQL real populated 00900 to 01000 purchase migration, historic evidence/ledger and old six-role sessions',async t=>runPurchaseUpgrade(t,await createPostgresFixture({throughRegister:true}),createPostgresFixture));
+
+import {runFeatureSuite,runFeatureUpgrade} from './core/feature-configuration-suite.mjs';
+test('PostgreSQL actual 01100 disabled-only feature catalogue and independent current OWNER approvals',async t=>runFeatureSuite(t,await createPostgresFixture(),createPostgresFixture));
+test('PostgreSQL actual populated 01000 to 01100 migration, precise OWNER session revocation and evidence recovery',async t=>runFeatureUpgrade(t,await createPostgresFixture({throughPurchase:true}),createPostgresFixture));

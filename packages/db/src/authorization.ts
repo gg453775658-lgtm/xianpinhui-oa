@@ -1,6 +1,7 @@
 import { fieldBigInt, type Transaction } from './connection.js';
 import { sql } from './sql.js';
 import { parseInt64, formatInt64 } from '@xph/contracts';
+import {normalizeFeatureRoles} from '@xph/domain';
 import { definition, isRoleCode, type ActionCode, type RoleCode } from './role-catalog.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -90,6 +91,7 @@ function fieldsFor(profile:string,roles:readonly RoleCode[]):ReadonlySet<string>
     MASTER_PARTY_ADMIN:['id','orgId','supplierId','manufacturerId','code','name','status','version','channelStatus','channelVersion','channelValidFrom','channelValidUntilExclusive'],
     MASTER_WAREHOUSE:['id','orgId','warehouseId','projectId','projectKind','code','name','status','validFrom','validUntilExclusive','version','linkStatus','linkVersion','linkValidFrom','linkValidUntilExclusive'],
     MASTER_WAREHOUSE_ADMIN:['id','orgId','code','name','status','validFrom','validUntilExclusive','version'],
+    FEATURE_CONFIG:['key','zone','registryStatus','state','configVersion','configurable','canEnable','newEntryCandidate','actualAccess','completion','impact','explicitConfiguration','requestId','id','expectedVersion','makerId','requestedAt','decisionId','reviewerId','decidedAt','decision','reason','resultVersion'],
     EVIDENCE_RECORD:['id','projectId','scopeKind','type','supplierId','manufacturerId','skuId','batchNo','productionDate','version','revision','isLatestVersion','reviewState','dateState','documentNo','issuer','issuedOn','validFrom','endDate','endBoundary','endExclusive','applicableScope','attachmentId','attachmentMime','attachmentByteLength','attachmentSha256','makerId','createdAt','decidedBy','decidedAt','decisionReason','physicalIntegrityNotRechecked','notFoodSafetyApproval'],
     EVIDENCE_ATTACHMENT:['id','projectId','mime','byteLength','sha256','storedAt','status'],
     SUPPLIER:[...base,'supplierCode','supplierName','supplierId','manufacturerId','code','name','projectKind','linkStatus','linkVersion','linkValidFrom','linkValidUntilExclusive','channelStatus','channelVersion','channelValidFrom','channelValidUntilExclusive'],
@@ -177,6 +179,19 @@ export async function requireAccess(tx:Transaction,subject:AuthenticatedSubject,
   const grant=await authorize(tx,subject,request);
   if(!grant) throw new AuthorizationDenied();
   return grant;
+}
+
+/** Narrow a genuine same-transaction grant, never mint permissions from the
+ * whitelist. No feature runtime routes invoke this helper in 01100. */
+export function narrowAccess(tx:Transaction,grant:AccessGrant,allowedRoles:unknown):AccessGrant {
+  const internal=grants.get(grant),allowed=normalizeFeatureRoles(allowedRoles);
+  if(!internal||internal.tx!==tx||allowed===null)throw new AuthorizationDenied();
+  const eligible=grant.roles.filter(role=>allowed.includes(role));
+  if(!eligible.length)throw new AuthorizationDenied();
+  const fields=new Set([...fieldsFor(internal.profile,eligible)].filter(field=>internal.fields.has(field)));
+  const narrowed=Object.freeze({...grant,roles:Object.freeze(eligible)});
+  grants.set(narrowed,{...internal,fields});
+  return narrowed;
 }
 
 type Scalar=string|boolean|number|null;

@@ -3,7 +3,7 @@ export const ROLE_CODES = Object.freeze(["OWNER","FINANCE","ADMIN","WAREHOUSE","
 export type RoleCode = typeof ROLE_CODES[number];
 type Scope = 'ORG' | 'PROJECT' | 'PROJECT_WAREHOUSE';
 type Separation = 'NONE' | 'REVIEW' | 'POST';
-type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD';
+type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD' | 'FEATURE_CONFIG';
 type ActionDefinition = Readonly<{
   scope: Scope; roles: readonly RoleCode[]; separation: Separation; own: boolean; profile: Profile;
 }>;
@@ -59,6 +59,9 @@ const catalog = {
   'invoice.match': { scope: 'PROJECT', roles: ["FINANCE"], separation: 'POST', own: false, profile: 'NONE' },
   'project.ledger.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE"], separation: 'NONE', own: false, profile: 'LEDGER' },
   'audit.finance.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE"], separation: 'NONE', own: false, profile: 'AUDIT' },
+  'feature.config.read': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'FEATURE_CONFIG' },
+  'feature.config.request': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'NONE' },
+  'feature.config.review': { scope: 'ORG', roles: ["OWNER"], separation: 'REVIEW', own: false, profile: 'NONE' },
   'stock.receive': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'POST', own: false, profile: 'NONE' },
 } as const satisfies Record<string,ActionDefinition>;
 
