@@ -185,6 +185,11 @@ model AppUser {
   evidenceDownloadAudits EvidenceDownloadAudit[]
   rda_maker_fk_back ReceiptArrival[] @relation("rda_maker_fk")
   rda_event_actor_fk_back ReceiptArrivalEvent[] @relation("rda_event_actor_fk")
+  cr_req_maker_fk_back ComplianceRuleRequest[] @relation("cr_req_maker_fk")
+  cr_dec_reviewer_fk_back ComplianceRuleDecision[] @relation("cr_dec_reviewer_fk")
+  cr_ev_actor_fk_back ComplianceRuleEvent[] @relation("cr_ev_actor_fk")
+  rdp_maker_fk_back ReceiptDisposition[] @relation("rdp_maker_fk")
+  rdp_event_actor_fk_back ReceiptDispositionEvent[] @relation("rdp_event_actor_fk")
 }
 model Role {
   fc_rr_role_fk_back FeatureFlagRequestRole[] @relation("fc_rr_role_fk")
@@ -463,6 +468,7 @@ model ProjectSku {
   @@index([org_id,project_id,status,valid_from,valid_until_exclusive,sku_id],map: "project_sku_effective_idx")
   @@map("project_sku")
   evidenceRecords EvidenceRecord[]
+  cr_req_sku_fk_back ComplianceRuleRequest[] @relation("cr_req_sku_fk")
 }
 model SkuMasterAuditEvent {
   id String @id
@@ -701,6 +707,8 @@ model Attachment {
   @@map("attachment")
   evidenceVersions EvidenceVersion[]
   @@unique([org_id,project_id,id,uploader_id],map:"attachment_owner_identity_idx")
+  rdp_chk_attachment_fk_back ReceiptDispositionEvidenceCheck[] @relation("rdp_chk_attachment_fk")
+  rdp_title_attachment_fk_back ReceiptDispositionTitleProof[] @relation("rdp_title_attachment_fk")
 }
 model AttachmentAuditEvent {
   id String @id
@@ -786,6 +794,8 @@ model EvidenceVersion {
   @@index([org_id,project_id,attachment_id],map:"evidence_version_attachment_idx")
   @@map("evidence_version")
   rda_ref_version_fk_back ReceiptArrivalReportRef[] @relation("rda_ref_version_fk")
+  rdp_ref_version_fk_back ReceiptDispositionReportRef[] @relation("rdp_ref_version_fk")
+  rdp_chk_evidence_fk_back ReceiptDispositionEvidenceCheck[] @relation("rdp_chk_evidence_fk")
 }
 model EvidenceEvent {
   org_id String
@@ -810,6 +820,7 @@ model EvidenceEvent {
   @@index([org_id,project_id,record_id,version,revision],map:"evidence_event_version_revision_idx")
   @@map("evidence_event")
   rda_ref_event_fk_back ReceiptArrivalReportRef[] @relation("rda_ref_event_fk")
+  rdp_chk_revision_fk_back ReceiptDispositionEvidenceCheck[] @relation("rdp_chk_revision_fk")
 }
 model EvidenceCommand {
   org_id String
@@ -1145,6 +1156,8 @@ model ReceiptArrival {
   @@unique([org_id,project_id,id,po_id,po_content_version,supplier_id],map:"rda_po_scope_uk")
   @@index([org_id,project_id,warehouse_id,id],map:"rda_project_warehouse_idx")
   @@map("receipt_arrival")
+  @@unique([org_id,project_id,id,warehouse_id],map:"rdp_arrival_wh_uk")
+  rdp_arrival_wh_fk_back ReceiptDisposition[] @relation("rdp_arrival_wh_fk")
 }
 
 model ReceiptArrivalRevision {
@@ -1202,6 +1215,8 @@ model ReceiptArrivalRevisionLine {
   @@unique([org_id,project_id,header_id,content_version,position],map:"rda_line_position_uk")
   @@index([org_id,project_id,po_id,po_content_version,source_line_id],map:"rda_line_source_idx")
   @@map("receipt_arrival_revision_line")
+  @@unique([org_id,project_id,header_id,content_version,line_id,sku_id],map:"rdp_arrival_sku_uk")
+  rdp_source_sku_fk_back ReceiptDisposition[] @relation("rdp_source_sku_fk")
 }
 
 model ReceiptArrivalEvent {
@@ -1319,4 +1334,276 @@ model ReceiptArrivalFact {
   @@id([org_id,project_id,header_id,content_version,line_id])
   @@unique([org_id,project_id,header_id,content_version,line_id,lot_id],map:"rda_fact_lot_origin_uk")
   @@map("receipt_arrival_fact")
+  rdp_source_fact_fk_back ReceiptDisposition[] @relation("rdp_source_fact_fk")
+  rdp_guard_fact_fk_back ReceiptDispositionSourceGuard? @relation("rdp_guard_fact_fk")
+}
+
+model ComplianceRuleRequest {
+  id String
+  org_id String
+  project_id String
+  sku_id String
+  expected_version BigInt
+  maker_id String
+  created_ms BigInt
+  request_operation String
+  event_id String
+  state String
+  require_supplier_license Int?
+  require_manufacturer_license Int?
+  require_manufacturer_sc Int?
+  require_batch_inspection Int?
+  require_batch_conformity Int?
+  minimum_remaining_days Int?
+  valid_until_exclusive String?
+  allow_owned_quarantine Int?
+  cost_basis String?
+  cr_req_sku_fk ProjectSku @relation("cr_req_sku_fk",fields:[org_id,project_id,sku_id],references:[org_id,project_id,sku_id],onDelete:Restrict,onUpdate:Restrict)
+  cr_req_maker_fk AppUser @relation("cr_req_maker_fk",fields:[org_id,maker_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  cr_req_event_fk ComplianceRuleEvent @relation("cr_req_event_fk",fields:[org_id,project_id,sku_id,id,maker_id,request_operation,event_id],references:[org_id,project_id,sku_id,request_id,actor_id,operation,id],onDelete:NoAction,onUpdate:NoAction)
+  cr_dec_req_fk_back ComplianceRuleDecision[] @relation("cr_dec_req_fk")
+  cr_ev_req_fk_back ComplianceRuleEvent[] @relation("cr_ev_req_fk")
+  @@id([id])
+  @@unique([org_id,project_id,sku_id,id],map:"cr_req_scope_uk")
+  @@unique([org_id,project_id,sku_id,id,expected_version,maker_id],map:"cr_req_version_uk")
+  @@index([org_id,project_id,sku_id,id],map:"cr_request_scope_idx")
+  @@map("compliance_rule_request")
+}
+
+model ComplianceRuleDecision {
+  id String
+  org_id String
+  project_id String
+  sku_id String
+  request_id String
+  expected_version BigInt
+  maker_id String
+  reviewer_id String
+  operation String
+  result_version BigInt?
+  reason String?
+  occurred_ms BigInt
+  event_id String
+  cr_dec_req_fk ComplianceRuleRequest @relation("cr_dec_req_fk",fields:[org_id,project_id,sku_id,request_id,expected_version,maker_id],references:[org_id,project_id,sku_id,id,expected_version,maker_id],onDelete:Restrict,onUpdate:Restrict)
+  cr_dec_reviewer_fk AppUser @relation("cr_dec_reviewer_fk",fields:[org_id,reviewer_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  cr_dec_event_fk ComplianceRuleEvent @relation("cr_dec_event_fk",fields:[org_id,project_id,sku_id,request_id,reviewer_id,operation,event_id],references:[org_id,project_id,sku_id,request_id,actor_id,operation,id],onDelete:NoAction,onUpdate:NoAction)
+  cr_dec_rev_fk ComplianceRuleRevision? @relation("cr_dec_rev_fk",fields:[org_id,project_id,sku_id,result_version,request_id,id],references:[org_id,project_id,sku_id,version,request_id,decision_id],onDelete:NoAction,onUpdate:NoAction)
+  cr_rev_decision_fk_back ComplianceRuleRevision[] @relation("cr_rev_decision_fk")
+  cr_ev_dec_fk_back ComplianceRuleEvent[] @relation("cr_ev_dec_fk")
+  @@id([id])
+  @@unique([org_id,project_id,sku_id,request_id],map:"cr_dec_req_uk")
+  @@unique([org_id,project_id,sku_id,request_id,id],map:"cr_dec_id_uk")
+  @@unique([org_id,project_id,sku_id,request_id,id,result_version],map:"cr_dec_result_uk")
+  @@map("compliance_rule_decision")
+}
+
+model ComplianceRuleRevision {
+  org_id String
+  project_id String
+  sku_id String
+  version BigInt
+  request_id String
+  decision_id String
+  cr_rev_decision_fk ComplianceRuleDecision @relation("cr_rev_decision_fk",fields:[org_id,project_id,sku_id,request_id,decision_id,version],references:[org_id,project_id,sku_id,request_id,id,result_version],onDelete:Restrict,onUpdate:Restrict)
+  cr_dec_rev_fk_back ComplianceRuleDecision[] @relation("cr_dec_rev_fk")
+  cr_head_rev_fk_back ComplianceRule[] @relation("cr_head_rev_fk")
+  rdp_policy_fk_back ReceiptDisposition[] @relation("rdp_policy_fk")
+  @@id([org_id,project_id,sku_id,version])
+  @@unique([org_id,project_id,sku_id,version,request_id,decision_id],map:"cr_rev_dec_uk")
+  @@map("compliance_rule_revision")
+}
+
+model ComplianceRule {
+  org_id String
+  project_id String
+  sku_id String
+  version BigInt
+  cr_head_rev_fk ComplianceRuleRevision @relation("cr_head_rev_fk",fields:[org_id,project_id,sku_id,version],references:[org_id,project_id,sku_id,version],onDelete:Restrict,onUpdate:Restrict)
+  @@id([org_id,project_id,sku_id])
+  @@map("compliance_rule")
+}
+
+model ComplianceRuleEvent {
+  id String
+  org_id String
+  project_id String
+  sku_id String
+  request_id String
+  actor_id String
+  operation String
+  expected_version BigInt
+  result_version BigInt?
+  decision_id String?
+  occurred_ms BigInt
+  cr_ev_req_fk ComplianceRuleRequest @relation("cr_ev_req_fk",fields:[org_id,project_id,sku_id,request_id],references:[org_id,project_id,sku_id,id],onDelete:Restrict,onUpdate:Restrict)
+  cr_ev_actor_fk AppUser @relation("cr_ev_actor_fk",fields:[org_id,actor_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  cr_ev_dec_fk ComplianceRuleDecision? @relation("cr_ev_dec_fk",fields:[org_id,project_id,sku_id,request_id,decision_id],references:[org_id,project_id,sku_id,request_id,id],onDelete:Restrict,onUpdate:Restrict)
+  cr_ev_command_fk ComplianceRuleCommand @relation("cr_ev_command_fk",fields:[id],references:[event_id],onDelete:NoAction,onUpdate:NoAction)
+  cr_req_event_fk_back ComplianceRuleRequest[] @relation("cr_req_event_fk")
+  cr_dec_event_fk_back ComplianceRuleDecision[] @relation("cr_dec_event_fk")
+  cr_cmd_event_fk_back ComplianceRuleCommand[] @relation("cr_cmd_event_fk")
+  @@id([id])
+  @@unique([org_id,project_id,sku_id,request_id,actor_id,operation,id],map:"cr_event_obj_uk")
+  @@unique([org_id,project_id,sku_id,request_id,operation],map:"cr_event_op_uk")
+  @@map("compliance_rule_event")
+}
+
+model ComplianceRuleCommand {
+  org_id String
+  project_id String
+  sku_id String
+  request_id String
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  event_id String
+  cr_cmd_event_fk ComplianceRuleEvent @relation("cr_cmd_event_fk",fields:[org_id,project_id,sku_id,request_id,actor_id,operation,event_id],references:[org_id,project_id,sku_id,request_id,actor_id,operation,id],onDelete:Restrict,onUpdate:Restrict)
+  cr_ev_command_fk_back ComplianceRuleEvent? @relation("cr_ev_command_fk")
+  @@id([org_id,project_id,actor_id,operation,idem_key])
+  @@unique([event_id],map:"cr_cmd_event_uk")
+  @@map("compliance_rule_command")
+}
+
+model ReceiptDisposition {
+  id String
+  org_id String
+  project_id String
+  warehouse_id String
+  receipt_id String
+  receipt_content_version Int
+  split_id String
+  sku_id String
+  maker_id String
+  qty_e3 BigInt
+  target String
+  policy_version BigInt?
+  rejection_reason String?
+  created_ms BigInt
+  initial_version BigInt
+  initial_operation String
+  rdp_arrival_wh_fk ReceiptArrival @relation("rdp_arrival_wh_fk",fields:[org_id,project_id,receipt_id,warehouse_id],references:[org_id,project_id,id,warehouse_id],onDelete:Restrict,onUpdate:Restrict)
+  rdp_source_fact_fk ReceiptArrivalFact @relation("rdp_source_fact_fk",fields:[org_id,project_id,receipt_id,receipt_content_version,split_id],references:[org_id,project_id,header_id,content_version,line_id],onDelete:Restrict,onUpdate:Restrict)
+  rdp_source_sku_fk ReceiptArrivalRevisionLine @relation("rdp_source_sku_fk",fields:[org_id,project_id,receipt_id,receipt_content_version,split_id,sku_id],references:[org_id,project_id,header_id,content_version,line_id,sku_id],onDelete:Restrict,onUpdate:Restrict)
+  rdp_policy_fk ComplianceRuleRevision? @relation("rdp_policy_fk",fields:[org_id,project_id,sku_id,policy_version],references:[org_id,project_id,sku_id,version],onDelete:Restrict,onUpdate:Restrict)
+  rdp_maker_fk AppUser @relation("rdp_maker_fk",fields:[org_id,maker_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  rdp_initial_event_fk ReceiptDispositionEvent @relation("rdp_initial_event_fk",fields:[org_id,project_id,id,initial_version,maker_id,initial_operation],references:[org_id,project_id,disposition_id,event_version,actor_id,operation],onDelete:NoAction,onUpdate:NoAction)
+  rdp_event_parent_fk_back ReceiptDispositionEvent[] @relation("rdp_event_parent_fk")
+  rdp_ref_obj_fk_back ReceiptDispositionReportRef[] @relation("rdp_ref_obj_fk")
+  @@id([id])
+  @@unique([org_id,project_id,id],map:"rdp_obj_scope_uk")
+  @@index([org_id,project_id,warehouse_id,id],map:"rdp_obj_scope_idx")
+  @@index([org_id,project_id,receipt_id,receipt_content_version,split_id],map:"rdp_source_idx")
+  @@map("receipt_disposition")
+}
+
+model ReceiptDispositionEvent {
+  org_id String
+  project_id String
+  disposition_id String
+  event_version BigInt
+  actor_id String
+  operation String
+  reason String?
+  physical_check String?
+  hold_batch Int?
+  hold_days Int?
+  occurred_ms BigInt
+  request_id String
+  rdp_event_parent_fk ReceiptDisposition @relation("rdp_event_parent_fk",fields:[org_id,project_id,disposition_id],references:[org_id,project_id,id],onDelete:Restrict,onUpdate:Restrict)
+  rdp_event_actor_fk AppUser @relation("rdp_event_actor_fk",fields:[org_id,actor_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  rdp_event_cmd_fk ReceiptDispositionCommand @relation("rdp_event_cmd_fk",fields:[org_id,project_id,disposition_id,event_version],references:[org_id,project_id,disposition_id,event_version],onDelete:NoAction,onUpdate:NoAction)
+  rdp_initial_event_fk_back ReceiptDisposition[] @relation("rdp_initial_event_fk")
+  rdp_cmd_event_fk_back ReceiptDispositionCommand[] @relation("rdp_cmd_event_fk")
+  rdp_chk_event_fk_back ReceiptDispositionEvidenceCheck[] @relation("rdp_chk_event_fk")
+  rdp_title_event_fk_back ReceiptDispositionTitleProof[] @relation("rdp_title_event_fk")
+  @@id([org_id,project_id,disposition_id,event_version])
+  @@unique([org_id,project_id,disposition_id,operation],map:"rdp_event_op_uk")
+  @@unique([org_id,project_id,disposition_id,event_version,actor_id,operation],map:"rdp_event_actor_uk")
+  @@unique([request_id],map:"rdp_event_request_uk")
+  @@map("receipt_disposition_event")
+}
+
+model ReceiptDispositionCommand {
+  org_id String
+  project_id String
+  disposition_id String
+  event_version BigInt
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  rdp_cmd_event_fk ReceiptDispositionEvent @relation("rdp_cmd_event_fk",fields:[org_id,project_id,disposition_id,event_version,actor_id,operation],references:[org_id,project_id,disposition_id,event_version,actor_id,operation],onDelete:Restrict,onUpdate:Restrict)
+  rdp_event_cmd_fk_back ReceiptDispositionEvent? @relation("rdp_event_cmd_fk")
+  @@id([org_id,project_id,actor_id,operation,idem_key])
+  @@unique([org_id,project_id,disposition_id,event_version],map:"rdp_cmd_event_uk")
+  @@map("receipt_disposition_command")
+}
+
+model ReceiptDispositionReportRef {
+  org_id String
+  project_id String
+  disposition_id String
+  slot String
+  record_id String
+  evidence_version BigInt
+  rdp_ref_obj_fk ReceiptDisposition @relation("rdp_ref_obj_fk",fields:[org_id,project_id,disposition_id],references:[org_id,project_id,id],onDelete:Restrict,onUpdate:Restrict)
+  rdp_ref_version_fk EvidenceVersion @relation("rdp_ref_version_fk",fields:[org_id,project_id,record_id,evidence_version],references:[org_id,project_id,record_id,version],onDelete:Restrict,onUpdate:Restrict)
+  @@id([org_id,project_id,disposition_id,slot])
+  @@map("receipt_disposition_report_ref")
+}
+
+model ReceiptDispositionEvidenceCheck {
+  org_id String
+  project_id String
+  disposition_id String
+  event_version BigInt
+  slot String
+  actor_id String
+  operation String
+  outcome String
+  checked_day String
+  record_id String?
+  evidence_version BigInt?
+  evidence_revision BigInt?
+  attachment_id String?
+  uploader_id String?
+  rdp_chk_event_fk ReceiptDispositionEvent @relation("rdp_chk_event_fk",fields:[org_id,project_id,disposition_id,event_version,actor_id,operation],references:[org_id,project_id,disposition_id,event_version,actor_id,operation],onDelete:NoAction,onUpdate:NoAction)
+  rdp_chk_evidence_fk EvidenceVersion? @relation("rdp_chk_evidence_fk",fields:[org_id,project_id,record_id,evidence_version,attachment_id],references:[org_id,project_id,record_id,version,attachment_id],onDelete:Restrict,onUpdate:Restrict)
+  rdp_chk_revision_fk EvidenceEvent? @relation("rdp_chk_revision_fk",fields:[org_id,project_id,record_id,evidence_version,evidence_revision],references:[org_id,project_id,record_id,version,revision],onDelete:Restrict,onUpdate:Restrict)
+  rdp_chk_attachment_fk Attachment? @relation("rdp_chk_attachment_fk",fields:[org_id,project_id,attachment_id,uploader_id],references:[org_id,project_id,id,uploader_id],onDelete:Restrict,onUpdate:Restrict)
+  @@id([org_id,project_id,disposition_id,event_version,slot])
+  @@map("receipt_disposition_evidence_check")
+}
+
+model ReceiptDispositionTitleProof {
+  org_id String
+  project_id String
+  disposition_id String
+  event_version BigInt
+  actor_id String
+  operation String
+  proof_kind String
+  proof_ref String
+  attachment_id String
+  uploader_id String
+  cost_basis String
+  confirmed Int
+  rdp_title_event_fk ReceiptDispositionEvent @relation("rdp_title_event_fk",fields:[org_id,project_id,disposition_id,event_version,actor_id,operation],references:[org_id,project_id,disposition_id,event_version,actor_id,operation],onDelete:NoAction,onUpdate:NoAction)
+  rdp_title_attachment_fk Attachment @relation("rdp_title_attachment_fk",fields:[org_id,project_id,attachment_id,uploader_id],references:[org_id,project_id,id,uploader_id],onDelete:Restrict,onUpdate:Restrict)
+  @@id([org_id,project_id,disposition_id,event_version])
+  @@unique([org_id,project_id,disposition_id],map:"rdp_title_dispo_uk")
+  @@map("receipt_disposition_title_proof")
+}
+
+model ReceiptDispositionSourceGuard {
+  org_id String
+  project_id String
+  receipt_id String
+  receipt_content_version Int
+  split_id String
+  generation BigInt
+  rdp_guard_fact_fk ReceiptArrivalFact @relation("rdp_guard_fact_fk",fields:[org_id,project_id,receipt_id,receipt_content_version,split_id],references:[org_id,project_id,header_id,content_version,line_id],onDelete:Restrict,onUpdate:Restrict)
+  @@id([org_id,project_id,receipt_id,receipt_content_version,split_id])
+  @@map("receipt_disposition_source_guard")
 }

@@ -151,13 +151,15 @@ interface AttachmentManifestBase {
   readonly schema:readonly SchemaEntry[];readonly waterpoint:string;readonly objects:readonly Attachment[];
 }
 interface EvidenceBinding {readonly orgId:string;readonly projectId:string;readonly recordId:string;readonly version:string;readonly attachmentId:string;readonly makerId:string}
+interface TitleProofBinding {readonly orgId:string;readonly projectId:string;readonly dispositionId:string;readonly financeReviewEventVersion:string;readonly attachmentId:string;readonly uploaderId:string}
 export type EvidenceManifest=(AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V1'})|
-  (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V2';readonly bindings:readonly EvidenceBinding[]});
+  (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V2';readonly bindings:readonly EvidenceBinding[]})|
+  (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V3';readonly bindings:readonly EvidenceBinding[];readonly titleProofBindings:readonly TitleProofBinding[]});
 interface EvidenceReconciliation {readonly missingIds:readonly string[];readonly corruptIds:readonly string[];readonly orphanKeys:readonly string[]}
 const SUPPORTED_HISTORY=[
   '20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer',
   '20261230000500_core_sku_unit','20261230000600_core_supplier_manufacturer','20261230000700_core_warehouse_master',
-  '20261230000800_core_evidence_attachment','20261230000900_core_evidence_register_review','20261230001000_core_purchase_order','20261230001100_core_feature_configuration','20261230001200_core_receipt_arrival',
+  '20261230000800_core_evidence_attachment','20261230000900_core_evidence_register_review','20261230001000_core_purchase_order','20261230001100_core_feature_configuration','20261230001200_core_receipt_arrival','20261230001300_core_receipt_disposition',
 ] as const;
 async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
   // Read known local immutable migration SQL outside the DB transaction; no manifest-supplied paths.
@@ -169,7 +171,7 @@ async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
       if(checksum.length!==64||!HEX.test(checksum)||r.finished_at==null||r.rolled_back_at!==null)throw new EvidenceError(503);
       return {name,checksum};
     });
-    if(![8,9,10,11,12].includes(schema.length)||schema.some((m,i)=>m.name!==supported[i]?.name||m.checksum!==supported[i]?.checksum))throw new EvidenceError(503);
+    if(![8,9,10,11,12,13].includes(schema.length)||schema.some((m,i)=>m.name!==supported[i]?.name||m.checksum!==supported[i]?.checksum))throw new EvidenceError(503);
     const rows=await tx.query(sql`SELECT * FROM attachment ORDER BY id LIMIT 129`);
     if(rows.length>128)throw new EvidenceError(503);
     const objects=rows.map(fromRow);
@@ -189,6 +191,23 @@ async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
       if(BigInt(b.version)<1n||r.actual_record_id!==b.recordId||r.actual_attachment_id!==b.attachmentId||!a||a.orgId!==b.orgId||a.projectId!==b.projectId||a.uploaderId!==b.makerId)throw new EvidenceError(503);
       return b;
     });
+    if(schema.length===13){
+      const proofs=await tx.query(sql`SELECT p.org_id,p.project_id,p.disposition_id,p.event_version,p.attachment_id,p.uploader_id,
+        a.id AS actual_attachment_id,e.event_version AS actual_event_version,d.id AS actual_disposition_id
+        FROM receipt_disposition_title_proof p
+        LEFT JOIN receipt_disposition d ON d.org_id=p.org_id AND d.project_id=p.project_id AND d.id=p.disposition_id
+        LEFT JOIN receipt_disposition_event e ON e.org_id=p.org_id AND e.project_id=p.project_id AND e.disposition_id=p.disposition_id AND e.event_version=p.event_version AND e.actor_id=p.actor_id AND e.operation='FINANCE_REVIEWED'
+        LEFT JOIN attachment a ON a.org_id=p.org_id AND a.project_id=p.project_id AND a.id=p.attachment_id AND a.uploader_id=p.uploader_id
+        ORDER BY p.org_id,p.project_id,p.disposition_id,p.event_version LIMIT 2049`);
+      if(proofs.length>2048)throw new EvidenceError(503);
+      const titleProofBindings=proofs.map(r=>{
+        const b={orgId:id(r.org_id),projectId:id(r.project_id),dispositionId:id(r.disposition_id),financeReviewEventVersion:fieldBigInt(r.event_version).toString(),attachmentId:id(r.attachment_id),uploaderId:id(r.uploader_id)};
+        const a=stored.get(b.attachmentId);
+        if(BigInt(b.financeReviewEventVersion)<1n||r.actual_event_version===null||fieldBigInt(r.actual_event_version).toString()!==b.financeReviewEventVersion||r.actual_disposition_id!==b.dispositionId||r.actual_attachment_id!==b.attachmentId||!a||a.orgId!==b.orgId||a.projectId!==b.projectId||a.uploaderId!==b.uploaderId)throw new EvidenceError(503);
+        return b;
+      });
+      return {format:'XPH_EVIDENCE_V3',schema,objects,bindings,titleProofBindings,waterpoint:createHash('sha256').update(JSON.stringify({schema,objects,bindings,titleProofBindings})).digest('hex')};
+    }
     return {format:'XPH_EVIDENCE_V2',schema,waterpoint:createHash('sha256').update(JSON.stringify({schema,objects,bindings})).digest('hex'),objects,bindings};
   });
 }

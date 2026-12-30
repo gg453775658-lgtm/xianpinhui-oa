@@ -19,3 +19,6 @@ export {PurchaseOrders,PurchaseError,PURCHASE_REJECT_REASONS,type PurchaseOperat
 export {FeatureConfiguration,FeatureConfigError,FEATURE_REJECT_REASONS,type FeatureOperation,type FeatureSession} from "./core/feature-configuration.js";
 
 export {ReceiptArrivals,ReceiptArrivalError,ARRIVAL_REJECTION_REASONS,ARRIVAL_REVIEW_RETURN_REASONS,ARRIVAL_REPORT_TYPES,type ReceiptArrivalOperation,type ReceiptArrivalSession} from './core/receipt-arrival.js';
+
+export {ComplianceRules,D2Error,POLICY_COST_BASES,POLICY_REJECT_REASONS,POLICY_SLOTS,type D2Session,type ComplianceOperation} from './core/compliance-rule.js';
+export {ReceiptDispositions,DISPOSITION_TARGETS,DISPOSITION_REASONS,TITLE_PROOF_KINDS,PHYSICAL_CHECK,type DispositionOperation} from './core/receipt-disposition.js';

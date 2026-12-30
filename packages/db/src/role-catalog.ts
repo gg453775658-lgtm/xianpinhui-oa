@@ -3,7 +3,7 @@ export const ROLE_CODES = Object.freeze(["OWNER","FINANCE","ADMIN","WAREHOUSE","
 export type RoleCode = typeof ROLE_CODES[number];
 type Scope = 'ORG' | 'PROJECT' | 'PROJECT_WAREHOUSE';
 type Separation = 'NONE' | 'REVIEW' | 'POST';
-type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD' | 'FEATURE_CONFIG';
+type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD' | 'FEATURE_CONFIG' | 'COMPLIANCE_RULE' | 'RECEIPT_DISPOSITION';
 type ActionDefinition = Readonly<{
   scope: Scope; roles: readonly RoleCode[]; separation: Separation; own: boolean; profile: Profile;
 }>;
@@ -39,6 +39,12 @@ const catalog = {
   'receipt.read': { scope: 'PROJECT_WAREHOUSE', roles: ["OWNER","FINANCE","WAREHOUSE","PURCHASER"], separation: 'NONE', own: false, profile: 'RECEIPT' },
   'receipt.record': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'NONE', own: false, profile: 'NONE' },
   'receipt.approve': { scope: 'PROJECT_WAREHOUSE', roles: ["OWNER"], separation: 'REVIEW', own: false, profile: 'NONE' },
+  'compliance.policy.read': {scope:'PROJECT',roles:["OWNER"],separation:'NONE',own:false,profile:'COMPLIANCE_RULE'},
+  'compliance.policy.request': {scope:'PROJECT',roles:["OWNER"],separation:'NONE',own:false,profile:'NONE'},
+  'compliance.policy.review': {scope:'PROJECT',roles:["OWNER"],separation:'REVIEW',own:false,profile:'NONE'},
+  'receipt.disposition.read': {scope:'PROJECT_WAREHOUSE',roles:["OWNER","FINANCE","ADMIN","WAREHOUSE","PURCHASER"],separation:'NONE',own:false,profile:'RECEIPT_DISPOSITION'},
+  'receipt.disposition.quality.review': {scope:'PROJECT_WAREHOUSE',roles:["ADMIN"],separation:'REVIEW',own:false,profile:'NONE'},
+  'receipt.disposition.finance.review': {scope:'PROJECT_WAREHOUSE',roles:["FINANCE"],separation:'REVIEW',own:false,profile:'NONE'},
   'inventory.read': { scope: 'PROJECT_WAREHOUSE', roles: ["OWNER","FINANCE","WAREHOUSE"], separation: 'NONE', own: false, profile: 'INVENTORY' },
   'stock.release': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'POST', own: false, profile: 'NONE' },
   'stock.dispatch': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'POST', own: false, profile: 'NONE' },
