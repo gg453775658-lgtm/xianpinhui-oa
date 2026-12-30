@@ -944,8 +944,8 @@ model PurchaseOrderEvent {
   command PurchaseOrderCommand @relation("POEventRequiredCommand",fields:[org_id,project_id,header_id,header_version],references:[org_id,project_id,header_id,header_version],onDelete:NoAction,onUpdate:NoAction)
   commandEvents PurchaseOrderCommand[] @relation("POCommandEvent")
   @@id([org_id,project_id,header_id,header_version])
-  @@unique([org_id,project_id,header_id,header_version,content_version,operation])
-  @@unique([org_id,project_id,header_id,header_version,actor_id,operation])
+  @@unique([org_id,project_id,header_id,header_version,content_version,operation],map:"po_event_content_uk")
+  @@unique([org_id,project_id,header_id,header_version,actor_id,operation],map:"po_event_actor_uk")
   @@index([org_id,project_id,actor_id,occurred_ms],map:"po_event_actor_idx")
   @@map("purchase_order_event")
 }

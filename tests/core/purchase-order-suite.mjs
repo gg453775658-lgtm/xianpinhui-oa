@@ -134,6 +134,18 @@ export async function runPurchaseSuite(t,fixture){
   await t.test('[示例] actual fresh 01000, exact unchanged role catalogue, default closed and real six-role Web/Mini authentication',async()=>{
     const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
     assert.equal(h.length,10);assert.equal(h[8].migration_name,'20261230000900_core_evidence_register_review');assert.equal(h[9].migration_name,'20261230001000_core_purchase_order');
+    // R2 explicitly named composite keys retain both real distinct sets of columns.
+    if(db.dialect==='postgres'){
+      const keys=await db.read(sql`SELECT conname,contype,pg_get_constraintdef(oid) AS definition FROM pg_constraint
+         WHERE conrelid='purchase_order_event'::regclass AND conname IN ('po_event_actor_uk','po_event_content_uk') ORDER BY conname`);
+      assert.deepEqual(keys.map(x=>[x.conname,x.contype,x.definition]),[
+        ['po_event_actor_uk','u','UNIQUE (org_id, project_id, header_id, header_version, actor_id, operation)'],
+        ['po_event_content_uk','u','UNIQUE (org_id, project_id, header_id, header_version, content_version, operation)']]);
+    }else{
+      const ddl=(await db.read(sql`SELECT sql FROM sqlite_master WHERE type='table' AND name='purchase_order_event'`))[0].sql;
+      assert.match(ddl,/CONSTRAINT po_event_actor_uk UNIQUE\(org_id,project_id,header_id,header_version,actor_id,operation\)/);
+      assert.match(ddl,/CONSTRAINT po_event_content_uk UNIQUE\(org_id,project_id,header_id,header_version,content_version,operation\)/);
+    }
     assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(x=>x.code),[...ACTION_CODES].sort());
     assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission`)).map(x=>x.role_code+':'+x.permission_code).sort(),ACTION_CODES.flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());
     assert.deepEqual(await counts(db),[0n,0n,0n,0n,0n,0n,0n]);await seed(db,p);await credentials(db,p);

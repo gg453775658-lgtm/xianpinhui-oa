@@ -69,8 +69,8 @@ CREATE TABLE purchase_order_event (
  OR (operation='SUBMIT' AND before_state='DRAFT' AND after_state='SUBMITTED' AND reason IS NULL)
  OR (operation='APPROVE' AND before_state='SUBMITTED' AND after_state='APPROVED' AND reason IS NULL)
  OR (operation='REJECT' AND before_state='SUBMITTED' AND after_state='DRAFT' AND reason IS NOT NULL AND reason IN ('QUANTITY_OR_UNIT','PRICE_OR_TAX','SUPPLIER_OR_WAREHOUSE','PLAN_DATE','OTHER_REVIEW'))),
- PRIMARY KEY(org_id,project_id,header_id,header_version), UNIQUE(org_id,project_id,header_id,header_version,content_version,operation),
- UNIQUE(org_id,project_id,header_id,header_version,actor_id,operation),
+ PRIMARY KEY(org_id,project_id,header_id,header_version), CONSTRAINT po_event_content_uk UNIQUE(org_id,project_id,header_id,header_version,content_version,operation),
+ CONSTRAINT po_event_actor_uk UNIQUE(org_id,project_id,header_id,header_version,actor_id,operation),
  FOREIGN KEY(org_id,project_id,header_id,content_version) REFERENCES purchase_order_revision(org_id,project_id,header_id,content_version) ON DELETE RESTRICT ON UPDATE RESTRICT,
  FOREIGN KEY(org_id,actor_id) REFERENCES app_user(org_id,id) ON DELETE RESTRICT ON UPDATE RESTRICT,
  FOREIGN KEY(org_id,project_id,header_id,header_version) REFERENCES purchase_order_command(org_id,project_id,header_id,header_version) DEFERRABLE INITIALLY DEFERRED

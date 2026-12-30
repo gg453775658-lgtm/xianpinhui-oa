@@ -21,7 +21,7 @@
 | [contract-change-OA-012-core-C2.md](contract-change-OA-012-core-C2.md) | core 唯一原仓锚、仓profile与项目双范围第七迁移 |
 | [contract-change-OA-013-A.md](contract-change-OA-013-A.md) | core 私有原件、受权读取、不可变记录和隔离附件恢复第八迁移 |
 | [contract-change-OA-013-B.md](contract-change-OA-013-B.md) | core 资质主体/批次登记、不可变原件版本、独立审核撤销第九迁移 |
-- [OA-013-C 采购计划、不可变内容版本与独立审批](contract-change-OA-013-C.md)：01000 fixture-only，既有技术单锚与追加事件；不产生验收、货权、库存/AP/资金或食安合格。
+| [contract-change-OA-013-C.md](contract-change-OA-013-C.md) | core 采购计划、不可变内容版本、独立审批第十迁移；不产生验收、货权、库存/AP/资金或食安合格 |
 | [roadmap-zones-and-references.md](roadmap-zones-and-references.md) | 三区独立排期、统一三源处置矩阵与开启门禁（最新指令） |
 | [three-line-freeze.md](three-line-freeze.md) | 三线归属、共享接口/事件、迁移编号与单点门禁冻结 |
 | [roadmap-delivery-reference.md](roadmap-delivery-reference.md) | 配送功能细则、归属和 GM 验收 |
