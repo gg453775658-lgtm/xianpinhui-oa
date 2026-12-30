@@ -341,6 +341,39 @@ export async function runArrivalSuite(t,fixture){
     const m=await buildEvidenceManifest(db,evidenceStore,CONFIRM);assert.equal(m.schema.length,12);assert(m.bindings.some(x=>x.recordId===proof.doc.recordId));
     assert.deepEqual(await readFile(join(evidenceStore.fixtureRootForTests(),m.objects.find(x=>x.id===proof.raw.id).objectKey)),proof.pdf);
   });
+  await t.test('[示例] R2 nonempty nine tables reject batch maintenance clearing and preserve exact original history, report, lot, quota and ledger',async()=>{
+    // Only this independently generated isolated database; table identifiers are a fixed local test array.
+    const retained=[...tables,'doc_header','doc_line','purchase_order','purchase_order_revision','purchase_order_revision_line','purchase_order_event','posting_event','journal_event','journal_line','idempotency','outbox'];
+    const snapshot=async()=>Promise.all(retained.map(async name=>(await db.read(staticSql('SELECT * FROM '+name)))
+      .map(r=>JSON.stringify(r,(_k,v)=>typeof v==='bigint'?v.toString():v)).sort()));
+    const before=await snapshot();assert(before.slice(0,tables.length).every(rows=>rows.length>0));
+    if(db.dialect==='postgres'){
+      const triggers=await db.read(sql`SELECT c.relname,pg_get_triggerdef(t.oid) AS definition FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid WHERE t.tgname LIKE 'rda_%_no_truncate' AND NOT t.tgisinternal ORDER BY c.relname`);
+      assert.deepEqual(triggers.map(r=>r.relname),[...tables].sort());
+      for(const row of triggers){assert.match(row.definition,/BEFORE TRUNCATE/);assert.match(row.definition,/FOR EACH STATEMENT EXECUTE FUNCTION rda_no_truncate_fn\(\)/);}
+      for(const name of tables){
+        await assert.rejects(db.transaction(tx=>tx.execute(staticSql('TRUNCATE '+name+' CASCADE'))),e=>e.message.includes('Immutable receipt arrival history'));
+        // Leaf tables, in particular report_ref and the quota guard, need no CASCADE to be vulnerable to accidental clearing.
+        await assert.rejects(db.transaction(tx=>tx.execute(staticSql('TRUNCATE '+name))));
+        assert.deepEqual(await snapshot(),before);
+      }
+      for(const name of ['receipt_arrival_report_ref','receipt_source_guard'])await assert.rejects(
+        db.transaction(tx=>tx.execute(staticSql('TRUNCATE '+name))),e=>e.message.includes('Immutable receipt arrival history'));
+    }else{
+      for(const name of tables){
+        await assert.rejects(db.transaction(tx=>tx.execute(staticSql('DELETE FROM '+name))),e=>e.message.includes('Invalid receipt arrival invariant'));
+        assert.deepEqual(await snapshot(),before);
+      }
+    }
+    assert.deepEqual(await snapshot(),before);
+    const source=H.ok(await C.get('OWNER',rc(po).src)).lines[0];
+    assert.equal(source.allowedBaseQtyE3,'10000');assert.equal(source.confirmedArrivalBaseQtyE3,'10000');
+    assert.equal(source.confirmedCustodyBaseQtyE3,'8000');assert.equal(source.confirmedRejectedBaseQtyE3,'2000');assert.equal(source.remainingBaseQtyE3,'0');
+    const history=H.ok(await C.get('OWNER',rc(po).base+'/'+first.id));
+    assert.equal(history.splits[0].lotId,firstLot);assert.equal(history.splits[0].reports.length,2);
+    assert.deepEqual(await H.counts(db,H.balanceQueries),[1n,1n,2n,1n,1n]);
+    assert.equal(fieldBigInt((await db.read(sql`SELECT total_cents FROM journal_event`))[0].total_cents),9007199254740993n);
+  });
 }
 
 /** Synthetic, explicit reference table copy, never a general DB backup. */

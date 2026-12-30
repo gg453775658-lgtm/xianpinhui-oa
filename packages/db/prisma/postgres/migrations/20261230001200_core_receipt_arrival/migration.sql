@@ -464,4 +464,15 @@ CREATE FUNCTION rda_no_posting_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
  RETURN NEW;
 END; $$;
 CREATE TRIGGER rda_no_posting BEFORE INSERT ON posting_event FOR EACH ROW EXECUTE FUNCTION rda_no_posting_fn();
+-- R2: preserve all nine physical-arrival history/technical tables across maintenance statements.
+CREATE FUNCTION rda_no_truncate_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Immutable receipt arrival history'; END; $$;
+CREATE TRIGGER rda_obj_no_truncate BEFORE TRUNCATE ON receipt_arrival FOR EACH STATEMENT EXECUTE FUNCTION rda_no_truncate_fn();
+CREATE TRIGGER rda_rev_no_truncate BEFORE TRUNCATE ON receipt_arrival_revision FOR EACH STATEMENT EXECUTE FUNCTION rda_no_truncate_fn();
+CREATE TRIGGER rda_line_no_truncate BEFORE TRUNCATE ON receipt_arrival_revision_line FOR EACH STATEMENT EXECUTE FUNCTION rda_no_truncate_fn();
+CREATE TRIGGER rda_ev_no_truncate BEFORE TRUNCATE ON receipt_arrival_event FOR EACH STATEMENT EXECUTE FUNCTION rda_no_truncate_fn();
+CREATE TRIGGER rda_cmd_no_truncate BEFORE TRUNCATE ON receipt_arrival_command FOR EACH STATEMENT EXECUTE FUNCTION rda_no_truncate_fn();
+CREATE TRIGGER rda_ref_no_truncate BEFORE TRUNCATE ON receipt_arrival_report_ref FOR EACH STATEMENT EXECUTE FUNCTION rda_no_truncate_fn();
+CREATE TRIGGER rda_guard_no_truncate BEFORE TRUNCATE ON receipt_source_guard FOR EACH STATEMENT EXECUTE FUNCTION rda_no_truncate_fn();
+CREATE TRIGGER rda_lot_no_truncate BEFORE TRUNCATE ON production_lot FOR EACH STATEMENT EXECUTE FUNCTION rda_no_truncate_fn();
+CREATE TRIGGER rda_fact_no_truncate BEFORE TRUNCATE ON receipt_arrival_fact FOR EACH STATEMENT EXECUTE FUNCTION rda_no_truncate_fn();
 COMMIT;

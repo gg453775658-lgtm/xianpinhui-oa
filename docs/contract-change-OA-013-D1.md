@@ -42,4 +42,6 @@ split 白名单：sourceLineId、observedSkuId、baseUnitId/baseUnitVersion、ar
 
 验收用真实 SQLite、CI专用 PostgreSQL 17.9 同专项（非模拟PG）：六角色 Web/Mini、同角色双范围/异公司、真实批准计划来源/无价、报告真实版本与隐藏拒、退回/实物拒收、同PO10→8(6暂2拒)→2、跨 handle 竞态及两来源公司 lot 竞态、日期/跨日可信时钟同实际 service、状态/失权例外、直接不可变/REPLACE/越额度/错误审批/误posting、审计故障回滚，再实际非空10→11旧OWNER失效及11→12精确升级与12→12带D1报告引用的原件恢复。纯候选单测只是域验收，不计作真实接口。原工作流/门禁不减：[示例] 数据无真实设备、公司政策、资金、生产或界面对稿。
 
+**R2 定点（独审 P1）：** PostgreSQL 行级 UPDATE/DELETE 保护不足以覆盖 table-level 维护语义。仅未合并012 PG迁移增加固定拒绝函数和全部九张新表的 BEFORE TRUNCATE FOR EACH STATEMENT 保护（含报告引用叶表及技术generation），不改既有001–011、字段键/角色、资金/业务逻辑或 SQLite 迁移。真实非空隔离回归逐表确认维护误清操作拒绝，SQLite 核既有批量删除拒绝，逐行保留实际历史、原report引用、lot、来源累计及旧账。绝不在真实库执行维护试验。
+
 D2另独立批准真实主体/批次材料合规政策、真实货权和独立质控，随后 OA-014-A 实际获权库存/成本/AP 一次性过账，之后 FEFO。不得用本 D1 的物理暂收或 009 的资料审核冒充实际合格或库存。
