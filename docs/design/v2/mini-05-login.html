@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · 员工登录与会话门禁 (375px) [示例] - 鲜品荟 OA 核心区 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 核心 OA 小程序登录原型]</strong>
+      仅限服务端已授权内部员工登录，<strong>不开放公开注册、不开放外客商城、禁止前端自选或仿造角色切换登录</strong>；全部账号均为 <strong>[示例]</strong>，不支持写入真实员工密码。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: core / OA-011 + OA-020 (mini-05)</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>v2 小程序补稿 (375px)：</strong>
+      <a href="./mini-00-nav-roles.html">M0 六角色导航</a> ·
+      <a href="./mini-05-login.html" class="fw-700">[M5 员工登录(core)]</a> ·
+      <a href="./mini-06-trace-scan.html">M6 扫码追溯(core)</a> ·
+      <a href="./mini-16-sign-reject.html">M16 基础签拒(core)</a> ·
+      <a href="./mini-07-picking-weigh.html">M7 分拣称重</a> ·
+      <a href="./mini-08-driver-tasks.html">M8 司机任务</a> ·
+      <a href="./mini-09-proxy-order.html">M9 便携代录</a>
+      <span class="text-muted">|</span>
+      <strong>桌面端对照：</strong>
+      <a href="./web-30-login.html">web-30 Web员工登录</a>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px 登录视口">
+      <div class="wx-statusbar">
+        <span>08:55</span>
+        <span>4G/弱网 · 92%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">鲜品荟 OA · 内部员工认证 [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 内部企业身份门禁头卡 -->
+        <div class="wx-card" style="background:var(--color-brand-950);color:var(--color-text-inverse);border-color:var(--color-brand-800);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <span style="font-weight:700;font-size:var(--text-md);">广西鲜品荟供应链服务有限公司</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div style="font-size:var(--text-xs);color:var(--color-border-default);line-height:1.45;">
+            内部一体化 OA · 仓储食安追溯 · 配送履约移动终端<br>
+            <span style="color:var(--color-warn-bg);font-weight:600;">门禁铁律：无公开注册入口 · 角色与仓/项目切片由服务端下发</span>
+          </div>
+        </div>
+
+        <!-- 状态示例 1：会话过期失效 (Session Expired 401) -->
+        <div class="alert-bar alert-warn" style="padding:8px 10px;font-size:var(--text-xs);flex-direction:column;gap:4px;">
+          <div>
+            <strong>[状态示例 1：会话过期失效 · HTTP 401 Session Expired]</strong><br>
+            短期访问令牌 <span class="mono">tok_m05_91a...</span> 已达有效期上限（或管理员在后台变更了您的授权仓库/模块开关）。本地未同步草稿 <span class="mono">1 份 [示例]</span> 已加密保留，重新认证同一工号后可继续重放提交。
+          </div>
+        </div>
+
+        <!-- 员工账号密码登录主表单（严禁角色自选下拉框、严禁真实资料写入） -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>员工工号 / 账号登录</span>
+            <span class="badge badge-info">仅限后台已建档员工</span>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div class="field">
+              <label class="req" style="font-size:var(--text-sm);">内部员工账号 / 工号</label>
+              <input class="input mono" type="text" value="EMP-WH-019 [示例]" readonly title="示例原型禁写入真实个人资料">
+              <span class="field-hint">对应示例人员：李仓 [示例]（系统禁填写真实员工手机号与口令）</span>
+            </div>
+
+            <div class="field">
+              <label class="req" style="font-size:var(--text-sm);">登录口令</label>
+              <input class="input mono" type="password" value="demo-mask-pwd" readonly title="示例环境只读占位">
+            </div>
+
+            <div style="padding:6px 8px;background:var(--color-bg-subtle);border:1px dashed var(--color-border-strong);border-radius:var(--radius-xs);font-size:var(--text-xs);color:var(--color-text-secondary);">
+              <strong>安全规则：</strong>本页<strong>不设“选择登录角色”控件</strong>。登录成功后服务端按 <span class="mono">user_id ∩ 启用模块开关</span> 自动裁剪小程序底部 Tab 与脱敏 DTO。
+            </div>
+
+            <button type="button" class="btn btn-primary" style="min-height:38px;width:100%;">
+              校验员工身份并加载受权工作区 [示例]
+            </button>
+
+            <div style="display:flex;justify-content:space-between;font-size:var(--text-xs);color:var(--color-text-muted);padding-top:2px;">
+              <span>无公开注册 / 非客户自助商城</span>
+              <span>忘记口令请联系行政重置</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 状态示例 2：加载态 / 弱网鉴权同步中 (Loading & Weak Network) -->
+        <div class="wx-card" aria-busy="true">
+          <div class="wx-card-title">
+            <span>[状态示例 2：加载中 Loading · 弱网鉴权]</span>
+            <span class="badge badge-info">RTT 1,860ms</span>
+          </div>
+          <div style="font-size:var(--text-xs);color:var(--color-text-secondary);margin-bottom:6px;">
+            正在校验员工令牌并拉取「核心 OA + 配送中心」授权仓切片 <span class="mono">(req_login_m05)</span>...
+          </div>
+          <div class="skeleton-line" style="width:88%;"></div>
+          <div class="skeleton-line" style="width:62%;margin-bottom:0;"></div>
+        </div>
+
+        <!-- 状态示例 3：登录失败 (Error 401/429 口令不匹配与防爆破) -->
+        <div class="wx-card" style="background:var(--color-danger-bg);border-color:var(--color-danger-border);">
+          <div class="wx-card-title" style="color:var(--color-danger-text);margin-bottom:4px;">
+            <span>[状态示例 3：登录失败 Error · 401]</span>
+            <span class="badge badge-danger">剩余 2 次机会</span>
+          </div>
+          <div style="font-size:var(--text-xs);color:var(--color-danger-text);line-height:1.45;">
+            员工账号或登录口令不正确 <span class="mono">(ERR_AUTH_INVALID_CREDENTIALS)</span>。系统统一返回模糊提示以防枚举工号；连续失败满 <strong>5 次</strong> 将锁定该账号 <strong>15 分钟</strong> 并记入 <span class="mono">audit_event</span> <span class="demo-tag">[示例]</span>。
+          </div>
+        </div>
+
+        <!-- 状态示例 4：账号已停用 / 权限已撤销 (Rejected 403 Disabled/Revoked) -->
+        <div class="wx-card" style="background:var(--color-quarantine-bg);border:2px solid var(--color-quarantine-border);">
+          <div class="wx-card-title" style="color:var(--color-quarantine-text);margin-bottom:4px;">
+            <span>[状态示例 4：禁用/撤销阻断 · 403]</span>
+            <span class="badge badge-quarantine">禁止进入</span>
+          </div>
+          <div style="font-size:var(--text-xs);color:var(--color-text-primary);line-height:1.45;">
+            账号 <span class="mono fw-700">EMP-SLS-004 (张某 [示例])</span> 已被行政标记为<strong>「离职停用 / 移动端授权已撤销」</strong>：
+            <ul style="margin:4px 0 0 0;padding-left:16px;">
+              <li>服务端即时吊销全部活跃刷新令牌，清空本机业务缓存；</li>
+              <li>仅冻结登录权，其历史经手单据与签收审计记录永久保留不删除；</li>
+              <li>若在职员工未获分配任何仓库/项目作用域，同样以 <span class="mono">403 空权限</span> 拦截。</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 最近会话安全审计回显摘要（只读辅助核对） -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>本机最近会话状态摘要</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">上次认证工号</span>
+            <span class="v mono">EMP-WH-019 (李仓 [示例])</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">令牌失效原因</span>
+            <span class="v text-warn">TTL 到期 (401 需同号重验)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">本地加密暂存单</span>
+            <span class="v mono">1 笔冷库草稿 (跨工号登录即销毁)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">外部客户/供应商注册</span>
+            <span class="v"><span class="badge badge-danger">永久关闭</span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 未登录态底栏：不渲染任何业务 Tabbar，防止未鉴权暴露功能分区 -->
+      <div style="height:44px;background:var(--color-bg-surface);border-top:1px solid var(--color-border-default);display:flex;align-items:center;justify-content:center;font-size:var(--text-xs);color:var(--color-text-muted);">
+        未登录受控门禁态 · 认证通过后按角色动态下发分区导航 [示例]
+      </div>
+    </div>
+
+    <!-- 每页必含：底部交互注释与角色字段权限差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-05-login 员工登录、禁用撤销与会话失效 · 375px）</span>
+        <span class="mono">对应清单：core / OA-011 + OA-020 · 04-认证与人员离职禁用规则</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 核心认证交互与安全红线：</strong>
+          <ul>
+            <li><strong>严禁公开注册与外客自助：</strong>小程序无任何「注册新账号」「微信一键建号入驻」「客户/供应商门户登录」按钮。所有可登录账号必须由行政/管理员在后台员工档案预先创建并绑定明确角色与数据作用域（公司/仓库/项目）。</li>
+            <li><strong>禁止仿造角色切换登录：</strong>登录页不提供角色选择下拉框，防止演示态前端伪造角色绕过鉴权；登录成功后，由后端会话接口返回该员工真实获权分区与脱敏规则（参见 <a href="./mini-00-nav-roles.html">mini-00 六角色分区裁剪</a>）。</li>
+            <li><strong>会话失效 vs 账号禁用差异处置：</strong>常规 <code>401 会话过期</code> 保留本机同工号加密离线草稿（如冷库分拣/盘点暂存），重登同账号后允许继续幂等提交；若返回 <code>403 账号已禁用/撤销</code> 或切换了不同工号，则强制清除本机暂存队列，防止越权提交。</li>
+            <li><strong>本页可见状态实例（4 项）：</strong><strong>【会话过期失效 401】</strong>、<strong>【弱网加载鉴权 Loading】</strong>、<strong>【账密失败防爆破 Error 401/429】</strong>、<strong>【账号停用/权限撤销硬阻断 Rejected 403】</strong>。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>登录身份 / 角色</th>
+                <th>认证通过后默认落地页与可见分区</th>
+                <th>会话级字段裁剪与安全阻断规则</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>仓库 / 司机</strong></td>
+                <td>仓库落地配送分拣或核心仓储台；司机仅落地本人当日配送路线页</td>
+                <td>会话令牌绑定授权仓或当次车次；<strong>服务端全接口剥离采购成本单价、库存金额、毛利与财务应收总额</strong></td>
+              </tr>
+              <tr>
+                <td><strong>业务员 / 专项录单员</strong></td>
+                <td>业务员落地便携代录/项目应收；录单员仅落地智能工具识单确认队列</td>
+                <td>强绑定已授权 <code>project_id</code> 列表；<strong>隐藏全部上游采购底价、批次成本层及未授权项目客户</strong></td>
+              </tr>
+              <tr>
+                <td><strong>财务 / 老板</strong></td>
+                <td>财务落地核心账务便携查询；老板落地三区获权监控总览</td>
+                <td>移动端仅供便携查询与轻审，不开放复杂多笔收付核销过账与过期/隔离食安特批放行</td>
+              </tr>
+              <tr>
+                <td><strong>采购 / 行政</strong></td>
+                <td>采购落地到货验收/报告补传与询价反馈；行政仅限获权档案/证照补传</td>
+                <td>采购不可见全客户销售报价体系与客户应收台账；行政不可见业务进销毛利明细</td>
+              </tr>
+              <tr>
+                <td><strong>离职停用 / 外部人员</strong></td>
+                <td><strong>无落地页（登录即 403 / 401 阻断）</strong></td>
+                <td>离职员工仅禁用登录不删历史单据；外部客户与供应商无账号体系，无法登录内部小程序</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>认证状态码 / 场景</th>
+                <th>界面反馈与本地离线缓存处置策略</th>
+                <th>审计日志 (audit_event) 记录口径</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">200 OK</td>
+                <td>下发短期访问令牌 + 启用模块交集 Tabbar，按角色落地首屏</td>
+                <td>记录登录工号、设备端标识、获权仓/项目快照版本 [示例]</td>
+              </tr>
+              <tr>
+                <td class="mono">401 INVALID / EXPIRED</td>
+                <td>模糊提示账密错误；会话过期时保留同工号待重放加密草稿</td>
+                <td>累计失败计数；满 5 次转 <code>429</code> 冷却 15 分钟防暴力枚举</td>
+              </tr>
+              <tr>
+                <td class="mono">403 DISABLED / REVOKED</td>
+                <td>硬阻断并立即擦除本机离线业务缓存，退回受控登录页</td>
+                <td>标记离职/撤销拦截事件，原历史业务单据签名保持只读完整</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

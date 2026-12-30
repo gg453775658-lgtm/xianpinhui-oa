@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>录单质量与通道状态统计 [示例] - 鲜品荟 OA 智能工具 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+  <style>
+    body.role-non-admin .admin-stats-zone {
+      opacity: 0.25;
+      pointer-events: none;
+      user-select: none;
+    }
+    .denied-gate-banner {
+      display: none;
+    }
+    body.role-non-admin .denied-gate-banner {
+      display: flex;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 录单质量与免费通道状态统计原型]</strong>
+      <strong>仅限老板或明确授权系统人员访问</strong>；强制披露统计样本与分母，未知账号用量绝不伪装成免费 100% 可用；<strong>不展示原始客户订单、不暴露密钥明文、不设任何付费升级按钮</strong>。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: smart / OA-015C/015D + OA-019 (web-19)</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 左侧三区分组业务导航 -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v2 三区 [示例]</span>
+      </div>
+
+      <div class="nav-group-title">一、核心 OA (CORE)</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html"><span>00 跨区待办工作台</span><span class="nav-badge">8</span></a></li>
+        <li><a href="../design-v1/web-02-purchase-receipt.html"><span>02 采购制单与验收</span></a></li>
+        <li><a href="../design-v1/web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="./web-29-sales-dispatch.html"><span>29 基础手工销售与签拒</span></a></li>
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04 送货单快照与打印</span></a></li>
+        <li><a href="../design-v1/web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="../design-v1/web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+        <li><a href="./web-20-module-switch.html"><span>20 模块开关与收尾</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">二、配送中心 (DELIVERY)</div>
+      <ul class="nav-list">
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04-D 结构化订单导入</span></a></li>
+        <li><a href="./web-07-price-rules.html"><span>07 客户分级与价格规则</span></a></li>
+        <li><a href="./web-08-proxy-order.html"><span>08 代客录单中心</span></a></li>
+        <li><a href="./web-09-demand-board.html"><span>09 销售需求与采购看板</span></a></li>
+        <li><a href="./web-10-picking.html"><span>10 拣货分拣与装箱标签</span></a></li>
+        <li><a href="./web-11-route-delivery.html"><span>11 手工路线与配送签拒</span></a></li>
+        <li><a href="./web-12-stock-alert-count.html"><span>12 库存预警与盘点损耗</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">三、智能工具 (SMART)</div>
+      <ul class="nav-list">
+        <li><a href="./web-18-ai-intake.html"><span>18 AI 录单工作台(本地)</span><span class="nav-badge">2</span></a></li>
+        <li><a href="./web-19-intake-stats.html" class="active"><span>19 录单质量与通道统计</span></a></li>
+        <li><a href="./mini-12-ai-entry.html"><span>M12 移动 AI 拍单入口</span></a></li>
+        <li><a href="./mini-13-ai-confirm.html"><span>M13 移动 AI 逐行确认</span></a></li>
+      </ul>
+
+      <div class="sidebar-footer">
+        主体：广西鲜品荟供应链服务有限公司 <span class="demo-tag">[示例]</span><br>
+        统计铁律：必标样本/分母 · 零分母禁算<br>
+        安全红线：零原始订单 · 零密钥 · 零付费
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>录单质量复盘与识别通道状态统计</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-info">阶段策略：P0 本地 OCR / 手录统计先行 · P1 门禁通过后条件跟踪免费配额</span>
+          <span class="badge badge-quarantine">无付费升级入口 · 零密钥/零原始订单暴露</span>
+        </div>
+        <div class="topbar-meta">
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>角色门禁预览：</strong></label>
+            <select id="roleSelect" onchange="switchStatsRole(this.value)">
+              <option value="boss">老板 / 明确授权系统人员 (吴总 [示例] · 获权审阅脱敏统计)</option>
+              <option value="denied">业务员 / 录单员 / 财务 / 采购 / 仓库 (HTTP 403 拒绝访问)</option>
+            </select>
+          </div>
+          <span class="mono text-muted">统计窗: 2026-12-01 ~ 12-30 [示例]</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 切换非授权角色时的 403 拦截大横幅 -->
+        <div class="alert-bar alert-danger denied-gate-banner">
+          <div>
+            <strong>[状态示例 1：权限拒绝 HTTP 403 Forbidden · 仅老板与明确授权系统人员可见]</strong>
+            当前模拟角色无 <code>smart.intake_stats.read</code> 系统级统计授权，侧栏已隐藏且接口硬拦截 403；即便员工拥有 <code>web-18</code> 日常录单权限，亦不会自动获得跨项目统计与通道治理视图 <span class="demo-tag">[示例]</span>。
+          </div>
+          <span class="badge badge-danger">403 Access Denied</span>
+        </div>
+
+        <!-- 常驻可见的关键状态实例：免费额度耗尽降级 + 未知账户资格禁假作100%可用 -->
+        <div class="grid-2">
+          <div class="alert-bar alert-warn">
+            <div>
+              <strong>[状态示例 2：通道额度不足自动熔断降级 · Over-limit / Quota Exhausted]</strong>
+              沙盒测试备选免费通道（每日上限 <span class="mono">10,000</span> 免费单位）在脱敏基准集压测中达 <span class="mono">9,860 / 10,000 (98.6%)</span> 警戒线后已<strong>自动熔断并 100% 切回本地自托管 OCR</strong>；系统不绑卡、不开计费、<strong>不提供任何付费购买按钮</strong> <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-warn">零费用自动降级</span>
+          </div>
+          <div class="alert-bar alert-danger">
+            <div>
+              <strong>[状态示例 3：账户资格未验证 &amp; 通道解析错误 · Unverified / Error]</strong>
+              1) 云端视觉免费通道 A 尚未完成当地网络/数据条款核验且未注入有效环境凭证，状态固定为<strong>「账户资格未验证 · 可用额度未知」</strong>（严禁假作免费 100% 可用）；2) 本周本地 OCR 捕获 3 张严重污损图返回<strong>解析错误</strong>，已全部安全转人工手录 <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-danger">禁伪造100%可用</span>
+          </div>
+        </div>
+
+        <div class="admin-stats-zone" style="display:flex;flex-direction:column;gap:14px;">
+          <!-- 4 张带明确样本/分母标注的核心质量 KPI -->
+          <section class="grid-4">
+            <div class="kpi-card kpi-brand">
+              <div class="kpi-label"><span>有效已确认统计样本 (分母)</span><span class="demo-tag">[示例]</span></div>
+              <div class="kpi-value">42 单 / 260 行</div>
+              <div class="kpi-sub">分母口径：已完成人工确认的订单行 (排除未审中/作废)</div>
+            </div>
+            <div class="kpi-card kpi-ok">
+              <div class="kpi-label"><span>商品 SKU 首次匹配率</span><span class="demo-tag">[示例]</span></div>
+              <div class="kpi-value">78.46% <span style="font-size:12px;font-weight:500;">(204/260行)</span></div>
+              <div class="kpi-sub">标准名直中 165 行 + 人工沉淀别名命中 39 行 [示例]</div>
+            </div>
+            <div class="kpi-card kpi-warn">
+              <div class="kpi-label"><span>高危字段人工修正率</span><span class="demo-tag">[示例]</span></div>
+              <div class="kpi-value text-warn">21.54% <span style="font-size:12px;font-weight:500;">(56/260行)</span></div>
+              <div class="kpi-sub">数量/单位/SKU 经人工纠偏 56 行 (证明必经确认门有效)</div>
+            </div>
+            <div class="kpi-card kpi-quarantine">
+              <div class="kpi-label"><span>人工手录与降级兜底占比</span><span class="demo-tag">[示例]</span></div>
+              <div class="kpi-value">26.19% <span style="font-size:12px;font-weight:500;">(11/42单)</span></div>
+              <div class="kpi-sub">含纯手录 8 单 + 污损/弱网降级转手录 3 单 · 0 丢单</div>
+            </div>
+          </section>
+
+          <!-- 第一部分：通道运行状态、资格验证与免费额度矩阵（不暴露密钥、无付费按钮） -->
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                一、识别通道运行状态与免费额度门禁台账（密钥仅存服务端环境变量 · 界面严禁展示密钥明文与付费按钮）
+                <span class="demo-tag">[示例]</span>
+              </h2>
+              <span class="badge badge-ok">当前生产路由：100% 仅本地运行 (数据不出服务器)</span>
+            </div>
+            <div class="panel-body tight table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>通道代号与定位</th>
+                    <th>当前通道状态</th>
+                    <th>凭证托管方式 (禁显密钥)</th>
+                    <th>免费配额 / 容量状态 (拒绝假作100%可用)</th>
+                    <th class="num">近30日调用 / 错误数</th>
+                    <th>降级顺位与受控治理</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <!-- 状态：仅本地 Local Only -->
+                  <tr>
+                    <td>
+                      <strong>1. 本地自托管 OCR + 确定性规则库</strong><br>
+                      <span class="mono text-muted">provider: local_ppocr_v5 + rule_engine</span>
+                    </td>
+                    <td><span class="badge badge-ok">仅本地运行 (主力激活)</span></td>
+                    <td class="mono text-muted">内网本地进程 · 无需外部密钥</td>
+                    <td>
+                      本地算力无限免费 · 零外部网络依赖
+                      <div class="quota-bar"><div class="quota-fill-cash" style="width:100%;"></div></div>
+                    </td>
+                    <td class="num">34 次 / <span class="text-danger">3 污损报错</span></td>
+                    <td><span class="badge badge-info">第1顺位 · 报错即降级手录</span></td>
+                  </tr>
+
+                  <!-- 状态：账户资格未验证 / 未知用量 -->
+                  <tr class="row-quarantine">
+                    <td>
+                      <strong>2. 外部免费视觉增强通道 A</strong><br>
+                      <span class="mono text-muted">provider: cloud_free_vlm_a (OA-015D)</span>
+                    </td>
+                    <td><span class="badge badge-quarantine">当地/账户资格未验证</span></td>
+                    <td class="mono text-muted">ENV: AI_VLM_A_KEY [未注入·明文物理屏蔽]</td>
+                    <td>
+                      <strong class="text-danger">用量未知 (未验证禁假作免费100%可用)</strong>
+                      <div class="quota-bar"><div style="width:0%;"></div></div>
+                    </td>
+                    <td class="num">0 次 / 0</td>
+                    <td><span class="badge badge-quarantine">门禁锁死 · 默认不启用</span></td>
+                  </tr>
+
+                  <!-- 状态：策略关闭 Disabled -->
+                  <tr class="row-quarantine">
+                    <td>
+                      <strong>3. 敏感客户订单云端外发开关</strong><br>
+                      <span class="mono text-muted">policy: allow_sensitive_cloud_send</span>
+                    </td>
+                    <td><span class="badge badge-danger">策略强制关闭 (默认关)</span></td>
+                    <td class="mono text-muted">合规策略门禁 (见 web-20 开关台)</td>
+                    <td>含客户名称/电话/协议价订单一律拦截外发，强制留本地</td>
+                    <td class="num">拦截外发 0 次</td>
+                    <td><a href="./web-20-module-switch.html" class="btn btn-xs">去 web-20 查门禁</a></td>
+                  </tr>
+
+                  <!-- 状态：额度不足自动降级 -->
+                  <tr class="row-warn">
+                    <td>
+                      <strong>4. 备选免费通道 B (仅脱敏样表沙盒测试)</strong><br>
+                      <span class="mono text-muted">provider: cloud_free_workers_b [示例]</span>
+                    </td>
+                    <td><span class="badge badge-warn">额度不足 · 已熔断降级</span></td>
+                    <td class="mono text-muted">ENV: AI_FREE_B_TOKEN [已配置·明文不可见]</td>
+                    <td>
+                      当日免费配额 <span class="mono fw-700 text-danger">9,860 / 10,000</span> (剩 1.4% 触发熔断)
+                      <div class="quota-bar"><div class="quota-fill-over" style="width:98.6%;"></div></div>
+                    </td>
+                    <td class="num">沙盒 18 次 / <span class="text-warn">2 超时</span></td>
+                    <td><span class="badge badge-warn">已自动降级本地 · 无付费按钮</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 第二部分：按来源类别的质量分母表 + 右侧加载态/空状态/隐私声明 -->
+          <div class="grid-main-side">
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  二、按来源类别拆解的识别匹配率、人工修正率与手录比例（不含任何原始客户订单明细）
+                  <span class="demo-tag">[示例]</span>
+                </h2>
+                <div class="filter-group">
+                  <select class="input" style="height:26px;" aria-label="统计周期筛选">
+                    <option>[示例] 本月脱敏实测+试运行 (2026-12)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="panel-body tight table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>来源类别 (<span class="mono">source_type</span>)</th>
+                      <th class="num">已确认单数</th>
+                      <th class="num">有效行样本<br>(分母 N)</th>
+                      <th class="num">SKU首次匹配<br>(分子 n / 匹配率)</th>
+                      <th class="num">数量/单位/SKU<br>人工修正率</th>
+                      <th class="num">重算金额与源单<br>不一致预警行</th>
+                      <th>人工介入比例与口径说明</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>图片 · 印刷/截图表格 (本地OCR)</strong></td>
+                      <td class="num">12 单</td>
+                      <td class="num">96 行</td>
+                      <td class="num">84 行 / <span class="text-ok">87.50%</span></td>
+                      <td class="num">12 行 / 12.50%</td>
+                      <td class="num">4 行 (全部按规则重算)</td>
+                      <td>100% 经人工确认门后转待审草稿 <span class="demo-tag">[示例]</span></td>
+                    </tr>
+                    <tr class="row-warn">
+                      <td><strong>图片 · 食堂手写单 (本地OCR)</strong></td>
+                      <td class="num">9 单</td>
+                      <td class="num">68 行</td>
+                      <td class="num">45 行 / <span class="text-warn">66.18%</span></td>
+                      <td class="num text-warn"><strong>23 行 / 33.82%</strong></td>
+                      <td class="num text-danger">9 行 (手写算错已纠偏)</td>
+                      <td>手写连笔涂改多，低置信强制逐行核对防错发 <span class="demo-tag">[示例]</span></td>
+                    </tr>
+                    <tr>
+                      <td><strong>文字 · 粘贴文本 (确定性规则+别名)</strong></td>
+                      <td class="num">10 单</td>
+                      <td class="num">52 行</td>
+                      <td class="num">41 行 / <span class="text-ok">78.85%</span></td>
+                      <td class="num">11 行 / 21.15%</td>
+                      <td class="num">0 行 (原文多无单价)</td>
+                      <td>零大模型消耗，沉淀别名后匹配稳步上升 <span class="demo-tag">[示例]</span></td>
+                    </tr>
+                    <tr>
+                      <td><strong>纯人工代录 + 降级转手录对照</strong></td>
+                      <td class="num">11 单</td>
+                      <td class="num">44 行</td>
+                      <td class="num">34 行 / 77.27%</td>
+                      <td class="num">10 行 / 22.73%</td>
+                      <td class="num">2 行 (人工改价重审)</td>
+                      <td>含 3 单污损图/弱网超时平滑回退纯手工代录 <span class="demo-tag">[示例]</span></td>
+                    </tr>
+                    <tr class="row-quarantine">
+                      <td><strong>外部云端增强通道 (默认关闭)</strong></td>
+                      <td class="num">0 单</td>
+                      <td class="num"><strong>N = 0</strong></td>
+                      <td class="num text-muted">-- (零分母禁算)</td>
+                      <td class="num text-muted">-- (零分母禁算)</td>
+                      <td class="num text-muted">--</td>
+                      <td><span class="badge badge-quarantine">门禁关闭无生产样本</span></td>
+                    </tr>
+                    <tr class="row-quarantine">
+                      <td><strong>语音转文字通道 (P2 仅预留枚举)</strong></td>
+                      <td class="num">0 单</td>
+                      <td class="num"><strong>N = 0</strong></td>
+                      <td class="num text-muted">-- (未启用)</td>
+                      <td class="num text-muted">-- (未启用)</td>
+                      <td class="num text-muted">--</td>
+                      <td><span class="badge badge-quarantine">P2 后置 · 禁标厂商宣传率</span></td>
+                    </tr>
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td><strong>全渠道已确认合计 [示例]</strong></td>
+                      <td class="num">42 单</td>
+                      <td class="num">N = 260 行</td>
+                      <td class="num">204 行 / 78.46%</td>
+                      <td class="num">56 行 / 21.54%</td>
+                      <td class="num">15 行 (均被系统重算拦截)</td>
+                      <td>人工确认覆盖率 100% (零自动过账)</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </section>
+
+            <!-- 右侧辅助栏：加载态 + 空状态 + 安全脱敏边界 -->
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <section class="panel" aria-busy="true">
+                <div class="panel-header">
+                  <h2 class="panel-title">
+                    别名库命中增量复盘计算
+                    <span class="badge badge-info">[状态示例 4：加载 Loading]</span>
+                  </h2>
+                </div>
+                <div class="panel-body">
+                  <div style="font-size:var(--text-xs);color:var(--color-text-secondary);margin-bottom:6px;">
+                    正在汇总各项目已批准 <code>sku_alias</code> 命中频次与误配回退计数 <span class="mono">(req_st_19)</span>...
+                  </div>
+                  <div class="skeleton-line" style="width:92%;"></div>
+                  <div class="skeleton-line" style="width:70%;margin-bottom:0;"></div>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-header">
+                  <h2 class="panel-title">
+                    生产环境云外发审计队列
+                    <span class="badge badge-quarantine">[状态示例 5：空状态 Empty]</span>
+                  </h2>
+                </div>
+                <div class="panel-body">
+                  <div class="empty-state" style="padding:14px 10px;">
+                    <strong>生产账套外部云调用记录为 0 [示例]</strong>
+                    因云增强默认关闭，迄今无任何真实客户订单图片或文本发往第三方 API。
+                  </div>
+                  <div class="field-hint" style="margin-top:8px;line-height:1.5;">
+                    <strong>隐私与内控铁律：</strong>本统计台仅聚合脱敏任务计数、行级 diff 布尔标记与耗时，<strong>不返回任何原始客户名称、收货电话、订单原图或 API 密钥字符</strong>。
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <!-- 每页必含：底部交互注释与六角色字段权限差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-19-intake-stats 录单质量与通道状态统计）</span>
+            <span class="mono">对应清单：smart / OA-015C/015D + OA-019 · 零费用与样本分母透明规范</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 统计口径透明与零付费安全红线：</strong>
+              <ul>
+                <li><strong>样本/分母强制同屏 &amp; 禁引宣传数字：</strong>任何匹配率与修正率必须同时印出分子 <code>n</code> 与有效已确认行分母 <code>N</code>；对关闭或未启用通道（<code>N = 0</code>）固定展示 <code>-- (零分母禁算)</code>，绝不写外部厂商宣传的“99% 准确率”，亦绝不把未验证的云账号显示为“免费 100% 可用”。</li>
+                <li><strong>零原始订单、零密钥、零付费入口：</strong>接口 DTO 物理剔除客户订单原文、原图链接、协议单价及环境变量密钥值；全系统无任何绑卡、充值或升级付费套餐入口，免费配额不足即自动熔断降级至本地 OCR 与手工代录。</li>
+                <li><strong>可见状态实例（共 5 项）：</strong><strong>【非授权角色拒绝 403】</strong>、<strong>【免费额度耗尽熔断降级 Over-limit】</strong>、<strong>【账户资格未验证 / 策略关闭 / 污损解析错误 Error】</strong>、<strong>【增量计算加载 Loading】</strong>、<strong>【零云外发记录与零分母空态 Empty】</strong>。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>对 web-19 统计与通道状态页的访问权限</th>
+                    <th>数据隔离、脱敏与禁区规则</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>老板 / 明确授权系统人员</strong></td>
+                    <td>可查阅全渠道样本/分母、匹配率/修正率、人工手录占比及各识别通道健康度与降级状态</td>
+                    <td><strong>不展示原始客户订单图文与 API 密钥明文；</strong>无付费充值入口；开启云增强须先在 <code>web-20</code> 通过合规门禁</td>
+                  </tr>
+                  <tr>
+                    <td><strong>财务</strong></td>
+                    <td>默认无系统 AI 通道治理权限（403，除非被显式授予系统巡检权）</td>
+                    <td>财务仅在核心账务与订单价格复核侧把关金额，不接触 AI 环境变量配置</td>
+                  </tr>
+                  <tr>
+                    <td><strong>业务员 / 专项录单员</strong></td>
+                    <td><strong>403 拒绝访问全局统计页</strong>（仅在 <code>web-18 / mini-12</code> 查看本人获权项目待确认任务）</td>
+                    <td>防止跨项目窥探他人订单量；<strong>业务员与录单员全程不见任何采购成本与毛利</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>采购 / 仓库 / 司机</strong></td>
+                    <td><strong>403 默认拒绝访问</strong>（侧栏隐藏整个智能录单统计入口）</td>
+                    <td>采购不见客户销售订单通道，仓库与司机仅接触实物履约指令</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function switchStatsRole(role) {
+      document.body.classList.toggle('role-non-admin', role === 'denied');
+    }
+  </script>
+</body>
+</html>

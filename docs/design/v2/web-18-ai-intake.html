@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI 录单工作台 [示例] - 鲜品荟 OA 智能工具 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+  <style>
+    .intake-split { display: grid; grid-template-columns: minmax(300px, 1.05fr) minmax(0, 2.05fr); gap: 14px; }
+    @media (max-width: 1180px) { .intake-split { grid-template-columns: 1fr; } }
+    .doc-canvas { background: var(--color-bg-muted); border: 1px solid var(--color-border-strong); border-radius: var(--radius-xs); padding: 12px; transition: transform 0.2s ease; }
+    .handwrite-sheet { background: var(--color-bg-surface); border: 1px solid var(--color-border-default); padding: 10px 12px; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.65; box-shadow: var(--shadow-xs); }
+    .bbox-row { padding: 2px 6px; margin: 3px 0; border: 1px dashed var(--color-border-strong); border-radius: var(--radius-xs); display: flex; justify-content: space-between; gap: 8px; }
+    .bbox-row.bbox-low { background: var(--color-danger-bg); border: 2px solid var(--color-danger-border); color: var(--color-danger-text); font-weight: 600; }
+    .bbox-row.bbox-warn { background: var(--color-warn-bg); border: 1px solid var(--color-warn-border); color: var(--color-warn-text); }
+    body.role-denied-403 .authorized-workbench { opacity: 0.35; pointer-events: none; }
+  </style>
+</head>
+<body class="role-mask-cost">
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · AI 录单工作台原型]</strong>
+      默认运行<strong>本地自托管 OCR + 确定性规则</strong>（云端增强默认关闭，敏感订单不出内网）；人工逐行确认后<strong>仅生成未过账待审订单草稿</strong>，绝无自动采购、自动出货或自动过账。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: smart / OA-015C + OA-019 (web-18)</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 左侧三区分组业务导航 -->
+    <aside class="sidebar">
+      <div class="sidebar-brand"><span>鲜品荟 OA</span><span class="ver">v2 三区 [示例]</span></div>
+      <div class="nav-group-title">一、核心 OA (CORE)</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html"><span>00 跨区待办工作台</span><span class="nav-badge">8</span></a></li>
+        <li><a href="../design-v1/web-02-purchase-receipt.html"><span>02 采购制单与验收</span></a></li>
+        <li><a href="../design-v1/web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="./web-29-sales-dispatch.html"><span>29 基础手工销售与签拒</span></a></li>
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04 送货单快照与打印</span></a></li>
+        <li><a href="../design-v1/web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="../design-v1/web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+        <li><a href="./web-20-module-switch.html"><span>20 模块开关与收尾</span></a></li>
+      </ul>
+      <div class="nav-group-title">二、配送中心 (DELIVERY)</div>
+      <ul class="nav-list">
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04-D 结构化订单导入</span></a></li>
+        <li><a href="./web-07-price-rules.html"><span>07 客户分级与价格规则</span></a></li>
+        <li><a href="./web-08-proxy-order.html"><span>08 代客录单中心(草稿池)</span></a></li>
+        <li><a href="./web-09-demand-board.html"><span>09 销售需求与采购看板</span></a></li>
+        <li><a href="./web-10-picking.html"><span>10 拣货分拣与装箱标签</span></a></li>
+        <li><a href="./web-11-route-delivery.html"><span>11 手工路线与配送签拒</span></a></li>
+        <li><a href="./web-12-stock-alert-count.html"><span>12 库存预警与盘点损耗</span></a></li>
+      </ul>
+      <div class="nav-group-title">三、智能工具 (SMART)</div>
+      <ul class="nav-list">
+        <li><a href="./web-18-ai-intake.html" class="active"><span>18 AI 录单工作台(本地)</span><span class="nav-badge">2</span></a></li>
+        <li><a href="./web-19-intake-stats.html"><span>19 录单质量与通道统计</span></a></li>
+        <li><a href="./mini-12-ai-entry.html"><span>M12 移动 AI 拍单入口</span></a></li>
+        <li><a href="./mini-13-ai-confirm.html"><span>M13 移动 AI 逐行确认</span></a></li>
+      </ul>
+      <div class="sidebar-footer">
+        主体：广西鲜品荟供应链服务有限公司 <span class="demo-tag">[示例]</span><br>
+        铁律：AI 只生未审草稿 · 金额系统重算<br>
+        降级：本地OCR → 确定性规则 → 手工代录
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>AI 录单工作台（双入口采集 · 原材料与结构化并排确认）</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-ok">当前通道：本地自托管 OCR + 规则库 (云增强默认关)</span>
+          <span class="badge badge-quarantine">产出边界：仅入待审核草稿池 · 未过账</span>
+        </div>
+        <div class="topbar-meta">
+          <a href="./web-08-proxy-order.html" class="btn btn-xs">切换纯手工代客录单 (兜底默认)</a>
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>角色视角：</strong></label>
+            <select id="roleSelect" onchange="switchIntakeRole(this.value)">
+              <option value="clerk">专项复核录单员 (林录单 [示例] · 获权项目甲/乙 · 成本全脱敏)</option>
+              <option value="sales">本项目业务员 (陈业务 [示例] · 仅获权项目甲 · 成本全脱敏)</option>
+              <option value="denied">仓库/采购/司机越权访问模拟 (403 默认拒绝)</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖：来源重复拦截 + 弱网/超时降级 + 409 版本并发冲突 -->
+        <div class="grid-2">
+          <div class="alert-bar alert-warn">
+            <div>
+              <strong>[状态示例 1：来源重复拦截 Duplicate &amp; 弱网自动降级 Weak Net]</strong>
+              1) 上传文件 <span class="mono">食堂早配单_重传[示例].jpg</span> 命中相同文件哈希与外部单号 <span class="mono">(sha256: 7c3a..19b2 / YZ-1230-A)</span>，已拦截重复建任务并复用 <span class="mono">AI-JOB-20261230-07</span>；2) 任务 <span class="mono">#04</span> 因网络抖动超时，已自动保留原文降级为<strong>本地规则/手工补录模式</strong>，绝不丢单 <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-warn">Duplicate / Fallback</span>
+          </div>
+          <div class="alert-bar alert-danger" id="conflictBanner">
+            <div>
+              <strong>[状态示例 2：版本并发冲突 HTTP 409 &amp; 越权拒绝 403]</strong>
+              1) 提交确认携带 <span class="mono">job_ver=2</span>，但另一复核员刚保存别名纠偏使库内升至 <span class="mono">job_ver=3</span>，服务端返回 <strong>409 Conflict</strong> 阻断覆盖，请刷新合并差异；2) 若识别出未授权「项目丙」客户或非获权角色访问，硬拒绝 <strong>403</strong> <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-danger">409 / 403 Guard</span>
+          </div>
+        </div>
+
+        <div class="authorized-workbench" style="display:flex;flex-direction:column;gap:14px;">
+          <!-- 第一部分：图片上传 / 文字粘贴双入口 + 待确认任务队列 -->
+          <div class="grid-main-side">
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">一、原始订单采集双入口（图片上传 / 文字粘贴 · 严禁读取外部聊天记录）<span class="demo-tag">[示例]</span></h2>
+                <span class="badge badge-info">零费用约束：不绑卡 · 不外发敏感单价</span>
+              </div>
+              <div class="panel-body">
+                <div class="grid-2">
+                  <!-- 入口 A：图片订单上传 -->
+                  <div style="border:1px dashed var(--color-brand-700);background:var(--color-brand-50);border-radius:var(--radius-sm);padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+                    <div>
+                      <div class="fw-700" style="color:var(--color-brand-800);">入口 A：图片订单上传 (手写单 / 印刷表 / 截图)</div>
+                      <div class="field-hint" style="margin-top:3px;">支持 JPG/PNG（限 10MB，校验真实 MIME 文件头与 SHA256 去重哈希）；先执行本地旋转纠偏与 PP-OCRv5 行提取。</div>
+                    </div>
+                    <div class="filter-group">
+                      <select class="input" style="height:26px;" aria-label="预选获权项目"><option>[示例] 归属：PRJ-2026-A 项目甲(一中食堂)</option></select>
+                      <button type="button" class="btn btn-xs btn-primary">选择本地订单图片 [示例]</button>
+                    </div>
+                  </div>
+                  <!-- 入口 B：文字订单粘贴 -->
+                  <div style="border:1px solid var(--color-border-strong);background:var(--color-bg-subtle);border-radius:var(--radius-sm);padding:10px 12px;display:flex;flex-direction:column;gap:6px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      <span class="fw-700">入口 B：文字订单粘贴 (聊天文本 / 短信 / 表格行)</span>
+                      <span class="badge badge-ok">优先确定性规则解析</span>
+                    </div>
+                    <textarea class="input mono" style="height:50px;resize:none;" aria-label="粘贴订单文字">[示例] 明早6:30送南宁一中第一食堂：东北珍珠米30袋，非转大桶豆油15桶，土鸡旦2箱，去皮鲜山药20kg（源单号 YZ-1230-A）</textarea>
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      <span class="field-hint">不调云端大模型亦可按规则+别名库秒级拆分</span>
+                      <button type="button" class="btn btn-xs btn-primary">解析粘贴文字进队列 [示例]</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 待确认任务队列 (含 Loading 状态实例) -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">待确认任务队列 (<span class="mono">ai_intake_job</span>)<span class="demo-tag">[示例]</span></h2>
+                <span class="badge badge-warn">未确认不进订单池</span>
+              </div>
+              <div class="panel-body tight table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>任务号 / 来源</th><th>获权项目切片</th><th>队列状态</th></tr></thead>
+                  <tbody>
+                    <tr style="background:var(--color-brand-50);">
+                      <td class="mono fw-700">AI-JOB-1230-07<br><span class="text-muted">图片·手写单 (当前)</span></td>
+                      <td>项目甲·一中食堂 <span class="demo-tag">[示例]</span></td>
+                      <td><span class="badge badge-danger">2行低置信/1未匹配</span></td>
+                    </tr>
+                    <tr>
+                      <td class="mono">AI-JOB-1230-09<br><span class="text-muted">图片·表格照</span></td>
+                      <td>项目甲·一中二堂 <span class="demo-tag">[示例]</span></td>
+                      <td><span class="badge badge-info">[状态示例 3：加载 Loading]</span><div class="skeleton-line" style="width:90%;height:6px;margin:4px 0 0;"></div></td>
+                    </tr>
+                    <tr class="row-quarantine">
+                      <td class="mono">AI-JOB-1230-06<br><span class="text-muted">文字·重传副本</span></td>
+                      <td>项目甲·一中食堂 <span class="demo-tag">[示例]</span></td>
+                      <td><span class="badge badge-quarantine">来源重复·已合并#07</span></td>
+                    </tr>
+                    <tr class="row-warn">
+                      <td class="mono">AI-JOB-1230-04<br><span class="text-muted">图片·弱网超时</span></td>
+                      <td>项目乙·机关食堂 <span class="demo-tag">[示例]</span></td>
+                      <td><span class="badge badge-warn">已降级待手录核对</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <!-- 第二部分：左侧原图/原文定位检视 + 右侧结构化候选逐行确认与重算差额勾稽 -->
+          <div class="intake-split">
+            <!-- 左栏：原图旋转定位与提取原文切换 -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">二、原始材料定位对照 (<span class="mono">AI-JOB-1230-07</span>)<span class="demo-tag">[示例]</span></h2>
+                <div class="filter-group">
+                  <button type="button" class="btn btn-xs" onclick="rotateDoc(-90)">↺ 左旋90°</button>
+                  <button type="button" class="btn btn-xs" onclick="rotateDoc(90)">↻ 右旋90°</button>
+                  <button type="button" class="btn btn-xs" onclick="toggleRawMode()" id="btnRawToggle">切为纯原文文本</button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div id="imgLocateView" class="doc-canvas">
+                  <div class="handwrite-sheet">
+                    <div style="border-bottom:1px solid var(--color-border-strong);padding-bottom:4px;margin-bottom:6px;display:flex;justify-content:space-between;">
+                      <strong>【手写单原图仿真切片 · 示例】</strong><span class="text-muted">单号: YZ-1230-A</span>
+                    </div>
+                    <div style="font-size:12px;margin-bottom:6px;">收货方：[示例] 南宁一中第一食堂 | 送达：2026-12-31 06:30</div>
+                    <div class="bbox-row"><span>[框#L1] 1. 东北珍珠大米 25kg × 30袋 @118</span><span class="badge badge-ok">置信 0.97</span></div>
+                    <div class="bbox-row bbox-low"><span>[框#L2] 2. 非转大桶豆油20L × [涂改:15/75?]桶 @106</span><span class="badge badge-danger">低置信 0.54</span></div>
+                    <div class="bbox-row bbox-warn"><span>[框#L3] 3. 农家土鸡旦(整箱装) × 2箱 @198</span><span class="badge badge-warn">规格置信未知</span></div>
+                    <div class="bbox-row bbox-low"><span>[框#L4] 4. 去皮铁棍鲜山药 × 20kg @14.5</span><span class="badge badge-danger">无匹配SKU</span></div>
+                    <div class="bbox-row bbox-warn"><span>[框#L5] 5. 冰鲜鸡胸肉(整件) × 4件 @145</span><span class="badge badge-warn">单位歧义冲突</span></div>
+                    <div style="border-top:1px solid var(--color-border-strong);margin-top:8px;padding-top:4px;display:flex;justify-content:space-between;color:var(--color-danger-text);font-weight:700;">
+                      <span>手写单底部自算总计：¥6,096.00 [示例]</span><span>(系统不盲信此总价)</span>
+                    </div>
+                  </div>
+                </div>
+                <pre id="rawTextView" class="handwrite-sheet" style="display:none;margin:0;white-space:pre-wrap;">[OCR 原文行留痕 | engine=local_ppocr_v5 | rule=v1.4]
+H1: 南宁一中第一食堂订货单 单号:YZ-1230-A 明早6:30到 [示例]
+L1: 东北珍珠大米 25kg 30袋 单价118 小计3540
+L2: 非转大桶豆油20L 15桶(字迹粘连候选75) 单价106 小计1590
+L3: 农家土鸡旦(整箱装) 2箱 单价198 小计396
+L4: 去皮铁棍鲜山药 20kg 单价14.5 小计290
+L5: 冰鲜鸡胸肉(整件) 4件 单价145 小计580
+F1: 手写合计 6096元 (识别仅作勾稽参考，以系统价格快照重算为准)</pre>
+                <div class="field-hint" style="margin-top:8px;line-height:1.45;">
+                  <strong>全链路审计留痕：</strong>原始文件 SHA256 (<span class="mono">7c3a...19b2</span>)、识别原文 JSON、引擎版本与人工逐行修正 diff 均写入不可变记录，供准确率复盘；<strong>不含任何采购进价字段</strong>。
+                </div>
+              </div>
+            </section>
+
+            <!-- 右栏：结构化单头 + 逐行人工确认大表 + 原报价与重算差额勾稽 -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">三、结构化候选与逐行人工确认（低置信标红必核 · 别名纠正 · 系统重算差额）<span class="demo-tag">[示例]</span></h2>
+                <button type="button" class="btn btn-xs">+ 补录原图漏识行</button>
+              </div>
+              <div class="panel-body" style="border-bottom:1px solid var(--color-border-subtle);padding:8px 12px;">
+                <div class="form-grid">
+                  <div class="field"><label class="req">匹配客户 &amp; 获权项目</label><select class="input"><option>[示例] 南宁市第一中学(一食堂) · PRJ-2026-A</option></select></div>
+                  <div class="field"><label>客户别名命中说明</label><input type="text" class="input" readonly value="“南宁一中第一食堂” → 命中别名库 (9次)"></div>
+                  <div class="field"><label class="req">外部源单号 (防重键)</label><input type="text" class="input mono" value="YZ-1230-A [示例]"></div>
+                  <div class="field"><label class="req">期望配送窗口</label><input type="text" class="input mono" value="2026-12-31 06:00-07:00"></div>
+                </div>
+              </div>
+
+              <div class="panel-body tight table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>框号 / 原文摘录</th>
+                      <th>置信度</th>
+                      <th>标准 SKU 匹配 / 别名纠正 / 新建待审</th>
+                      <th class="num">确认数量与单位<br>(高危字段)</th>
+                      <th class="num">源单报价/小计<br>(仅作对照)</th>
+                      <th class="num">系统规则重算(e4)<br>及差额勾稽</th>
+                      <th>逐行确认与改删操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">#L1 东北珍珠大米<br>30袋 @118</td>
+                      <td><span class="badge badge-ok">0.97 高</span></td>
+                      <td><strong>[示例] 东北珍珠米 25kg/袋</strong><br><span class="mono text-muted">SKU-RIC-003 (精确命中)</span></td>
+                      <td class="num"><input type="text" class="input mono num" value="30.000" style="width:68px;height:24px;"> 袋</td>
+                      <td class="num">¥118.00<br>= ¥3,540.00</td>
+                      <td class="num">P1合同 ¥118.0000<br><strong>= ¥3,540.00</strong> <span class="text-ok">(差¥0)</span></td>
+                      <td><span class="badge badge-ok">✓ 已核对</span> <button type="button" class="btn btn-xs">删</button></td>
+                    </tr>
+                    <!-- 状态示例 4：低置信度标红 + 原报价与系统合同重算差额 -->
+                    <tr class="row-danger">
+                      <td class="mono">#L2 非转大桶豆油<br><strong class="text-danger">[15或75?]桶 @106</strong></td>
+                      <td><span class="badge badge-danger">[状态示例 4：低置信 0.54]</span></td>
+                      <td>
+                        <select class="input" style="height:25px;"><option>[示例] SKU-OIL-001 一级大豆油 20L/桶</option></select>
+                        <label style="font-size:11px;display:block;margin-top:2px;"><input type="checkbox" checked> 提议沉淀别名「非转大桶豆油」</label>
+                      </td>
+                      <td class="num">
+                        <input type="text" class="input mono num" value="15.000" style="width:68px;height:24px;border:2px solid var(--color-danger-border);color:var(--color-danger-text);font-weight:700;"> 桶<br>
+                        <span class="text-danger" style="font-size:11px;">涂改高危必核</span>
+                      </td>
+                      <td class="num">源价 ¥106.00<br>= ¥1,590.00</td>
+                      <td class="num">P1锁价 ¥110.5000<br><strong>= ¥1,657.50</strong><br><span class="text-danger">差额 +¥67.50</span></td>
+                      <td>
+                        <label style="font-size:11px;font-weight:700;color:var(--color-danger-text);display:block;"><input type="checkbox" onchange="checkConfirmGate(this)"> 人工已核原图</label>
+                        <button type="button" class="btn btn-xs" style="margin-top:2px;">删行</button>
+                      </td>
+                    </tr>
+                    <tr class="row-warn">
+                      <td class="mono">#L3 农家土鸡旦<br>2箱 @198</td>
+                      <td><span class="badge badge-warn">规格未知</span></td>
+                      <td>
+                        <select class="input" style="height:25px;"><option>[示例] SKU-EGG-002 鲜土鸡蛋 360枚/箱 (纠偏)</option></select>
+                        <label style="font-size:11px;display:block;margin-top:2px;"><input type="checkbox" checked> 提议沉淀别名「土鸡旦」→ 鲜土鸡蛋</label>
+                      </td>
+                      <td class="num"><input type="text" class="input mono num" value="2.000" style="width:68px;height:24px;"> 箱</td>
+                      <td class="num">¥198.00<br>= ¥396.00</td>
+                      <td class="num">P1合同 ¥198.0000<br><strong>= ¥396.00</strong> <span class="text-ok">(差¥0)</span></td>
+                      <td><span class="badge badge-info">已纠偏确认</span> <button type="button" class="btn btn-xs">删</button></td>
+                    </tr>
+                    <!-- 状态示例 5：未匹配 SKU 阻断（禁自动建档） -->
+                    <tr class="row-danger">
+                      <td class="mono">#L4 去皮铁棍鲜山药<br>20kg @14.5</td>
+                      <td><span class="badge badge-danger">[状态示例 5：未匹配 422]</span></td>
+                      <td>
+                        <span class="text-danger fw-700">[禁止自动建档] 库内无此标准 SKU：</span>
+                        <div class="filter-group" style="margin-top:3px;">
+                          <button type="button" class="btn btn-xs">改绑已有授权SKU</button>
+                          <button type="button" class="btn btn-xs">发起新建主数据待审</button>
+                        </div>
+                      </td>
+                      <td class="num">20.000 kg</td>
+                      <td class="num">¥14.50<br>= ¥290.00</td>
+                      <td class="num text-danger">-- (待定主数据)</td>
+                      <td><span class="badge badge-danger">422 待消解</span> <button type="button" class="btn btn-xs">剔除</button></td>
+                    </tr>
+                    <tr class="row-warn">
+                      <td class="mono">#L5 冰鲜鸡胸肉<br>4件 @145</td>
+                      <td><span class="badge badge-warn">单位冲突</span></td>
+                      <td>
+                        <select class="input" style="height:25px;border-color:var(--color-warn-border);">
+                          <option>[示例] 请消解“件”歧义：选 SKU-CHK-012 (10kg/箱)</option>
+                          <option>[示例] 候选2：SKU-CHK-015 (15kg/箱)</option>
+                        </select>
+                      </td>
+                      <td class="num">4.000 箱</td>
+                      <td class="num">¥145.00<br>= ¥580.00</td>
+                      <td class="num">P2分级 ¥145.0000<br><strong>= ¥580.00</strong></td>
+                      <td><span class="badge badge-warn">待锁规格</span> <button type="button" class="btn btn-xs">删</button></td>
+                    </tr>
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colspan="4"><strong>金额勾稽汇总（严禁采信识别总价）：</strong>源单手写识别合计 <span class="mono">¥6,096.00</span> vs 已匹配 4 行系统重算含税合计 <span class="mono">¥6,173.50</span></td>
+                      <td class="num">源单 ¥6,096.00</td>
+                      <td class="num text-danger">系统重算 ¥6,173.50<br>(识别vs重算差 +¥77.50)</td>
+                      <td><span class="masked-cost" style="display:inline-block;">[采购成本全脱敏]</span></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              <!-- 底部生成草稿控制栏：明确标注未过账、无任何自动采购/出货/过账按钮 -->
+              <div class="panel-body" style="background:var(--color-bg-subtle);border-top:1px solid var(--color-border-default);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                <div style="font-size:var(--text-xs);color:var(--color-text-secondary);line-height:1.5;">
+                  <strong>草稿门禁声明：</strong>确认后仅在 <code>delivery / web-08</code> 生成<strong>普通待审核订单草稿（未过账、未锁库存、未生应收 AR）</strong>；<br>
+                  <span class="text-danger">架构铁律：本页绝不设「自动生成采购单」「自动出货」或「直接过账」按钮，草稿必须走标准异人订单审批流。</span>
+                </div>
+                <div class="filter-group">
+                  <button type="button" class="btn">驳回作废任务</button>
+                  <button type="button" class="btn">暂存人工修正进度</button>
+                  <button type="button" id="btnGenDraft" class="btn btn-primary btn-disabled" disabled title="存在低置信数量与未匹配SKU未消解">生成待审核订单草稿 (未过账 · 剩余阻断项待核)</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- 每页必含：底部交互注释与六角色字段权限差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-18-ai-intake AI 录单工作台）</span>
+            <span class="mono">对应清单：smart / OA-015C + OA-019 · AI录单-框架补充</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 核心交互门禁与异常状态定位：</strong>
+              <ul>
+                <li><strong>本地/手录默认 &amp; 只生未过账草稿：</strong>默认采用内网自托管 OCR 与确定性规则+别名库解析，敏感客户价格默认不走外部云端；确认动作唯一产出为 <code>SO-DFT-*</code> 普通待审核订单草稿（流转至 <a href="./web-08-proxy-order.html">web-08 代客录单中心</a>），界面<strong>严禁出现自动采购、自动出库或自动过账按钮</strong>。</li>
+                <li><strong>高危字段标红与系统重算勾稽：</strong>数量、单位、单价低置信或未知行强制高亮锁止，未逐行人工勾选核实前禁用生成草稿；结算金额一律按客户生效价格规则快照重算，原单识别单价/总价仅作差额标红提示；未匹配新品禁止自动建档，只能改绑现有 SKU 或提交「新建主数据待审」。</li>
+                <li><strong>可见状态实例（共 5 项）：</strong><strong>【来源重复拦截 Duplicate】</strong>、<strong>【弱网/超时降级手录 Weak Net Fallback】</strong>、<strong>【并发冲突 HTTP 409 &amp; 越权拒绝 403】</strong>、<strong>【加载态 Loading】</strong>（队列行本地 OCR 骨架条）、<strong>【低置信标红与未匹配阻断 422】</strong>。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>角色</th><th>AI 录单工作台可执行动作与可见字段</th><th>必须隐藏 / 脱敏 / 拒绝项</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td><strong>专项复核录单员</strong></td>
+                    <td>在获权代录项目池上传订单图/粘贴文字、旋转原图逐行核对低置信项、提议商品/客户别名、生成待审订单草稿</td>
+                    <td><strong>采购成本与毛利物理脱敏；</strong>无订单终审权、无改价审批权、无主数据直接启用权</td>
+                  </tr>
+                  <tr>
+                    <td><strong>本项目业务员</strong></td>
+                    <td>仅限对<strong>本人已授权项目</strong>执行 AI 识单人工确认并转入本人待审代录草稿</td>
+                    <td><strong>严禁跨项目识单（403）；彻底隐藏上游采购进价、库存批次成本层与毛利率；</strong>禁自审本人草稿</td>
+                  </tr>
+                  <tr>
+                    <td><strong>老板 / 财务</strong></td>
+                    <td>可只读巡检 AI 原始材料留痕、人工修正 diff 与价格重算差额（财务重点在 web-07/08 审异常价）</td>
+                    <td>不可绕过订单审核门直接将 AI 识别件过账为应收 AR 或出库单</td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库 / 司机 / 采购</strong></td>
+                    <td><strong>403 默认拒绝访问本工作台</strong>（侧栏不显现该入口）</td>
+                    <td>采购不见全客户销售报价与对客订单原图；仓库与司机仅接触已过审履约任务</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    var currentDeg = 0;
+    function rotateDoc(delta) {
+      currentDeg = (currentDeg + delta) % 360;
+      document.getElementById('imgLocateView').style.transform = 'rotate(' + currentDeg + 'deg)';
+    }
+    function toggleRawMode() {
+      var imgV = document.getElementById('imgLocateView');
+      var rawV = document.getElementById('rawTextView');
+      var showRaw = rawV.style.display === 'none';
+      rawV.style.display = showRaw ? 'block' : 'none';
+      imgV.style.display = showRaw ? 'none' : 'block';
+      document.getElementById('btnRawToggle').textContent = showRaw ? '切回原图定位框' : '切为纯原文文本';
+    }
+    function checkConfirmGate(cb) {
+      document.getElementById('btnGenDraft').textContent = cb.checked
+        ? '生成待审核订单草稿 (仍需先消解 #L4 未匹配SKU)'
+        : '生成待审核订单草稿 (未过账 · 剩余阻断项待核)';
+    }
+    function switchIntakeRole(role) {
+      document.body.classList.toggle('role-denied-403', role === 'denied');
+    }
+  </script>
+</body>
+</html>

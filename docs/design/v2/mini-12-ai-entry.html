@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · AI 拍照/上传与粘贴文字入口 (375px) [示例] - 鲜品荟 OA 智能工具 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+  <style>
+    .wx-tabbar-3 { grid-template-columns: repeat(3, 1fr); }
+    .job-item {
+      padding: 8px;
+      border: 1px solid var(--color-border-default);
+      border-radius: var(--radius-sm);
+      background: var(--color-bg-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: var(--text-xs);
+    }
+    .job-item.job-urgent {
+      background: var(--color-danger-bg);
+      border-color: var(--color-danger-border);
+    }
+    .job-item.job-warn {
+      background: var(--color-warn-bg);
+      border-color: var(--color-warn-border);
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 小程序 AI 录单入口与任务队列原型 (375px)]</strong>
+      <strong>仅限内部授权项目员工使用，严禁读取微信聊天历史</strong>；相机权限被拒自动降级选文件/粘贴文字/纯手录；防重复上传，且严格区分<strong>「已转待审草稿」与「未审批/未过账」</strong>。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: smart / OA-015C + OA-020 (mini-12)</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>v2 小程序补稿 (375px)：</strong>
+      <a href="./mini-00-nav-roles.html">M0 六角色导航</a> ·
+      <a href="./mini-05-login.html">M5 登录</a> ·
+      <a href="./mini-06-trace-scan.html">M6 查批</a> ·
+      <a href="./mini-07-picking-weigh.html">M7 分拣</a> ·
+      <a href="./mini-08-driver-tasks.html">M8 司机</a> ·
+      <a href="./mini-09-proxy-order.html">M9 便携代录</a> ·
+      <a href="./mini-12-ai-entry.html" class="fw-700">[M12 AI入口队列(smart)]</a> ·
+      <a href="./mini-13-ai-confirm.html">M13 AI逐行确认</a> ·
+      <a href="./mini-16-sign-reject.html">M16 基础签拒</a>
+      <span class="text-muted">|</span>
+      <strong>桌面端对照：</strong>
+      <a href="./web-18-ai-intake.html">web-18 AI工作台</a>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px AI 录单入口视口">
+      <div class="wx-statusbar">
+        <span>08:36</span>
+        <span>4G波动 · 91%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">&lt; AI 识单入口与待确认队列 [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 内部员工授权项目与隐私边界卡 -->
+        <div class="wx-card" style="background:var(--color-brand-950);color:var(--color-text-inverse);">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>林录单 <span class="demo-tag">[示例]</span> · 专项录单员</strong>
+            <span class="badge badge-ok">默认本地OCR·不出内网</span>
+          </div>
+          <div style="font-size:var(--text-xs);color:var(--color-border-default);margin-top:4px;line-height:1.45;">
+            授权项目池：项目甲 / 项目乙（非外部客户商城）<br>
+            <span style="color:var(--color-warn-bg);">隐私红线：不读取微信聊天历史；仅解析主动上传图或粘贴文本</span>
+          </div>
+        </div>
+
+        <!-- 状态示例 1：相机权限拒绝平滑降级 -->
+        <div class="alert-bar alert-warn" style="padding:7px 10px;font-size:var(--text-xs);">
+          <div>
+            <strong>[状态示例 1：相机权限被拒绝 Rejected → 无阻塞降级]</strong><br>
+            设备拒绝 <code>scope.camera</code> 授权，未白屏锁死；已自动展开<strong>「从相册/本地文件选图」「粘贴订单文字」与「切回纯手录」</strong>三路可用通道 <span class="demo-tag">[示例]</span>。
+          </div>
+        </div>
+
+        <!-- 状态示例 2：防重复上传拦截 -->
+        <div class="alert-bar alert-danger" style="padding:7px 10px;font-size:var(--text-xs);">
+          <div>
+            <strong>[状态示例 2：防重复上传拦截 · Duplicate Blocked]</strong><br>
+            刚选图片文件哈希 <span class="mono">sha256:7c3a..19b2</span>（源单 <span class="mono">YZ-1230-A</span>）与待确认队列 <span class="mono fw-700">AI-JOB-1230-07</span> 完全一致，已阻断二次上传，请直接点下方任务确认 <span class="demo-tag">[示例]</span>。
+          </div>
+        </div>
+
+        <!-- 第一部分：获权项目选择 + 图片/文字双采集入口 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>一、绑定获权项目 &amp; 双入口采集</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div class="field">
+              <label class="req" style="font-size:var(--text-xs);">归属授权业务项目 (越权项目403物理禁用)</label>
+              <select class="input">
+                <option>[示例] PRJ-2026-A · 南宁市第一中学 (项目甲)</option>
+                <option>[示例] PRJ-2026-B · 江南机关团餐 (项目乙)</option>
+                <option disabled>[403 未授权] PRJ-2026-C · 医院营养餐项目</option>
+                <option disabled>[严禁对客] COMMON_POOL · 公共备货池</option>
+              </select>
+            </div>
+
+            <!-- 图片入口（体现相机被拒后的文件选图 + 手录兜底） -->
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <button type="button" class="btn btn-disabled" disabled title="设备相机权限已拒绝">
+                相机拍照 (权限已拒)
+              </button>
+              <button type="button" class="btn btn-primary">
+                选相册 / 本地订单图
+              </button>
+            </div>
+
+            <!-- 文字粘贴入口 -->
+            <div class="field">
+              <label style="font-size:var(--text-xs);display:flex;justify-content:space-between;">
+                <span>或直接粘贴订单文字 (确定性规则+别名优先)</span>
+                <span class="mono text-muted">限单次主动粘贴</span>
+              </label>
+              <textarea class="input mono" style="height:54px;resize:none;">[示例] 明早6:30一中第一食堂：东北珍珠米30袋，非转大桶豆油15桶，冰鲜鸡胸肉4件（单号 YZ-1230-A）</textarea>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:6px;">
+              <button type="button" class="btn btn-primary">提交解析进待确认队列</button>
+              <a href="./mini-09-proxy-order.html" class="btn">直接转手工代录</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- 第二部分：任务队列与材料全状态提醒（处理中/待确认/失败/离线/已转未审草稿） -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>二、识单任务队列与待确认提醒</span>
+            <span class="badge badge-danger">待人工确认 2</span>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <!-- 1. 待确认高亮项（含低置信提醒） -->
+            <div class="job-item job-urgent">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong class="mono">AI-JOB-1230-07 [示例]</strong>
+                <span class="badge badge-danger">低置信必核·未入单</span>
+              </div>
+              <div>[示例] 项目甲·一中一食堂 (手写单图 · 共5行)</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px;">
+                <span class="text-danger fw-600">2行低置信/未匹配 · 重算差+¥77.50</span>
+                <a href="./mini-13-ai-confirm.html" class="btn btn-xs btn-primary">去逐行确认 &gt;</a>
+              </div>
+            </div>
+
+            <!-- 2. 状态示例 3：处理中 Loading -->
+            <div class="job-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong class="mono">AI-JOB-1230-09 [示例]</strong>
+                <span class="badge badge-info">[状态示例 3：处理中 Loading]</span>
+              </div>
+              <div>[示例] 项目甲·一中二食堂 (印刷表格图 · 本地OCR行切分中)</div>
+              <div class="skeleton-line" style="width:88%;height:7px;margin:2px 0 0;"></div>
+            </div>
+
+            <!-- 3. 状态示例 4：识别失败 Error + 重试/手录 -->
+            <div class="job-item" style="border-color:var(--color-danger-border);">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong class="mono">AI-JOB-1230-08 [示例]</strong>
+                <span class="badge badge-danger">[状态示例 4：识别失败 Error]</span>
+              </div>
+              <div class="text-danger">原图强反光严重模糊，本地 OCR 提取有效商品行 = 0</div>
+              <div style="display:flex;gap:6px;margin-top:2px;">
+                <button type="button" class="btn btn-xs">重选清晰图重试</button>
+                <a href="./mini-09-proxy-order.html" class="btn btn-xs">转手工代录(不丢单)</a>
+              </div>
+            </div>
+
+            <!-- 4. 状态示例 5：离线/弱网待传 + 幂等重试 -->
+            <div class="job-item job-warn">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong class="mono">LOCAL-Q-02 [示例]</strong>
+                <span class="badge badge-warn">[状态示例 5：离线待录 Offline]</span>
+              </div>
+              <div style="color:var(--color-warn-text);">
+                食堂地下室无信号，粘贴文本已绑幂等键 <span class="mono">idem_m12_02</span> 本地加密暂存；恢复网络后重试绝不重复建单。
+              </div>
+              <div style="display:flex;justify-content:flex-end;">
+                <button type="button" class="btn btn-xs">联网幂等重试上传</button>
+              </div>
+            </div>
+
+            <!-- 5. 已确认草稿 vs 未审核状态严格区分 -->
+            <div class="job-item" style="background:var(--color-bg-surface);">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong class="mono">AI-JOB-1230-05 [示例]</strong>
+                <span class="badge badge-quarantine">已转草稿 · 尚未审核</span>
+              </div>
+              <div>[示例] 项目乙·机关食堂文本单 (4行已人工确认)</div>
+              <div class="mono text-secondary" style="font-size:11px;">
+                关联草稿: <strong>SO-DFT-202612-091</strong> | <span class="text-warn">状态：待主管审批(未排产/AR=¥0)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="wx-tabbar wx-tabbar-3">
+        <a href="./mini-12-ai-entry.html" class="active"><span>●</span><span>AI采集队列</span></a>
+        <a href="./mini-13-ai-confirm.html"><span>○</span><span>逐行确认(2)</span></a>
+        <a href="./mini-09-proxy-order.html"><span>○</span><span>手工代录</span></a>
+      </nav>
+    </div>
+
+    <!-- 每页必含：底部交互注释与六角色字段权限差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-12-ai-entry AI 拍照/粘贴入口与任务队列 · 375px）</span>
+        <span class="mono">对应清单：smart / OA-015C + OA-020 · 相机降级与草稿未审核区分</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 移动端采集边界、防重机制与状态定位：</strong>
+          <ul>
+            <li><strong>内部项目限定与零聊天窃取：</strong>仅已登录且具备代录授权的内部员工可进入本页，严禁作为外部客户自助下单入口；小程序不申请任何读取聊天上下文的违规接口，仅接收员工显式选定的单张订单图片或粘贴剪贴板文本。</li>
+            <li><strong>全链路降级不丢单 &amp; 状态零混淆：</strong>相机拒绝可走相册文件、粘贴文字或直跳 <a href="./mini-09-proxy-order.html">mini-09 手工代录</a>；队列中已确认条目强制并列标注<strong>「已转草稿 SO-DFT-* · 尚未审核」</strong>，与正式已审批订单严格区分。</li>
+            <li><strong>本页可见状态实例（5 项）：</strong><strong>【相机权限拒绝降级 Rejected】</strong>、<strong>【相同哈希/源单防重复上传拦截 Duplicate】</strong>、<strong>【本地 OCR 处理中 Loading】</strong>、<strong>【反光污损识别失败 Error + 重试/转手录】</strong>、<strong>【弱网/离线本地幂等暂存 Offline/Weak Net】</strong>。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>小程序 mini-12 入口与队列权限</th>
+                <th>必须隐藏 / 脱敏 / 拒绝项</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>专项录单员</strong></td>
+                <td>在授权项目池上传订单图/粘贴文字、跟踪本人识单队列、重试离线/失败任务、进入逐行确认</td>
+                <td><strong>隐藏全部采购进价、库存批次成本与毛利；</strong>无订单审批放行权与财务查账权</td>
+              </tr>
+              <tr>
+                <td><strong>业务员</strong></td>
+                <td>仅限为<strong>本人已授权项目</strong>提交 AI 识单材料并查看本项目识单队列</td>
+                <td><strong>未授权项目 403 禁用；</strong>彻底脱敏上游采购底价与项目毛利</td>
+              </tr>
+              <tr>
+                <td><strong>老板</strong></td>
+                <td>在移动端主要只读查看跨区识单统计摘要（见 <code>mini-00</code>）；如需代录亦受制审分离约束</td>
+                <td>不提供跳过人工逐行确认的一键过账通道</td>
+              </tr>
+              <tr>
+                <td><strong>仓库 / 司机 / 采购 / 财务</strong></td>
+                <td>小程序端默认隐藏 AI 销售拍单 Tab（直接访问返回 <code>403</code>）</td>
+                <td>采购不见对客销售原单报价；仓库与司机仅接已审批配货与发运任务</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

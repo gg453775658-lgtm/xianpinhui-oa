@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · AI 逐行快速人工确认 (375px) [示例] - 鲜品荟 OA 智能工具 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+  <style>
+    .wx-tabbar-3 { grid-template-columns: repeat(3, 1fr); }
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid var(--color-brand-700);
+      border-radius: var(--radius-xs);
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+    .mode-btn {
+      padding: 5px 6px;
+      font-size: var(--text-xs);
+      font-weight: 700;
+      border: 0;
+      background: var(--color-bg-surface);
+      color: var(--color-brand-800);
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      background: var(--color-brand-700);
+      color: var(--color-text-inverse);
+    }
+    .line-card {
+      border: 1px solid var(--color-border-default);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      background: var(--color-bg-surface);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: var(--text-xs);
+    }
+    .line-card.card-low {
+      border: 2px solid var(--color-danger-border);
+      background: var(--color-danger-bg);
+    }
+    .line-card.card-ambig {
+      border: 1px solid var(--color-warn-border);
+      background: var(--color-warn-bg);
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 小程序 AI 逐行快速人工确认原型 (375px)]</strong>
+      原图定位/原文与行卡随时切换核对；<strong>低置信与未知行强制不可跳过</strong>，源报价与系统重算差额显眼勾稽；确认成功<strong>只返回普通待审草稿 ID，绝不冒充订单审批、签收或营业收入</strong>。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: smart / OA-015C + OA-020 (mini-13)</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>v2 小程序补稿 (375px)：</strong>
+      <a href="./mini-00-nav-roles.html">M0 六角色导航</a> ·
+      <a href="./mini-05-login.html">M5 登录</a> ·
+      <a href="./mini-06-trace-scan.html">M6 查批</a> ·
+      <a href="./mini-07-picking-weigh.html">M7 分拣</a> ·
+      <a href="./mini-08-driver-tasks.html">M8 司机</a> ·
+      <a href="./mini-09-proxy-order.html">M9 便携代录</a> ·
+      <a href="./mini-12-ai-entry.html">M12 AI入口队列</a> ·
+      <a href="./mini-13-ai-confirm.html" class="fw-700">[M13 AI逐行确认(smart)]</a> ·
+      <a href="./mini-16-sign-reject.html">M16 基础签拒</a>
+      <span class="text-muted">|</span>
+      <strong>桌面端对照：</strong>
+      <a href="./web-18-ai-intake.html">web-18 AI工作台</a>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px AI 逐行确认视口">
+      <div class="wx-statusbar">
+        <span>08:41</span>
+        <span>4G弱网 · 89%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">&lt; 逐行人工确认 #AI-1230-07 [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 单头客户项目与「源报价 vs 系统重算」显眼勾稽卡 -->
+        <div class="wx-card" style="border-left:4px solid var(--color-danger-border);">
+          <div class="wx-card-title">
+            <span>客户项目与整单重算勾稽</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">获权客户项目</span>
+            <span class="v fw-700">[示例] 项目甲·南宁一中一食堂</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">源单号 / 送达期</span>
+            <span class="v mono">YZ-1230-A | 2026-12-31 06:30</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">手写源单识别合计 (不采信)</span>
+            <span class="v mono">¥5,710.00 [示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">系统价格规则重算含税额</span>
+            <span class="v mono text-danger fw-700">¥5,777.50 (差额 +¥67.50)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">采购进价 / 预计毛利</span>
+            <span class="v"><span class="badge badge-quarantine">DTO 物理脱敏</span></span>
+          </div>
+        </div>
+
+        <!-- 原图定位切片 / 提取原文 与行卡快速切换器 -->
+        <div class="wx-card">
+          <div class="mode-switch" role="tablist" aria-label="原始凭证对照切换">
+            <button type="button" id="tabImgSlice" class="mode-btn active" onclick="switchRefView('img')">原图定位框对照 (可旋转)</button>
+            <button type="button" id="tabRawTxt" class="mode-btn" onclick="switchRefView('txt')">提取原文逐行对照</button>
+          </div>
+
+          <div id="refImgBox" style="background:var(--color-bg-subtle);border:1px solid var(--color-border-strong);padding:7px 8px;border-radius:var(--radius-xs);font-family:var(--font-mono);font-size:11px;line-height:1.5;">
+            <div style="display:flex;justify-content:space-between;color:var(--color-text-muted);margin-bottom:3px;">
+              <span>[原图切片高亮 · 示例]</span>
+              <span>↻ 已自动纠偏 0°</span>
+            </div>
+            <div>[框#1] 东北珍珠大米 25kg × 30袋 @118</div>
+            <div style="background:var(--color-danger-bg);border:1px solid var(--color-danger-border);color:var(--color-danger-text);padding:1px 4px;font-weight:700;margin:2px 0;">
+              [框#2 涂改红框] 非转大桶豆油20L × [15/75?]桶 @106
+            </div>
+            <div style="background:var(--color-warn-bg);border:1px solid var(--color-warn-border);color:var(--color-warn-text);padding:1px 4px;">
+              [框#3 歧义黄框] 冰鲜鸡胸肉(整件) × 4件 @145
+            </div>
+          </div>
+
+          <div id="refTxtBox" style="display:none;background:var(--color-bg-subtle);border:1px solid var(--color-border-strong);padding:7px 8px;border-radius:var(--radius-xs);font-family:var(--font-mono);font-size:11px;line-height:1.5;">
+            L1: 东北珍珠大米 25kg 30袋 118元 [示例]<br>
+            L2: 非转大桶豆油20L 15桶(候选75) 106元 (低置信0.54)<br>
+            L3: 冰鲜鸡胸肉(整件) 4件 145元 (单位一对多歧义)
+          </div>
+        </div>
+
+        <!-- 逐行确认行卡区（低置信与未知/未匹配行置顶或强阻断，绝不可一键跳过） -->
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <!-- 行卡 1：高置信正常行 -->
+          <div class="line-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>#1 [示例] 东北珍珠米 (25kg/袋)</strong>
+              <span class="badge badge-ok">置信0.97 · 已核</span>
+            </div>
+            <div class="mono text-secondary" style="display:flex;justify-content:space-between;">
+              <span>数量: <strong>30.000 袋</strong> (SKU-RIC-003)</span>
+              <span>重算: <strong>¥3,540.00</strong></span>
+            </div>
+            <div class="text-muted">源报价 ¥118.00 = 系统 P1 合同价 ¥118.0000 (差 ¥0.00)</div>
+          </div>
+
+          <!-- 行卡 2：状态示例 1 —— 低置信度/未知分行（硬门禁不可跳过！） -->
+          <div class="line-card card-low">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong class="text-danger">[状态示例 1：低置信必核 · 不可跳过]</strong>
+              <span class="badge badge-danger">置信 0.54 低</span>
+            </div>
+            <div class="mono" style="color:var(--color-danger-text);">
+              原图框#2：“非转大桶豆油20L × <strong>[15或75?]</strong> 桶 @106”
+            </div>
+            <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:6px;">
+              <div class="field">
+                <label class="req" style="font-size:11px;color:var(--color-danger-text);">核实数量 (高危)</label>
+                <input type="text" class="input mono num" value="15.000" style="height:28px;border:2px solid var(--color-danger-border);font-weight:700;">
+              </div>
+              <div class="field">
+                <label class="req" style="font-size:11px;">标准单位/规格</label>
+                <input type="text" class="input mono" readonly value="桶 (20L/桶)" style="height:28px;">
+              </div>
+            </div>
+            <div class="mono" style="background:var(--color-bg-surface);padding:4px 6px;border-radius:var(--radius-xs);border:1px solid var(--color-danger-border);">
+              源报价 ¥106.00 vs <strong>系统P1合同 ¥110.5000</strong> → 重算 <strong>¥1,657.50 (差+¥67.50)</strong>
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;font-weight:700;color:var(--color-danger-text);">
+              <input type="checkbox" id="chkLowRow" onchange="updateMobileGate()">
+              <span>我已对照原图框#2核实数量/单位与差价 (禁跳过)</span>
+            </label>
+          </div>
+
+          <!-- 行卡 3：状态示例 2 —— 未匹配 / 规格歧义修正 Error 422 -->
+          <div class="line-card card-ambig">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="color:var(--color-warn-text);">[状态示例 2：未唯一匹配/歧义修正 422]</strong>
+              <span class="badge badge-warn">单位歧义</span>
+            </div>
+            <div class="mono" style="color:var(--color-warn-text);">
+              原图框#3：“冰鲜鸡胸肉(整件) × 4件 @145” (“件”命中2规格)
+            </div>
+            <select class="input" id="selAmbig" onchange="updateMobileGate()" style="height:28px;border-color:var(--color-warn-border);">
+              <option value="">-- 请必选标准授权 SKU 消解歧义 (禁猜测) --</option>
+              <option value="10kg" selected>[示例] 已纠偏：SKU-CHK-012 冰鲜鸡胸肉 10kg/箱 (¥145.0000)</option>
+              <option value="15kg">[示例] 候选2：SKU-CHK-015 冰鲜鸡胸肉 15kg/箱</option>
+            </select>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <label style="display:flex;align-items:center;gap:4px;">
+                <input type="checkbox" checked> <span>沉淀本店别名提议</span>
+              </label>
+              <span class="mono fw-700">4.000 箱 = ¥580.00</span>
+            </div>
+            <div class="text-muted" style="font-size:10px;">
+              注：若遇库内完全不存在的新品，手机端禁止直接建正式 SKU，须剔除或回桌面 web-18 提主数据待审。
+            </div>
+          </div>
+        </div>
+
+        <!-- 状态示例 3：弱网重放保护提示 -->
+        <div class="alert-bar alert-info" style="padding:6px 8px;font-size:var(--text-xs);">
+          <div>
+            <strong>[状态示例 3：弱网幂等重放保护 · Replay Safe]</strong><br>
+            提交绑定 <span class="mono">(AI-1230-07, ver.3, idem_m13_07)</span>；弱网超时重按自动幂等返回同一草稿号，若已被桌面端并发确认则返回 409 <span class="demo-tag">[示例]</span>。
+          </div>
+        </div>
+
+        <!-- 提交按钮（未勾选低置信确认前硬禁用） -->
+        <button type="button" id="btnConfirmDraft" class="btn btn-primary btn-disabled" style="min-height:38px;width:100%;" disabled>
+          请先勾选核实 #2 低置信行后生成待审草稿
+        </button>
+
+        <!-- 状态示例 4：确认成功回执卡片（显式草稿 ID，绝不冒充审批/签收/收入） -->
+        <div class="wx-card" style="border:1px dashed var(--color-brand-700);background:var(--color-brand-50);">
+          <div class="wx-card-title" style="margin-bottom:4px;">
+            <span>[状态示例 4：确认成功回执态预览 · 仅显草稿 ID]</span>
+            <span class="badge badge-info">未审批草稿</span>
+          </div>
+          <div style="font-size:var(--text-xs);line-height:1.45;color:var(--color-text-primary);">
+            已转入配送中心待审草稿池，草稿编号：<strong class="mono">SO-DFT-202612-096 [示例]</strong><br>
+            <span class="text-danger fw-600">重要声明：当前仅为「待审核草稿」，非订单已审批、未生采购/分拣、未签收、应收 AR = ¥0.00！</span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="wx-tabbar wx-tabbar-3">
+        <a href="./mini-12-ai-entry.html"><span>○</span><span>AI采集队列</span></a>
+        <a href="./mini-13-ai-confirm.html" class="active"><span>●</span><span>逐行确认</span></a>
+        <a href="./mini-09-proxy-order.html"><span>○</span><span>手工代录</span></a>
+      </nav>
+    </div>
+
+    <!-- 每页必含：底部交互注释与六角色字段权限差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-13-ai-confirm AI 逐行快速人工确认 · 375px）</span>
+        <span class="mono">对应清单：smart / OA-015C + OA-020 · 低置信禁跳过与草稿非审批红线</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 移动端逐行确认防错机制与关键状态：</strong>
+          <ul>
+            <li><strong>低置信不可跳过 &amp; 双视图对照：</strong>顶部固定展示原图切片定位框与提取原文切换面板，与下方行卡同屏对照；凡数量、单位、规格置信度低或未知的行卡，不设任何“一键全部通过/跳过”按钮，必须逐行勾选核实。</li>
+            <li><strong>重算差额显眼 &amp; 确认不冒充审批：</strong>源单手写报价仅作勾稽参考，行小计与整单合计强制按客户价格规则快照重算并高亮差额；确认成功后只返回 <code>SO-DFT-*</code> 草稿 ID 并醒目标注<strong>「未审批 · AR = ¥0.00」</strong>，绝不误导为正式生效或收入确认。</li>
+            <li><strong>本页可见状态实例（4 项）：</strong><strong>【高危字段低置信锁止不可跳过】</strong>、<strong>【未唯一匹配/规格歧义阻断修正 422】</strong>、<strong>【弱网幂等重放与 409 版本保护】</strong>、<strong>【确认成功仅显未审草稿 ID 回执态】</strong>。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>小程序 mini-13 逐行确认权限与可见字段</th>
+                <th>必须隐藏 / 脱敏 / 拒绝项</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>专项录单员 / 本项目业务员</strong></td>
+                <td>对获权项目 AI 任务逐行核对数量/单位、消解 SKU 歧义、提议别名、确认转入待审订单草稿池</td>
+                <td><strong>业务员严禁跨项目（403）；全页剥离采购成本单价、库存成本层与毛利；</strong>不可在手机端直接启用新主数据或自审订单</td>
+              </tr>
+              <tr>
+                <td><strong>老板 / 财务</strong></td>
+                <td>订单草稿产生后，若含价格偏离或规则冲突，回桌面 <code>web-07 / web-08</code> 执行异人复核审批</td>
+                <td>不可跳过订单审核与实物签收直接在 AI 确认页生成应收账款 AR</td>
+              </tr>
+              <tr>
+                <td><strong>仓库 / 司机 / 采购</strong></td>
+                <td><strong>403 默认拒绝访问</strong>（无销售 AI 草稿确认权限）</td>
+                <td>采购不见全客户销售合同单价；仓库与司机仅接收审批通过后的分拣/装车指令</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    function switchRefView(mode) {
+      var isImg = mode === 'img';
+      document.getElementById('tabImgSlice').classList.toggle('active', isImg);
+      document.getElementById('tabRawTxt').classList.toggle('active', !isImg);
+      document.getElementById('refImgBox').style.display = isImg ? 'block' : 'none';
+      document.getElementById('refTxtBox').style.display = isImg ? 'none' : 'block';
+    }
+    function updateMobileGate() {
+      var lowOk = document.getElementById('chkLowRow').checked;
+      var ambigOk = document.getElementById('selAmbig').value !== '';
+      var btn = document.getElementById('btnConfirmDraft');
+      if (lowOk && ambigOk) {
+        btn.disabled = false;
+        btn.classList.remove('btn-disabled');
+        btn.textContent = '确认无误 · 生成待审核草稿 (未过账/未审批) [示例]';
+      } else {
+        btn.disabled = true;
+        btn.classList.add('btn-disabled');
+        btn.textContent = '请先勾选核实 #2 低置信行并消解歧义';
+      }
+    }
+  </script>
+</body>
+</html>

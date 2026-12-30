@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>模块开关、权限影响预览与停用收尾管理 [示例] - 鲜品荟 OA 核心区 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+  <style>
+    body.role-readonly-switch .admin-action-btn {
+      background: var(--color-quarantine-bg) !important;
+      border-color: var(--color-border-default) !important;
+      color: var(--color-text-muted) !important;
+      cursor: not-allowed !important;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 核心 OA 模块开关与收尾保护原型]</strong>
+      遵循「未启用隐藏、<strong>开启显示绝不扩权</strong>、停用不漏存量食安/在途收尾」三大铁律；智能工具逐项独立开关且云增强默认关闭（无付费按钮）。全部配置与单据均为 <strong>[示例]</strong> 数据。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: core / OA-011B (web-20)</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 左侧三区分组业务导航 -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v2 三区 [示例]</span>
+      </div>
+
+      <div class="nav-group-title">一、核心 OA (CORE·常驻)</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html"><span>00 跨区待办工作台</span><span class="nav-badge">8</span></a></li>
+        <li><a href="../design-v1/web-02-purchase-receipt.html"><span>02 采购制单与验收</span></a></li>
+        <li><a href="../design-v1/web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="./web-29-sales-dispatch.html"><span>29 基础手工销售与签拒</span><span class="nav-badge">2</span></a></li>
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04 送货单快照与打印</span></a></li>
+        <li><a href="../design-v1/web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="../design-v1/web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+        <li><a href="./web-20-module-switch.html" class="active"><span>20 模块开关与收尾</span><span class="nav-badge">2</span></a></li>
+        <li><a href="./web-30-login.html"><span>30 员工登录与会话</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">二、配送中心 (DELIVERY)</div>
+      <ul class="nav-list">
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04-D 结构化订单导入</span></a></li>
+        <li><a href="./web-07-price-rules.html"><span>07 客户分级与价格规则</span></a></li>
+        <li><a href="./web-08-proxy-order.html"><span>08 代客录单中心</span></a></li>
+        <li><a href="./web-09-demand-board.html"><span>09 销售需求与采购看板</span></a></li>
+        <li><a href="./web-10-picking.html"><span>10 拣货分拣与装箱标签</span></a></li>
+        <li><a href="./web-11-route-delivery.html"><span>11 手工路线与配送签拒</span></a></li>
+        <li><a href="./web-12-stock-alert-count.html"><span>12 库存预警与盘点损耗</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">三、智能工具 &amp; 移动端</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html#smart-intake-todo"><span>18 AI 录单工作台(本地)</span></a></li>
+        <li><a href="./mini-00-nav-roles.html"><span>M0 小程序六角色导航</span></a></li>
+        <li><a href="./mini-05-login.html"><span>M5/M6/M16 核心移动补稿</span></a></li>
+      </ul>
+
+      <div class="sidebar-footer">
+        主体：广西鲜品荟供应链服务有限公司 <span class="demo-tag">[示例]</span><br>
+        裁剪公式：可见入口 = 启用模块 ∩ 角色授权<br>
+        收尾红线：模块关闭不吞没隔离与在途单
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>三区功能模块开关、权限影响预览与关闭收尾台</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-info">原则：未启用全端隐藏 · 开启不改变 RBAC 角色权限 · 存量事项 core 安全收尾</span>
+        </div>
+        <div class="topbar-meta">
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>预览角色视角：</strong></label>
+            <select id="roleSelect" onchange="switchRole(this.value)">
+              <option value="admin">老板 / 授权系统管理员 (吴总 [示例] · 可变更扩展模块开关 · 写不可变审计)</option>
+              <option value="readonly">普通业务/财务/仓库视角 (陈业务 [示例] · 无权访问或修改开关 · 403 拦截)</option>
+            </select>
+          </div>
+          <span class="mono text-muted">配置版本: cfg_ver_12 [示例]</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖 1 & 2：拒绝态 403 (开启不扩权 & 非授权禁改) + 收尾保护/前置门禁阻断 422 & 并发 409 -->
+        <div class="grid-2">
+          <div class="alert-bar alert-danger">
+            <div>
+              <strong>[状态示例 1：拒绝 403 · 开启显示不扩权 &amp; 越权修改拦截]</strong>
+              1) 任何模块切换为「启用」仅对<strong>原本已具备该域 RBAC 权限</strong>的角色显现导航，绝不扩大数据切片（如开启「价格规则」后，采购员仍 403 不见全客户报价，业务员仍不可跨项目，全角色仍无食安特批）；2) 非系统管理角色调用 <span class="mono">PATCH /system/module-switches</span> 硬拒绝 403 <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-danger">403 No Privilege Escalation</span>
+          </div>
+          <div class="alert-bar alert-warn">
+            <div>
+              <strong>[状态示例 2：门禁未满足阻断 422 · 停用收尾保护 &amp; 并发 409]</strong>
+              1) 尝试开启「智能工具 · 云端视觉增强」返回 <strong>422 阻断</strong>：外部免费通道敏感脱敏门禁未核准，强制保持关闭（仅运行本地 OCR，且不设付费按钮）；2) 关闭含未结业务的模块自动进入<strong>「关闭收尾中」</strong>；3) 多管理员同时保存旧 <span class="mono">cfg_ver</span> 返回 <strong>409</strong> <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-warn">422 Gate / 409 Conflict</span>
+          </div>
+        </div>
+
+        <!-- 4 张模块治理概览 KPI -->
+        <section class="grid-4">
+          <div class="kpi-card kpi-brand">
+            <div class="kpi-label"><span>一区：核心 OA 基座模块</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value">常驻开启 <span style="font-size:13px;font-weight:500;">(不可关闭)</span></div>
+            <div class="kpi-sub">认证/采购验收/FEFO批次/手工销售签拒/财务项目账独立闭环</div>
+          </div>
+          <div class="kpi-card kpi-ok">
+            <div class="kpi-label"><span>当前已启用扩展模块</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value">8 <span style="font-size:13px;font-weight:500;">项运行中</span></div>
+            <div class="kpi-sub">配送中心 P0 (6 项) + 智能工具本地 OCR 与常购候选 (2 项)</div>
+          </div>
+          <div class="kpi-card kpi-quarantine">
+            <div class="kpi-label"><span>关闭收尾中 (禁新建·保收尾)</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value text-warn">1 项 <span style="font-size:13px;font-weight:500;">(剩 2 单待结)</span></div>
+            <div class="kpi-sub">存量隔离批次与在途单已投影至核心 OA 待办，结清后转彻底隐藏</div>
+          </div>
+          <div class="kpi-card kpi-danger">
+            <div class="kpi-label"><span>未启用隐藏 / 门禁阻断项</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value">11 <span style="font-size:13px;font-weight:500;">项已隐藏</span></div>
+            <div class="kpi-sub">双端不渲染导航、不占工作台；含云增强与外部在线对账默认关</div>
+          </div>
+        </section>
+
+        <!-- 第一部分：三区模块开关与存量状态矩阵表 -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              一、三区模块开关台账与前置门禁状态（smart 每项独立开关 · 变更必先预览影响）
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <div class="filter-group">
+              <span class="badge badge-quarantine">审计红线：每次启停写入不可篡改 audit_event</span>
+            </div>
+          </div>
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>所属分区</th>
+                  <th>模块键 / 功能范围</th>
+                  <th>当前开关状态</th>
+                  <th>前置依赖与合规门禁</th>
+                  <th class="num">存量未结事项</th>
+                  <th>获权可见角色 (不扩原权限)</th>
+                  <th>受控操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="badge badge-info">核心 OA (core)</span></td>
+                  <td>
+                    <strong>core.foundation</strong><br>
+                    <span class="text-muted">登录/采购报告/批次FEFO/手工销售签拒(web-29/mini-16)/财务核销/项目账</span>
+                  </td>
+                  <td><span class="badge badge-ok">常驻启用 (基座锁死)</span></td>
+                  <td>无外部依赖，独立工程与业务闭环</td>
+                  <td class="num">6 项正常流转</td>
+                  <td>六角色按各自最小 RBAC 切片访问</td>
+                  <td><button type="button" class="btn btn-xs btn-disabled" disabled>核心基座不可关闭</button></td>
+                </tr>
+                <tr>
+                  <td><span class="badge badge-warn">配送中心 (delivery)</span></td>
+                  <td>
+                    <strong>delivery.p0_fulfillment</strong><br>
+                    <span class="text-muted">价格规则(07)/代客录单(08)/需求看板(09)/分拣贴标(10)/路线签拒(11)/盘点(12)</span>
+                  </td>
+                  <td><span class="badge badge-ok">已启用</span></td>
+                  <td>复用 core 批次库存、送货冻结快照与唯一签收过账命令</td>
+                  <td class="num">3 项在途/待核</td>
+                  <td>业务(本项目)/采购(仅需求)/仓/司/财/老板</td>
+                  <td><button type="button" class="btn btn-xs admin-action-btn">预览关闭影响 (转收尾)</button></td>
+                </tr>
+                <!-- 状态示例 3：关闭收尾中状态 (Closing / Draining with Quarantine protection) -->
+                <tr class="row-warn">
+                  <td><span class="badge badge-quarantine">停用收尾态</span></td>
+                  <td>
+                    <strong>smart.multi_temp_zone</strong> (web-25 试验项)<br>
+                    <span class="text-muted">多温区/库位增强校验 [示例]</span>
+                  </td>
+                  <td><span class="badge badge-warn">[状态示例 3：关闭收尾中]</span></td>
+                  <td>已拦截新增强配置写入；未结存量退回 core 仓储继续处置</td>
+                  <td class="num text-danger"><strong>2 项待收尾</strong></td>
+                  <td>仅保留 core 授权仓管/质控/财务收尾可见</td>
+                  <td><a href="../design-v1/web-03-batch-stock.html" class="btn btn-xs">查看 core 收尾清单</a></td>
+                </tr>
+                <tr>
+                  <td><span class="badge badge-ok">智能工具 (smart)</span></td>
+                  <td>
+                    <strong>smart.ai_intake_local</strong> (web-18/mini-12/13)<br>
+                    <span class="text-muted">本地自托管 OCR + 确定性规则录单与逐行人工确认</span>
+                  </td>
+                  <td><span class="badge badge-ok">独立启用 (仅本地)</span></td>
+                  <td>数据不出内网；产出仅进普通待审草稿池，禁自动过账</td>
+                  <td class="num">2 单待人工确认</td>
+                  <td>获权项目业务员 / 专项录单员 / 老板(统计)</td>
+                  <td><button type="button" class="btn btn-xs admin-action-btn">预览关闭影响</button></td>
+                </tr>
+                <tr class="row-danger">
+                  <td><span class="badge badge-ok">智能工具 (smart)</span></td>
+                  <td>
+                    <strong>smart.ai_cloud_enhance</strong> (OA-015D)<br>
+                    <span class="text-muted">外部免费云端视觉模型增强通道</span>
+                  </td>
+                  <td><span class="badge badge-danger">默认关闭 (422 门禁阻断)</span></td>
+                  <td><strong class="text-danger">未满足：</strong>免费条款脱敏审查与环境密钥未验证；严禁设绑卡/付费入口</td>
+                  <td class="num">0</td>
+                  <td>关闭态全员隐藏（不假装 100% 可用）</td>
+                  <td><button type="button" class="btn btn-xs btn-disabled" disabled title="门禁未满足禁止启用">门禁未过禁开</button></td>
+                </tr>
+                <tr class="row-quarantine">
+                  <td><span class="badge badge-quarantine">P1 / 待批扩展</span></td>
+                  <td>
+                    <strong>delivery.p1_* &amp; smart.ext_portal</strong><br>
+                    <span class="text-muted">周期单(14)/提成(16)/外部客户在线对账确认(24)等</span>
+                  </td>
+                  <td><span class="badge badge-quarantine">未启用 (全端隐藏)</span></td>
+                  <td>外部在线身份缺许可默认关；未启用模块不出现在导航与首页</td>
+                  <td class="num">0</td>
+                  <td>全角色导航隐藏</td>
+                  <td><button type="button" class="btn btn-xs admin-action-btn">审阅启用前置条件</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 第二部分：左右分栏 —— 权限影响预览矩阵 + 停用模块存量安全收尾与加载/空状态 -->
+        <div class="grid-main-side">
+          <!-- 左：模拟切换「配送中心」关闭收尾时的六角色影响预览 -->
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                二、开关变更前「角色导航与权限边界」影响预览（模拟：关闭配送中心转收尾）
+                <span class="demo-tag">[示例]</span>
+              </h2>
+              <span class="badge badge-ok">校验结论：0 角色发生权限扩大 · 0 成本脱敏失效</span>
+            </div>
+            <div class="panel-body tight table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>Web 侧栏与小程序 Tab 变化预览</th>
+                    <th>存量事项承接方式</th>
+                    <th>RBAC 与脱敏不变校验</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>仓库</strong></td>
+                    <td>隐藏临场分拣/路线排线入口；平滑退回 <code>core</code> 验收、FEFO 出库与扫码查批</td>
+                    <td>已退回拒收箱仍在 <code>web-03</code> 隔离桶待复检</td>
+                    <td><span class="badge badge-ok">仍仅限授权仓·禁见成本</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>司机</strong></td>
+                    <td>暂停接新排线；仅保留本人已在途未交接站点的回单交接提示，结清后隐藏配送 Tab</td>
+                    <td>在途单回传由 <code>core</code> 送货签拒台统一确权</td>
+                    <td><span class="badge badge-ok">仍零价格/零全客档案</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>业务员</strong></td>
+                    <td>隐藏便携代录(08/M9)与价格台账(07)；使用 <code>core</code> 基础手工销售与签拒(29/M16)</td>
+                    <td>未审代录草稿转只读归档或转 core 手工草稿审结</td>
+                    <td><span class="badge badge-ok">仍限授权项目·禁见进价</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>采购</strong></td>
+                    <td>隐藏销售需求汇总看板(09)；保留 <code>core</code> 采购制单验收与报告补传(02/M2)</td>
+                    <td>已转正式 PO 的在途采购单不受影响继续验收</td>
+                    <td><span class="badge badge-ok">仍不见全客户销售报价</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>财务 / 老板</strong></td>
+                    <td>隐藏配送扩展菜单；跨区工作台继续置顶未结隔离批次、在途未签收单与逾期 AR</td>
+                    <td>通过 <code>web-29 / web-05</code> 正常完成签收记 AR 与核销</td>
+                    <td><span class="badge badge-ok">禁自审·无食安特批不变</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 右：停用收尾待办清单 + 加载态 + 空状态 -->
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  三、关闭收尾中存量安全事项 (严禁遗漏)
+                  <span class="demo-tag">[示例]</span>
+                </h2>
+              </div>
+              <div class="panel-body" style="display:flex;flex-direction:column;gap:8px;font-size:var(--text-sm);">
+                <div style="padding:8px;border:1px solid var(--color-quarantine-border);background:var(--color-bg-subtle);border-radius:var(--radius-xs);">
+                  <div style="display:flex;justify-content:space-between;">
+                    <strong class="mono">HOLD-LEGACY-02 [示例]</strong>
+                    <span class="badge badge-quarantine">食安隔离待收尾</span>
+                  </div>
+                  <div class="text-secondary" style="margin-top:3px;font-size:var(--text-xs);">
+                    五象分仓温区试验模块关闭前遗留隔离批次 1 批（缺复检结论），已强制保留在 <code>core web-03</code> 待退供或报损审批，结清前禁止物理归档。
+                  </div>
+                </div>
+                <div style="padding:8px;border:1px solid var(--color-warn-border);background:var(--color-warn-bg);border-radius:var(--radius-xs);">
+                  <div style="display:flex;justify-content:space-between;">
+                    <strong class="mono">DLV-202612-058 [示例]</strong>
+                    <span class="badge badge-warn">在途未签收待收尾</span>
+                  </div>
+                  <div style="margin-top:3px;font-size:var(--text-xs);color:var(--color-warn-text);">
+                    早班路线站点 #1 含现场拒收 2 箱待返仓隔离确认、实签 8 箱待调用 <code>core</code> 签收命令记 AR。
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 状态示例 4：加载态 (Loading) & 空状态 (Empty) -->
+            <section class="panel" aria-busy="true">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  存量引用扫描与已结清归档池
+                  <span class="badge badge-info">[状态示例 4：Loading &amp; Empty]</span>
+                </h2>
+              </div>
+              <div class="panel-body">
+                <div style="font-size:var(--text-xs);color:var(--color-text-secondary);margin-bottom:6px;">
+                  <strong>[加载态 Loading]</strong> 正在扫描在途锁批与未审 AI 草稿引用计数 <span class="mono">(scan_sw_20)</span>...
+                </div>
+                <div class="skeleton-line" style="width:85%;"></div>
+                <div class="empty-state" style="padding:10px;margin-top:8px;font-size:var(--text-xs);">
+                  <strong>[空状态 Empty] 已彻底关闭模块无遗留阻塞项 [示例]</strong>
+                  P1 周期订单与提成模块从未产生未结单据，当前遗留待办为 0。
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- 每页必含：底部交互注释与角色字段权限差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-20-module-switch 模块开关、权限影响预览与关闭收尾）</span>
+            <span class="mono">对应清单：core / OA-011B · 三区导航差分 · 功能模块分区方案</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 模块裁剪状态机与内控红线：</strong>
+              <ul>
+                <li><strong>四态受控流转：</strong>扩展模块严格按 <code>未启用隐藏 (OFF)</code> → <code>已启用 (ON)</code> → <code>关闭收尾中 (DRAINING：拦截新建，存量投影至 core 收尾)</code> → <code>已结清隐藏 (OFF)</code> 流转；核心 OA 基座常驻不可关闭，保证账目与食安底线永不掉线。</li>
+                <li><strong>开启绝不扩权：</strong>功能开关与 RBAC 权限正交取交集（<code>可见可调 = 模块已开 ∩ 角色授权 ∩ 仓库/项目切片</code>）。任何员工不会因老板开启了某个新分区而自动获得跨项目报价、跨仓操作或采购成本查阅权。</li>
+                <li><strong>智能工具独立窄门禁：</strong><code>smart</code> 区每项单独开关；云增强未通过免费额度/敏感脱敏门禁前 422 硬锁关闭，界面不出现任何绑卡充值或升级付费按钮。</li>
+                <li><strong>本页可见状态实例（5 项）：</strong><strong>【拒绝 403（开启不扩权/非管理员禁改）】</strong>、<strong>【前置门禁未满足阻断 422】</strong>、<strong>【配置并发冲突 409】</strong>、<strong>【关闭收尾中保护隔离事项 Draining/Quarantine】</strong>、<strong>【引用扫描加载 Loading 与已结清模块空态 Empty】</strong>。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>对 web-20 模块开关台的操作权限</th>
+                    <th>模块启停对该角色的数据与脱敏影响</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>老板 / 明确授权系统管理员</strong></td>
+                    <td>可查阅三区开关状态、执行影响预览、启停满足门禁的扩展模块、跟踪停用模块收尾清零进度</td>
+                    <td><strong>无权关闭核心 OA 基座</strong>；无权绕过 422 合规门禁强开未获批外部云通道；不展示原始外部 API 密钥明文</td>
+                  </tr>
+                  <tr>
+                    <td><strong>财务</strong></td>
+                    <td>默认无权修改系统模块开关（403）；在扩展模块进入「关闭收尾中」时通过 <code>core</code> 页面审结存量应收/损耗单据</td>
+                    <td>无论配送/智能模块开闭，核心账务过账冻结规则与核销勾稽口径完全不变</td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库 / 采购 / 业务员 / 司机 / 录单员</strong></td>
+                    <td><strong>403 拒绝访问 <code>web-20</code> 开关管理页</strong>（侧栏不渲染此管理入口）</td>
+                    <td>仅被动接收已裁剪的简洁导航；<strong>仓库/司机/业务员/录单员不见采购成本与毛利，采购不见全客户报价</strong>的脱敏铁律在任何开关组合下恒成立</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function switchRole(role) {
+      document.body.classList.toggle('role-readonly-switch', role === 'readonly');
+    }
+  </script>
+</body>
+</html>

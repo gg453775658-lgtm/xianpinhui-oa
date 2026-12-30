@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>库存上下限告警、盘点任务与损耗差异 [示例] - 鲜品荟 OA 配送中心 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 库存上下限告警与盘点损耗原型]</strong>
+      可售未锁、在途、质量隔离严格分列（隔离不冲抵安全库存）；盘点绑定快照水位、支持重复复盘与损耗独立审批；已过账单只读锁死仅允许红冲。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: delivery / OA-014B (web-12)</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 左侧三区分组业务导航 -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v2 三区 [示例]</span>
+      </div>
+
+      <div class="nav-group-title">一、核心 OA (CORE)</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html"><span>00 跨区待办工作台</span><span class="nav-badge">8</span></a></li>
+        <li><a href="../design-v1/web-02-purchase-receipt.html"><span>02 采购制单与验收</span></a></li>
+        <li><a href="../design-v1/web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04 送货单快照与打印</span></a></li>
+        <li><a href="../design-v1/web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="../design-v1/web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">二、配送中心 (DELIVERY)</div>
+      <ul class="nav-list">
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04-D 结构化订单导入</span></a></li>
+        <li><a href="./web-07-price-rules.html"><span>07 客户分级与价格规则</span></a></li>
+        <li><a href="./web-08-proxy-order.html"><span>08 代客录单中心</span></a></li>
+        <li><a href="./web-09-demand-board.html"><span>09 销售需求与采购看板</span></a></li>
+        <li><a href="./web-10-picking.html"><span>10 拣货分拣与装箱标签</span></a></li>
+        <li><a href="./web-11-route-delivery.html"><span>11 手工路线与配送签拒</span><span class="nav-badge">2</span></a></li>
+        <li><a href="./web-12-stock-alert-count.html" class="active"><span>12 库存预警与盘点损耗</span><span class="nav-badge">1</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">三、智能工具 &amp; 移动端</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html#smart-intake-todo"><span>18 AI 录单工作台(本地)</span></a></li>
+        <li><a href="./mini-00-nav-roles.html"><span>M0 小程序六角色导航</span></a></li>
+      </ul>
+
+      <div class="sidebar-footer">
+        主体：广西鲜品荟供应链服务有限公司 <span class="demo-tag">[示例]</span><br>
+        水位铁律：可售未锁 / 在途 / 隔离分列<br>
+        账实红线：已过账损耗只读 · 纠错走红冲
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>库存上下限告警、盘点任务与损耗差异台账</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-info">字段分野：仓库仅见实物数量与快照差异 · 财务/老板可见批次层成本与损耗金额</span>
+        </div>
+        <div class="topbar-meta">
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>切换角色字段差异(DTO)：</strong></label>
+            <select id="roleSelect" onchange="switchRole(this.value)">
+              <option value="finance">财务 / 老板视角 (苏财务 [示例] · 显示批次单价 price_e4、损耗成本金额与红冲/审批)</option>
+              <option value="warehouse">仓库盘点视角 (李仓 [示例] · 仅授权仓数量 qty_e3 与初盘/复盘 · 成本金额全脱敏)</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖 1 & 2：盘点快照变动并发冲突 (409) + 制审分离/直接改库存拒绝 (403) -->
+        <div class="grid-2">
+          <div class="alert-bar alert-danger">
+            <div>
+              <strong>[状态示例：变动冲突 Snapshot Drift · HTTP 409]</strong>
+              盘点任务 <span class="mono">CNT-20261230-01</span> 冻结快照水位为 <span class="mono">snap_seq=1042</span>，计数期间批次 <span class="mono">LOT-20261005-A1 (大豆油)</span> 发生并发紧急出库 <span class="mono">-2.000 桶</span>（现 <span class="mono">seq=1043</span>）。服务端硬阻断直接按旧快照提交盈亏，请重拉实时水位复盘 <span class="demo-tag">[示例]</span>。
+            </div>
+            <button type="button" class="btn btn-xs btn-danger">重拉快照并指派复盘</button>
+          </div>
+          <div class="alert-bar alert-quarantine">
+            <div>
+              <strong>[状态示例：拒绝 403 · 禁自审损耗 &amp; 禁改已过账单]</strong>
+              盘点录入人李仓尝试点击「审批损耗过账」因 <code>maker_id == checker_id</code> 被拒绝 <strong>403</strong>；任何角色均无“直接手改库存余额”入口，且已过账损耗单物理锁死只读、纠错必须发起红冲单 <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-quarantine">403 SoD Enforced</span>
+          </div>
+        </div>
+
+        <!-- 4 张预警与盘点核心汇总 KPI -->
+        <section class="grid-4">
+          <div class="kpi-card kpi-danger">
+            <div class="kpi-label"><span>低于安全下限告警 SKU</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value text-danger">2 <span style="font-size:13px;font-weight:500;">项需补货</span></div>
+            <div class="kpi-sub">仅按「可售未锁」比对下限；隔离与销售在途不虚抵</div>
+          </div>
+          <div class="kpi-card kpi-warn">
+            <div class="kpi-label"><span>超上限积压 / 阈值未设</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value">1 超限 / 2 <span style="font-size:13px;font-weight:500;">未设阈值</span></div>
+            <div class="kpi-sub">新准入未设上下限商品显式单列，不伪装成水位正常</div>
+          </div>
+          <div class="kpi-card kpi-brand">
+            <div class="kpi-label"><span>进行中盘点任务 / 待复盘行</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value">1 单 <span style="font-size:13px;font-weight:500;">(2 行待复盘)</span></div>
+            <div class="kpi-sub">含冷鲜肉盘亏二次复盘 1 行 · 快照变动冲突 1 行</div>
+          </div>
+          <div class="kpi-card kpi-quarantine finance-only-block">
+            <div class="kpi-label"><span>待审批盘亏损耗净额</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value">
+              <span class="cost-field text-danger">-¥62.30</span>
+              <span class="masked-cost">[仓库视角成本已脱敏]</span>
+            </div>
+            <div class="kpi-sub">对应实盘差 -3.500 kg；审批过账前不扣总账库存资产</div>
+          </div>
+        </section>
+
+        <!-- 主表一：库存上下限配置与实时分列告警台账（可售未锁 / 在途 / 隔离严格分列 + 阈值未设状态） -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              一、分仓商品库存上下限与水位告警台账（可售未锁 / 在途 / 隔离严格分列）
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <div class="filter-group">
+              <select class="input" style="height:26px;">
+                <option>[示例] 南宁江南主仓 (WH-NN-01)</option>
+              </select>
+              <select class="input" style="height:26px;">
+                <option>全部告警态 (低库存 / 超上限 / 阈值未设 / 正常)</option>
+              </select>
+              <button type="button" class="btn btn-xs">维护授权仓上下限阈值</button>
+            </div>
+          </div>
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>商品 SKU / 规格</th>
+                  <th class="num">安全下限 ~ 库存上限</th>
+                  <th class="num">可售未锁 (AVAILABLE)</th>
+                  <th class="num">预留已锁</th>
+                  <th class="num">在途单列 (采购/调拨/发运)</th>
+                  <th class="num">质量隔离/过期 (禁抵扣)</th>
+                  <th class="num">可售留仓成本参考</th>
+                  <th>告警判定状态与动作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- 行 1：低于下限 + 隔离桶不可冲抵安全库存 -->
+                <tr class="row-danger">
+                  <td><strong>[示例] 冷鲜猪后腿肉 10kg/箱</strong><br><span class="mono text-muted">SKU-PRK-005 | 江南主仓</span></td>
+                  <td class="num">20.000 ~ 80.000 箱</td>
+                  <td class="num text-danger"><strong>12.000 箱</strong></td>
+                  <td class="num">8.000 箱</td>
+                  <td class="num">采购在途 0.000<br><span class="text-muted">发运在途 10.000</span></td>
+                  <td class="num"><span class="badge badge-quarantine">30.000 箱 隔离</span><br><span class="text-muted" style="font-size:11px;">报告待核·不计入安全水位</span></td>
+                  <td class="num"><span class="cost-field">¥2,136.00<br><span class="text-muted">(¥178.0000/箱)</span></span><span class="masked-cost">[脱敏]</span></td>
+                  <td><span class="badge badge-danger">低于下限告警 (缺 8.000 箱)</span><br><a href="./web-09-demand-board.html">跳转需求看板转补采 &gt;</a></td>
+                </tr>
+                <!-- 行 2：超额积压告警 (Over Max Threshold) -->
+                <tr class="row-warn">
+                  <td><strong>[示例] 食用加碘精制盐 500g/袋</strong><br><span class="mono text-muted">SKU-SLT-002 | 江南主仓</span></td>
+                  <td class="num">50.000 ~ 200.000 袋</td>
+                  <td class="num text-warn"><strong>260.000 袋</strong></td>
+                  <td class="num">0.000 袋</td>
+                  <td class="num">0.000 袋</td>
+                  <td class="num">0.000 袋</td>
+                  <td class="num"><span class="cost-field">¥468.00<br><span class="text-muted">(¥1.8000/袋)</span></span><span class="masked-cost">[脱敏]</span></td>
+                  <td><span class="badge badge-warn">状态：超上限积压 (+60.000 袋)</span><br><span class="text-muted" style="font-size:11px;">提示暂停常规补货防滞销</span></td>
+                </tr>
+                <!-- 行 3：状态覆盖【阈值未设】 -->
+                <tr class="row-quarantine">
+                  <td><strong>[示例] 冷冻巴沙鱼柳 5kg/件</strong><br><span class="mono text-muted">SKU-FSH-019 (新准入) | 江南主仓</span></td>
+                  <td class="num text-muted"><strong>未设置 (-- ~ --)</strong></td>
+                  <td class="num">4.000 件</td>
+                  <td class="num">0.000 件</td>
+                  <td class="num">调拨在途 6.000 件</td>
+                  <td class="num">0.000 件</td>
+                  <td class="num"><span class="cost-field">¥312.00<br><span class="text-muted">(¥78.0000/件)</span></span><span class="masked-cost">[脱敏]</span></td>
+                  <td><span class="badge badge-quarantine">状态：阈值未设</span><br><button type="button" class="btn btn-xs" style="margin-top:3px;">+ 设定上下限</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 主表二：分任务盘点计数、快照水位、重复复盘与审批损耗（展现财务成本 vs 仓库数量差异） -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              二、盘点任务计数与损耗差异审核 — <span class="mono">CNT-20261230-01 (江南主仓日终盘点 · 快照 seq=1042)</span>
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <div class="filter-group">
+              <span class="badge badge-warn">状态：复盘与变动消解中 · 未过账不改实存</span>
+              <button type="button" class="btn btn-xs btn-primary finance-only-block btn-disabled" disabled>[冲突未消解/示例禁过账] 财务批准损耗并过账</button>
+            </div>
+          </div>
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>盘点分组 / 批次 &amp; 质量桶</th>
+                  <th class="num">冻结快照水位</th>
+                  <th class="num">初盘计数 (v1)</th>
+                  <th class="num">独立重复复盘 (v2)</th>
+                  <th class="num">损益差异量(qty_e3)</th>
+                  <th class="num">批次成本单价(e4) / 损益金额</th>
+                  <th>差异归因 &amp; 任务/冲突状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- 行 1：盘亏 + 已执行二次重复复盘 + 待审批损耗 -->
+                <tr class="row-warn">
+                  <td>
+                    <strong>[冷链组 A] 冷鲜猪后腿肉</strong><br>
+                    <span class="mono text-muted">批: LOT-20261226-M1 | 桶: AVAILABLE</span>
+                  </td>
+                  <td class="num">120.000 kg<br><span class="text-muted">(12.000 箱)</span></td>
+                  <td class="num">116.500 kg<br><span class="text-muted">李仓 [示例]</span></td>
+                  <td class="num fw-700">116.500 kg<br><span class="text-ok">赵主管复盘一致 [示例]</span></td>
+                  <td class="num text-danger"><strong>-3.500 kg</strong><br><span class="text-muted">(-0.350 箱 盘亏)</span></td>
+                  <td class="num">
+                    <span class="cost-field">¥17.8000 / kg<br><strong class="text-danger">-¥62.30</strong></span>
+                    <span class="masked-cost">[成本脱敏]</span>
+                  </td>
+                  <td>
+                    原因：冷风库吊挂水分散失自然损耗 <span class="demo-tag">[示例]</span><br>
+                    <span class="badge badge-info">已完成二次复盘 · 待财务/老板审损耗</span>
+                  </td>
+                </tr>
+
+                <!-- 行 2：状态覆盖【变动冲突 409】快照期间发生出库 -->
+                <tr class="row-danger">
+                  <td>
+                    <strong>[干货组 B] 一级非转基因大豆油</strong><br>
+                    <span class="mono text-muted">批: LOT-20261005-A1 | 桶: AVAILABLE</span>
+                  </td>
+                  <td class="num">
+                    68.000 桶 (旧快照)<br>
+                    <span class="text-danger">现账面已变 66.000 桶</span>
+                  </td>
+                  <td class="num">66.000 桶<br><span class="text-muted">李仓 [示例]</span></td>
+                  <td class="num text-danger">-- (待重拉复盘)</td>
+                  <td class="num text-danger">快照假亏 -2.000 桶<br><span style="font-size:11px;">(实为并发出库)</span></td>
+                  <td class="num">
+                    <span class="cost-field">¥108.0000 / 桶<br><span class="text-muted">待重算 (禁误扣¥216)</span></span>
+                    <span class="masked-cost">[成本脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-danger">状态：变动冲突 (409 水位漂移)</span><br>
+                    <button type="button" class="btn btn-xs" style="margin-top:3px;">刷新至 seq=1043 发起复盘</button>
+                  </td>
+                </tr>
+
+                <!-- 行 3：隔离桶独立盘点（严禁借盘点洗白质量桶） -->
+                <tr class="row-quarantine">
+                  <td>
+                    <strong>[隔离专区 Q] 金样标品 SKU-GOLD-01</strong><br>
+                    <span class="mono text-muted">批: GOLD-LOT-C | 桶: QUARANTINE</span>
+                  </td>
+                  <td class="num">5.000 件</td>
+                  <td class="num">5.000 件</td>
+                  <td class="num text-muted">账实相符免复盘</td>
+                  <td class="num text-ok">0.000 件</td>
+                  <td class="num">
+                    <span class="cost-field">¥1.0000 / 件 | ¥0.00</span>
+                    <span class="masked-cost">[成本脱敏]</span>
+                  </td>
+                  <td>
+                    <span class="badge badge-quarantine">隔离账实相符 · 仍保持 QUARANTINE 禁发</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 下半区双栏：左为历史已过账损耗单（只读锁死 + 红冲机制），右为加载态/空状态 -->
+        <div class="grid-main-side">
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                三、历史损耗与盘点调整过账台账（已过账永久只读 · 纠错仅走红冲单）
+                <span class="demo-tag">[示例]</span>
+              </h2>
+              <span class="badge badge-ok">审计不可变：禁止 UPDATE / DELETE 已过账单据</span>
+            </div>
+            <div class="panel-body tight table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>损耗过账单号</th>
+                    <th>来源盘点单 / 仓库</th>
+                    <th>批次与调整数量</th>
+                    <th class="num">过账损耗成本</th>
+                    <th>制单 / 独立审批人</th>
+                    <th>单据状态与红冲操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="mono">LOSS-20261228-03</td>
+                    <td>CNT-20261228-02<br><span class="text-muted">江南主仓 [示例]</span></td>
+                    <td class="mono">鲜土鸡蛋 LOT-20261220-E2<br>破损报损: <strong>-0.500 箱</strong></td>
+                    <td class="num">
+                      <span class="cost-field"><strong>-¥82.50</strong></span>
+                      <span class="masked-cost">[脱敏]</span>
+                    </td>
+                    <td>盘点: 李仓<br>审批: 苏财务 <span class="demo-tag">[示例]</span></td>
+                    <td>
+                      <span class="badge badge-ok">已过账 · 只读锁死</span>
+                      <button type="button" class="btn btn-xs btn-disabled" disabled>编辑(禁改)</button>
+                      <button type="button" class="btn btn-xs btn-danger finance-only-block">发起红冲反转单</button>
+                    </td>
+                  </tr>
+                  <tr class="row-quarantine">
+                    <td class="mono">LOSS-REV-20261222-01</td>
+                    <td>红冲原单 LOSS-1221-01<br><span class="text-muted">江南主仓 [示例]</span></td>
+                    <td class="mono">东北珍珠米 LOT-20261102<br>红冲回补: <strong class="text-danger">+1.000 袋 (反转)</strong></td>
+                    <td class="num">
+                      <span class="cost-field text-danger"><strong>+¥96.00 (红冲)</strong></span>
+                      <span class="masked-cost">[脱敏]</span>
+                    </td>
+                    <td>发起: 苏财务<br>复核: 吴总 <span class="demo-tag">[示例]</span></td>
+                    <td><span class="badge badge-quarantine">红冲对冲已过账 (保留正负双向痕迹)</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 状态覆盖 6：空状态 (Empty) -->
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                五象分仓 · 待审盘点损耗队列
+                <span class="badge badge-quarantine">状态示例：空状态 Empty</span>
+              </h2>
+            </div>
+            <div class="panel-body">
+              <div class="empty-state">
+                <strong>五象分仓本周盘点账实零差异 · 无待审批损耗单 [示例]</strong>
+                注：多温区/库位扩展兼容归属智能工具 <code>smart/web-25</code>（未开启前本页按标准仓/货位快照盘点）。
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 底部必含：交互注释与角色字段差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-12-stock-alert-count 库存上下限告警与盘点损耗）</span>
+            <span class="mono">对应清单：delivery / OA-014B · 快照盘点、红冲只读与财仓字段分野</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 水位分列、快照盘点与过账红冲红线：</strong>
+              <ul>
+                <li><strong>水位严格三分列 + 阈值未设显式暴露：</strong>上下限比对仅以「可售未锁（<code>AVAILABLE</code>）」为有效安全基数；在途与质量隔离（<code>QUARANTINE</code>）必须独立分列，严禁将缺报告/销退待检隔离库存算作安全余量掩盖断货风险；未配置上下限的新品必须标为<strong>「阈值未设」</strong>。</li>
+                <li><strong>快照冲突阻断与不洗白质量桶：</strong>开盘记录每个批次与质量桶的快照序列号 <code>snap_seq</code>；若盘点期间发生出入库导致水位漂移，提交时返回 <code>409 变动冲突</code> 并强制复盘；隔离桶盘盈/账实相符仍留存于隔离桶，盘点绝不能将隔离批变更为合格可售。</li>
+                <li><strong>已过账只读与红冲：</strong>盘点计数仅保存待审核数；损耗单经非盘点本人的财务/老板审批过账后永久只读锁死，任何差错更正只能生成带原单引用的<strong>红冲反转单</strong>。</li>
+                <li><strong>可见状态实例（共 6 项）：</strong>顶部 <strong>【快照变动冲突 409】</strong> 与 <strong>【同人自审拒绝 403】</strong>，表一 <strong>【低于下限/超上限告警】</strong>、<strong>【隔离禁抵扣 Quarantine】</strong>、<strong>【阈值未设】</strong>，表三 <strong>【已过账只读与红冲】</strong> 及右下 <strong>【空状态 Empty】</strong>。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>库存预警与盘点损耗页可见范围与操作</th>
+                    <th>财务成本 vs 仓库数量字段差异（脱敏强约束）</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>仓库</strong></td>
+                    <td>仅限<strong>已授权仓库</strong>查看分列数量水位与上下限告警、创建分区盘点任务、录入初盘/独立复盘实盘数量（<code>qty_e3</code>）及损耗物理原因</td>
+                    <td><strong>只见数量不见成本：</strong>服务端 DTO 彻底剥离批次购入单价 <code>price_e4</code>、留仓成本、盘亏损耗金额；无损耗最终过账审批权与财务红冲权；越仓 <code>403</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong>财务</strong></td>
+                    <td>查看全仓数量水位、盘点快照初复盘轨迹、对应 <code>cost_layer</code> 批次单价与损益成本金额；独立审批盘点损耗过账、对错账发起红冲单</td>
+                    <td><strong>完整可见成本与损益金额：</strong>核定报损成本归集与税额影响；禁止自审本人录入的盘点单，禁止直接编辑已过账历史单</td>
+                  </tr>
+                  <tr>
+                    <td><strong>老板</strong></td>
+                    <td>全仓预警阈值监督、高额盘亏损耗终审与红冲复核</td>
+                    <td>可见全量数量与成本损益；<strong>同样无直接手改库存数字后门</strong>（一切库存增减必须经由带快照水位的盘点/红冲单留痕）</td>
+                  </tr>
+                  <tr>
+                    <td><strong>采购 / 业务员 / 司机</strong></td>
+                    <td>采购仅接收低库存补货任务协同信号（在 <code>web-09</code> 处置）；业务员与司机不进入仓库盘点损耗后台</td>
+                    <td>业务员与司机直接访问返回 <code>403</code>；采购不可审批仓库盘点损耗或查看客户销售毛利</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function switchRole(role) {
+      document.body.classList.remove('role-mask-cost', 'role-no-finance');
+      if (role === 'warehouse') {
+        document.body.classList.add('role-mask-cost', 'role-no-finance');
+      }
+    }
+  </script>
+</body>
+</html>

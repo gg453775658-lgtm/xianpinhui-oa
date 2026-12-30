@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>基础手工销售制单、发运出库与签拒台 [示例] - 鲜品荟 OA 核心区 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body class="role-mask-cost">
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 核心 OA 基础手工销售与发运签拒台]</strong>
+      核心 OA 基本销售单据闭环<strong>不等待智能工具或配送中心高级排线</strong>：覆盖授权制单草稿 → 异人复核审批 → 仓 FEFO 出库转在途 → 签收实量/拒收退隔离 → 黑白打印冻结版 → <strong>AR 状态只读</strong>。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: core / OA-015-core + OA-019 (web-29)</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 左侧三区分组业务导航 -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v2 三区 [示例]</span>
+      </div>
+
+      <div class="nav-group-title">一、核心 OA (CORE·常驻)</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html"><span>00 跨区待办工作台</span><span class="nav-badge">8</span></a></li>
+        <li><a href="../design-v1/web-02-purchase-receipt.html"><span>02 采购制单与验收</span></a></li>
+        <li><a href="../design-v1/web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="./web-29-sales-dispatch.html" class="active"><span>29 基础手工销售与签拒</span><span class="nav-badge">2</span></a></li>
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04 送货单快照与打印</span></a></li>
+        <li><a href="../design-v1/web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="../design-v1/web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+        <li><a href="./web-20-module-switch.html"><span>20 模块开关与收尾</span></a></li>
+        <li><a href="./web-30-login.html"><span>30 员工登录与会话</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">二、配送中心 (DELIVERY·可选)</div>
+      <ul class="nav-list">
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04-D 结构化订单导入</span></a></li>
+        <li><a href="./web-07-price-rules.html"><span>07 客户分级与价格规则</span></a></li>
+        <li><a href="./web-08-proxy-order.html"><span>08 代客录单中心</span></a></li>
+        <li><a href="./web-10-picking.html"><span>10 拣货分拣与装箱标签</span></a></li>
+        <li><a href="./web-11-route-delivery.html"><span>11 手工路线与配送签拒</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">三、移动端基础签拒对照</div>
+      <ul class="nav-list">
+        <li><a href="./mini-16-sign-reject.html"><span>M16 基础签收/拒收(core)</span></a></li>
+        <li><a href="./mini-06-trace-scan.html"><span>M6 独立扫码查批(core)</span></a></li>
+      </ul>
+
+      <div class="sidebar-footer">
+        主体：广西鲜品荟供应链服务有限公司 <span class="demo-tag">[示例]</span><br>
+        独立性：未开启配送中心亦可完整开单发运<br>
+        确权线：出库仅转在途 · 签收确认才生只读AR
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>基础手工销售、仓出库发运与签拒确权台（Core 独立闭环）</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-info">AR 状态本页全程只读 · 收款核销与发票勾稽统一归口 Web-05</span>
+        </div>
+        <div class="topbar-meta">
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>预览角色视角(DTO 脱敏)：</strong></label>
+            <select id="roleSelect" onchange="switchRole(this.value)">
+              <option value="sales">业务员视角 (陈业务 [示例] · 仅项目甲制单/录签收 · 采购成本脱敏)</option>
+              <option value="warehouse">仓库出库视角 (李仓 [示例] · 江南仓 FEFO 配批出库/打单 · 成本脱敏)</option>
+              <option value="finance">财务/老板视角 (苏财务 [示例] · 审批销售单/核验签拒/可见结转成本层)</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖 1~4：缺报告隔离/错批 422 + 同人自审/越权 403 + 并发抢批 409 + 签收超额 422 -->
+        <div class="grid-2">
+          <div class="alert-bar alert-danger">
+            <div>
+              <strong>[状态示例 1：缺报告隔离/错批硬拒绝 422]</strong>
+              仓出库尝试配入批次 <span class="mono">LOT-20261227-M2</span>（检疫证已传待复核属 <code>QUARANTINE</code> 隔离桶）或剩 13 天不足项目甲 30 天门槛批次，一律 <strong>422 硬阻断（无特批）</strong> <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-danger">422 食安阻断</span>
+          </div>
+          <div class="alert-bar alert-danger">
+            <div>
+              <strong>[状态示例 2：同人自审与越项目拒绝 403]</strong>
+              制单人陈业务尝试审批本人草稿 <span class="mono">SO-202612-096</span>（<code>maker == checker</code>）或选未授权「项目乙 / 公共池」开单返回 <strong>403 Forbidden</strong> <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-danger">403 越权阻断</span>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="alert-bar alert-warn">
+            <div>
+              <strong>[状态示例 3：出库锁批并发冲突 409]</strong>
+              提交 <span class="mono">SO-202612-094</span> 出库锁批时，批次 <span class="mono">GOLD-LOT-A</span> 余量已被另一单并发扣减（<span class="mono">ver 7→8</span>），返回 <strong>409 Conflict</strong> 触发重算最新 FEFO 拆批 <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-warn">409 并发重算</span>
+          </div>
+          <div class="alert-bar alert-quarantine">
+            <div>
+              <strong>[状态示例 4：签收超额阻断 422 &amp; 拒收退隔离 Quarantine]</strong>
+              签收录入若 <span class="mono">实签 + 拒收 &gt; 发出量</span> 立即 <strong>422 超额拒绝</strong>；现场拒收 <span class="mono">1.000 件</span> 不计收入，自动锁回江南主仓 <code>QUARANTINE</code> 隔离桶待复检 <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-quarantine">超额拦截 / 隔离</span>
+          </div>
+        </div>
+
+        <!-- 第一部分：Core 手工销售→发运→签拒全周期台账（显式展示只读 AR 状态与成本脱敏列） -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              一、手工销售与发运签拒全周期单据台账（覆盖草稿 → 审批 → 仓出库在途 → 签拒过账冻结）
+              <span class="demo-tag">[示例]</span>
+            </h2>
+            <div class="filter-group">
+              <span class="badge badge-quarantine">禁 COMMON_POOL 公共池直接对客销售</span>
+              <button type="button" class="btn btn-xs btn-primary">+ 新建手工销售草稿</button>
+            </div>
+          </div>
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>销售单 / 正式送货单号</th>
+                  <th>授权项目 &amp; 客户</th>
+                  <th>当前业务状态</th>
+                  <th>SKU 明细与批次配发摘要</th>
+                  <th class="num">对客销售含税额</th>
+                  <th class="num">结转采购成本 (脱敏列)</th>
+                  <th>关联 AR 状态 (本页只读)</th>
+                  <th>阶段操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono"><strong>SO-202612-096</strong><br><span class="text-muted">送货单未生成</span></td>
+                  <td>[示例] 项目甲 (<span class="mono">PRJ-A</span>)<br>南宁市第一中学</td>
+                  <td><span class="badge badge-info">1. 制单草稿·待复核</span></td>
+                  <td>东北珍珠米 25kg/袋 × <span class="mono">30.000 袋</span> @ <span class="mono">¥118.0000</span></td>
+                  <td class="num">¥3,540.00</td>
+                  <td class="num"><span class="cost-field text-muted">未出库未结转</span><span class="masked-cost">[DTO已脱敏]</span></td>
+                  <td><span class="badge badge-quarantine">只读：未生成 (AR=¥0.00)</span></td>
+                  <td><button type="button" class="btn btn-xs" title="制单人与审批人不得为同一人">异人复核审批</button></td>
+                </tr>
+                <tr class="row-warn">
+                  <td class="mono"><strong>SO-202612-094</strong><br><span class="text-muted">待出库赋正式号</span></td>
+                  <td>[示例] 项目甲 (<span class="mono">PRJ-A</span>)<br>南宁市第一中学</td>
+                  <td><span class="badge badge-warn">2. 已审待仓出库 (409重算)</span></td>
+                  <td>一级大豆油 20L/桶 × <span class="mono">15.000 桶</span> · 江南主仓待 FEFO 拆批</td>
+                  <td class="num">¥2,025.00</td>
+                  <td class="num"><span class="cost-field text-muted">待出库锁层</span><span class="masked-cost">[DTO已脱敏]</span></td>
+                  <td><span class="badge badge-quarantine">只读：未生成 (AR=¥0.00)</span></td>
+                  <td><button type="button" class="btn btn-xs btn-primary">仓 FEFO 出库</button></td>
+                </tr>
+                <tr>
+                  <td class="mono"><strong>SO-202612-051</strong><br><span class="text-info">DLV-202612-051</span></td>
+                  <td>[示例] 项目甲 (<span class="mono">PRJ-A</span>)<br>南宁市第一中学</td>
+                  <td><span class="badge badge-info">3. 已出库在途 (snap_v1冻结)</span></td>
+                  <td>金样标品 × <span class="mono">12.000 件</span>（FEFO 拆 <span class="mono">LOT-A 10 + LOT-B 2</span>）</td>
+                  <td class="num">¥60.00</td>
+                  <td class="num"><span class="cost-field">在途层 ¥43.20 [示例]</span><span class="masked-cost">[DTO已脱敏]</span></td>
+                  <td><span class="badge badge-info">只读：在途未确权 (AR=¥0.00)</span></td>
+                  <td><a href="#sign-panel" class="btn btn-xs btn-primary">录实签/拒收</a></td>
+                </tr>
+                <tr class="row-quarantine">
+                  <td class="mono"><strong>SO-202612-043</strong><br><strong>DLV-202612-043</strong></td>
+                  <td>[示例] 项目甲 (<span class="mono">PRJ-A</span>)<br>南宁市第一中学</td>
+                  <td><span class="badge badge-ok">4. 已签收过账·永久冻结</span></td>
+                  <td>一级大豆油 发 <span class="mono">20.000</span> → <strong>实签 19.000 / 拒收 1.000 入隔离</strong></td>
+                  <td class="num">发 ¥2,700.00<br><strong>实签 ¥2,565.00</strong></td>
+                  <td class="num"><span class="cost-field">已结转 ¥1,976.00 [示例]</span><span class="masked-cost">[DTO已脱敏]</span></td>
+                  <td>
+                    <span class="badge badge-ok">只读：AR-12-088 已生 ¥2,565.00</span><br>
+                    <span style="font-size:var(--text-xs);" class="text-muted">未核销 · 禁改原单(退货走销退)</span>
+                  </td>
+                  <td><a href="../design-v1/web-05-finance-invoice.html" class="btn btn-xs">去Web-05查AR</a></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 第二部分：左栏（手工制单草稿 + 批次级实签/拒收凭据录入） | 右栏（纯黑白送货单冻结打印预览） -->
+        <div class="grid-2" id="sign-panel">
+          <!-- 左栏：手工销售草稿要素 & 在途单签收/拒收凭据确权 -->
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                二、手工制单要素与在途签拒凭据登记 (<span class="mono">DLV-202612-051</span>)
+                <span class="demo-tag">[示例]</span>
+              </h2>
+              <span class="badge badge-quarantine">拒收品强制回退 QUARANTINE 隔离桶</span>
+            </div>
+            <div class="panel-body" style="display:flex;flex-direction:column;gap:10px;">
+              <!-- 紧凑制单草稿头回显 -->
+              <div class="form-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+                <div class="field">
+                  <label class="req">授权项目 / 收货客户</label>
+                  <input class="input" type="text" value="[示例] PRJ-2026-A 项目甲 · 南宁市第一中学" readonly>
+                </div>
+                <div class="field">
+                  <label class="req">发运授权仓库 / 合法价格依据</label>
+                  <input class="input" type="text" value="江南主仓 | 合同核定单价 ¥5.0000/件 (0%税) [示例]" readonly>
+                </div>
+              </div>
+
+              <!-- 批次级实签/拒收明细录入表 -->
+              <div class="table-wrap" style="border:1px solid var(--color-border-default);">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>拆批行 / 真实批号</th>
+                      <th>实际厂家 &amp; 效期/报告</th>
+                      <th class="num">出库发出量</th>
+                      <th class="num">客户实签量</th>
+                      <th class="num">现场拒收(退隔离)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">1-1 · SKU-GOLD-01<br><strong>GOLD-LOT-A</strong></td>
+                      <td>[示例] 桂南乳业<br><span class="mono text-ok">至2027-02-15 · RPT-G01</span></td>
+                      <td class="num">10.000 件</td>
+                      <td class="num"><input class="input num" style="width:76px;height:24px;" type="text" value="9.000"></td>
+                      <td class="num"><input class="input num text-danger" style="width:76px;height:24px;" type="text" value="1.000"></td>
+                    </tr>
+                    <tr>
+                      <td class="mono">1-2 · SKU-GOLD-01<br><strong>GOLD-LOT-B</strong></td>
+                      <td>[示例] 桂南乳业<br><span class="mono text-ok">至2027-04-20 · RPT-G02</span></td>
+                      <td class="num">2.000 件</td>
+                      <td class="num"><input class="input num" style="width:76px;height:24px;" type="text" value="2.000"></td>
+                      <td class="num"><input class="input num" style="width:76px;height:24px;" type="text" value="0.000"></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- 签收/拒收凭据与只读 AR 预览 -->
+              <div class="form-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+                <div class="field">
+                  <label class="req">客户签章白联凭据 / 手工存根号</label>
+                  <input class="input mono" type="text" value="SIGN-051-W1 (已附白联扫描件) [示例]">
+                </div>
+                <div class="field">
+                  <label class="req">拒收原因与返仓隔离去向</label>
+                  <input class="input" type="text" value="[示例] 外盒压损 1.000 件 → 退江南主仓隔离位 Q-05">
+                </div>
+              </div>
+
+              <div class="toolbar" style="border:1px solid var(--color-border-subtle);padding:8px 10px;">
+                <div style="font-size:var(--text-xs);">
+                  <strong>AR 只读预览：</strong>当前 <span class="mono">AR = ¥0.00</span>；确认签收过账后将按实签 <span class="mono">11.000 件</span> 一次性生成只读应收 <strong class="mono">¥55.00 [示例]</strong> 并永久冻结。
+                </div>
+                <button type="button" class="btn btn-xs btn-primary btn-disabled" disabled title="示例环境不可写正式过账">
+                  确认签收凭据并生成 AR [示例禁过账]
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 右栏：打印冻结版预览（严格遵守 print-spec.md 纯黑白、零灰底、补打标副本、封口行、禁印成本与贸易供应商） -->
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                三、送货单出库冻结打印版 (<span class="mono">doc_snapshot · snap_v1</span>)
+                <span class="demo-tag">[示例]</span>
+              </h2>
+              <button type="button" class="btn btn-xs" onclick="window.print()">打印冻结快照 (纯黑白规范)</button>
+            </div>
+            <div class="panel-body">
+              <div style="border:2px solid #000000;background:#ffffff;color:#000000;padding:10px 12px;font-size:var(--text-xs);line-height:1.4;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #000000;padding-bottom:6px;margin-bottom:6px;gap:8px;">
+                  <div>
+                    <div style="font-size:var(--text-md);font-weight:700;">广西鲜品荟供应链服务有限公司 · 销售送货单 [示例·非正式凭证]</div>
+                    <div class="mono">正式单号：<strong>DLV-202612-051</strong> | 关联销售单：SO-202612-051 | 发运仓：江南主仓</div>
+                  </div>
+                  <div class="mono" style="text-align:right;">
+                    <span style="border:2px solid #000000;padding:1px 6px;font-weight:700;">【副本 COPY · 第 2 次补打】</span>
+                    <div>快照: snap_v1 | 第 1/1 页</div>
+                  </div>
+                </div>
+
+                <div style="display:flex;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                  <span><strong>收货客户：</strong>[示例] 南宁市第一中学 (第一食堂)</span>
+                  <span><strong>归属项目：</strong>[示例] 项目甲 (<span class="mono">PRJ-2026-A</span>)</span>
+                  <span class="mono"><strong>配送日：</strong>2026-12-30</span>
+                </div>
+
+                <table style="width:100%;border-collapse:collapse;border:1.5px solid #000000;font-size:11px;">
+                  <thead>
+                    <tr style="border-bottom:2px solid #000000;font-weight:700;">
+                      <th style="border-right:1px solid #000;padding:3px 4px;text-align:left;">行</th>
+                      <th style="border-right:1px solid #000;padding:3px 4px;text-align:left;">商品 / 实际生产厂家与批号</th>
+                      <th style="border-right:1px solid #000;padding:3px 4px;text-align:left;">生产/有效至/报告</th>
+                      <th class="num" style="border-right:1px solid #000;padding:3px 4px;">发出量</th>
+                      <th class="num" style="border-right:1px solid #000;padding:3px 4px;">单价/金额</th>
+                      <th style="padding:3px 4px;text-align:left;">实签/拒收(手签)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr style="border-bottom:1px solid #000000;">
+                      <td class="mono" style="border-right:1px solid #000;padding:3px 4px;">1-1</td>
+                      <td style="border-right:1px solid #000;padding:3px 4px;">[示例] 金样标品(纯牛奶)<br><span class="mono">[示例]桂南乳业 | GOLD-LOT-A</span></td>
+                      <td class="mono" style="border-right:1px solid #000;padding:3px 4px;">26-10-01~27-02-15<br>RPT-G01(已核)</td>
+                      <td class="num" style="border-right:1px solid #000;padding:3px 4px;">10.000 件</td>
+                      <td class="num" style="border-right:1px solid #000;padding:3px 4px;">¥5.0000<br><strong>¥50.00</strong></td>
+                      <td style="padding:3px 4px;">签:____ 拒:____</td>
+                    </tr>
+                    <tr style="border-bottom:1px solid #000000;">
+                      <td class="mono" style="border-right:1px solid #000;padding:3px 4px;">1-2</td>
+                      <td style="border-right:1px solid #000;padding:3px 4px;">[示例] 金样标品(纯牛奶)<br><span class="mono">[示例]桂南乳业 | GOLD-LOT-B</span></td>
+                      <td class="mono" style="border-right:1px solid #000;padding:3px 4px;">26-11-01~27-04-20<br>RPT-G02(已核)</td>
+                      <td class="num" style="border-right:1px solid #000;padding:3px 4px;">2.000 件</td>
+                      <td class="num" style="border-right:1px solid #000;padding:3px 4px;">¥5.0000<br><strong>¥10.00</strong></td>
+                      <td style="padding:3px 4px;">签:____ 拒:____</td>
+                    </tr>
+                    <tr style="border-bottom:1.5px solid #000000;">
+                      <td colspan="6" class="mono" style="text-align:center;padding:2px 4px;">*** 以下空白（共 2 条 FEFO 批次明细 · 防手写添改封口）***</td>
+                    </tr>
+                  </tbody>
+                  <tfoot>
+                    <tr style="font-weight:700;">
+                      <td colspan="3" style="border-right:1px solid #000;padding:4px;">整单发出合计（大写：陆拾元整 [示例]）</td>
+                      <td class="num" style="border-right:1px solid #000;padding:4px;">12.000 件</td>
+                      <td class="num" style="border-right:1px solid #000;padding:4px;">¥60.00</td>
+                      <td style="padding:4px;">以实签过账为准</td>
+                    </tr>
+                  </tfoot>
+                </table>
+
+                <div style="border:1px solid #000000;padding:4px 6px;margin-top:6px;">
+                  <strong>确权声明：</strong>出库仅代表发运在途（打印/补打不生应收）；最终结算以客户现场实签数量过账为准，拒收品随车退回隔离复检。（禁印采购进价与渠道供应商）
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);margin-top:6px;gap:4px;">
+                  <span>制单：陈业务[示例]</span>
+                  <span>仓发：李仓[示例]</span>
+                  <span>送货人：______</span>
+                  <span><strong>客户签章：______</strong></span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 每页必含：底部交互注释与角色字段权限差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-29-sales-dispatch 基础手工销售和发运/签拒台）</span>
+            <span class="mono">对应清单：core / OA-015-core + OA-019 · print-spec.md 非彩色打印规范</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. Core 独立销售发运闭环与账实红线：</strong>
+              <ul>
+                <li><strong>不依赖外部导入或高级配送：</strong>本页提供核心 OA 原生手工销售开单 → 异人复核审批 → 仓库 FEFO 拆批出库转在途 → 打印冻结快照 → 登记实签/拒收凭据过账的完整工作流，确保即使未启用「配送中心 / 智能工具」，一期核心进销存与财务账目也能独立运行验收。</li>
+                <li><strong>打印冻结快照与零灰底规范：</strong>出库过账时生成不可变 <code>doc_snapshot</code>，纯黑白线条无浅灰填充（兼容针式三联复写纸），末页带 <code>*** 以下空白 ***</code> 封口；第 2 次起强制套印粗黑框 <code>【副本 COPY · 第 N 次补打】</code> 并记审计，补打绝不重复扣库存或记 AR。</li>
+                <li><strong>AR 只读与冻结红线：</strong>本页只读投射关联 AR 状态（未出库/在途恒为 <code>¥0.00</code>，签收过账后显示只读 AR 单号与金额），收款核销与发票勾稽严格在 <code>web-05</code> 执行；已过账单据禁删禁改。</li>
+                <li><strong>本页可见状态实例（4 项）：</strong><strong>【缺报告隔离/错批硬拒绝 422】</strong>、<strong>【同人自审/越项目拒绝 403】</strong>、<strong>【出库锁批并发冲突 409】</strong>、<strong>【签收+拒收超发出量阻断 422】</strong>。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>基础手工销售与签拒台操作权限</th>
+                    <th>数据隔离与成本脱敏规则</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>业务员</strong></td>
+                    <td>仅可创建/查看<strong>本人授权项目</strong>手工销售草稿、打印送货单、凭客户签章白联登记实签与拒收凭据、只读查看本单 AR 生成状态</td>
+                    <td><strong>严禁跨项目（403）与同人自审本人销售单（403）</strong>；<strong>全页隐藏批次采购购入成本层与毛利</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库</strong></td>
+                    <td>对已审批销售单在<strong>本授权仓</strong>执行 FEFO 拆批出库、打印随货送货单、核收退回本仓 <code>QUARANTINE</code> 隔离桶的现场拒收品</td>
+                    <td><strong>采购成本全脱敏</strong>（不可见各批次 <code>cost_layer</code> 进价与毛利）；无权特批放行缺报告/待复核/过期批次</td>
+                  </tr>
+                  <tr>
+                    <td><strong>财务 / 老板</strong></td>
+                    <td>异人复核审批销售单、核查签收/拒收凭据与只读 AR 映射、查阅已结转的批次采购成本层；收款核销跳转 <code>web-05</code></td>
+                    <td>同人禁自审；<strong>老板同样无食安禁发特批通道</strong>；已签收过账单据永久冻结禁改</td>
+                  </tr>
+                  <tr>
+                    <td><strong>采购 / 行政</strong></td>
+                    <td>默认无对客销售制单、送货发运与客户签收确权权限</td>
+                    <td><strong>403 拒绝访问全客户销售报价与对客送货台账</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function switchRole(role) {
+      document.body.classList.toggle('role-mask-cost', role !== 'finance');
+    }
+  </script>
+</body>
+</html>
