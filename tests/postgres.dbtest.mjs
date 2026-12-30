@@ -63,3 +63,7 @@ test('PostgreSQL actual populated 13→14 keeps actual independent approvals, V3
 import {runGradeSuite,runGradeUpgrade} from './core/customer-grade-suite.mjs';
 test('PostgreSQL actual 015 grade independent current role approvals',async t=>runGradeSuite(t,await createPostgresFixture()));
 test('PostgreSQL populated 14→15 retains actual GR/AP, scoped role sessions and V3 originals',async t=>runGradeUpgrade(t,await createPostgresFixture({throughGoodsReceiptPosting:true}),createPostgresFixture));
+
+import {runFefoSuite,runFefoUpgrade} from './core/fefo-suite.mjs';
+test('PostgreSQL actual OA014-B scoped current quality and FEFO candidate reads',async t=>runFefoSuite(t,await createPostgresFixture()));
+test('PostgreSQL actual populated 14→15 read eligibility and unchanged V3 restore',async t=>runFefoUpgrade(t,await createPostgresFixture({throughGoodsReceiptPosting:true}),createPostgresFixture));
