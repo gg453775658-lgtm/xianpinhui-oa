@@ -35,7 +35,7 @@ async function addMixed(db,p){
   await tx.execute(sql`INSERT INTO project_member(org_id,user_id,role_code,project_id) VALUES(${p.org},${p.user.MIXED},'SALESPERSON',${p.project.p2})`);
  });
 }
-const exactMeta=x=>{assert(!Object.hasOwn(x,'priceE4'));assert(!Object.hasOwn(x,'amountCents'));assert(!Object.hasOwn(x,'makerId'));assert(!Object.hasOwn(x,'reviewerId'));assert(!Object.hasOwn(x,'token'));};
+const exactMeta=x=>{assert(!Object.hasOwn(x,'priceE4'));assert(!Object.hasOwn(x,'amountCents'));assert(!Object.hasOwn(x,'makerId'));assert(!Object.hasOwn(x,'reviewerId'));assert(!Object.hasOwn(x,'token'));assert(!Object.hasOwn(x,'gradeRequestId'));assert(!Object.hasOwn(x,'approvalRequestId'));};
 export async function runGradeSuite(t,fixture){
  const {db,evidenceStore:store}=fixture,p=H.plan(),frozen=Date.now(),svc=AuthSessions.fixture(db,CONFIRM,randomBytes(32),()=>frozen),tokens={};
  let ep,C,ids,route,route2,gradeId,req1,assigned1,assignKey,approveKey,reverse,staleReq,approvedMs,otherGrade,foreignGrade,oldMaker;
@@ -62,20 +62,77 @@ export async function runGradeSuite(t,fixture){
  await t.test('[示例] dictionary pending creates no actual grade; independent current Owner approval, replay no second event',async()=>{
   const key=u(),b=create('EX_A');req1=H.ok(await C.post('OWNER',BASE+'/requests',b,key));
   assert.equal(req1.event,'REQUESTED');assert.equal(req1.resultVersion,null);gradeId=req1.gradeId;
-  const pending=H.ok(await C.get('OWNER',BASE+'/requests/'+req1.id));assert.equal(pending.status,'PENDING_REVIEW');assert.equal(pending.state,'ACTIVE');
+  const pending=H.ok(await C.get('OWNER',BASE+'/requests/'+req1.id));assert.equal(pending.status,'PENDING_REVIEW');assert.equal(pending.state,'ACTIVE');assert.equal(pending.gradeRequestId,req1.id);assert.notEqual(pending.requestId,req1.id);const listedRequest=H.ok(await C.get('OWNER',BASE+'/requests')).items.find(x=>x.id===req1.id);assert.equal(listedRequest.gradeRequestId,pending.gradeRequestId);assert(!Object.hasOwn(listedRequest,'requestId'));
   assert.equal(H.ok(await C.get('OWNER',BASE)).total,'0');await H.expect(C.get('OWNER',BASE+'/'+gradeId),404);
   const before=await counts(db);const replay=H.ok(await C.post('OWNER',BASE+'/requests',b,key,'MINI'));assert.equal(replay.id,req1.id);assert.equal(replay.replayed,true);assert.deepEqual(await counts(db),before);
   await H.expect(C.post('OWNER',BASE+'/requests',create('EX_DIFFERENT'),key),409);
   await H.expect(review(C,'OWNER',BASE+'/requests',req1,'0'),404);
   await H.expect(review(C,'FINANCE',BASE+'/requests',req1,'0'),404);
   approveKey=u();const ok=H.ok(await review(C,'DUAL',BASE+'/requests',req1,'0',approveKey));assert.equal(ok.resultVersion,'1');
-  assert.equal(H.ok(await C.get('OWNER',BASE+'/'+gradeId)).label,b.label);
+  const gradeDetail=H.ok(await C.get('OWNER',BASE+'/'+gradeId));assert.equal(gradeDetail.label,b.label);assert.equal(gradeDetail.approvalRequestId,req1.id);assert.notEqual(gradeDetail.requestId,req1.id);const gradeListed=H.ok(await C.get('OWNER',BASE)).items.find(x=>x.id===gradeId);assert.equal(gradeListed.approvalRequestId,gradeDetail.approvalRequestId);assert(!Object.hasOwn(gradeListed,'requestId'));
   assert.equal(H.ok(await review(C,'DUAL',BASE+'/requests',req1,'0',approveKey,'WEB')).replayed,true);
-  assert.equal(H.ok(await C.get('OWNER',BASE+'/'+gradeId+'/versions/1')).version,'1');
+  const gradeVersion=H.ok(await C.get('OWNER',BASE+'/'+gradeId+'/versions/1'));assert.equal(gradeVersion.version,'1');assert.equal(gradeVersion.approvalRequestId,req1.id);assert.notEqual(gradeVersion.requestId,req1.id);assert.equal(H.ok(await C.get('OWNER',BASE+'/'+gradeId+'/versions')).items[0].approvalRequestId,req1.id);
   await H.expect(C.post('OWNER',BASE+'/'+gradeId+'/requests',{expectedVersion:'1',label:b.label,status:'ACTIVE'}),422);
   await H.expect(C.post('OWNER',BASE+'/requests',create('EX_A')),409);
   for(const bad of [create('x',{label:' x'}),create('X',{label:'X\u007f'}),create('X',{status:'INACTIVE'}),create('X',{expectedVersion:'1'})])await H.expect(C.post('OWNER',BASE+'/requests',bad),422);
   await H.expect(C.post('OWNER',BASE+'/requests',{...create('EX_FUTURE'),validFrom:D.day(1)}),400);
+ });
+ await t.test('[示例] ASCII format guards reject non-text or incomplete NUL values before publication; valid typed and nullable source facts remain',async()=>{
+  const before=await snapshot(db,NEW),ledger=await D.ledger(db);
+  const tail=String.fromCharCode(0)+'[EXAMPLE]',goodHash='a'.repeat(64);
+  const now=BigInt(Date.now()),date=D.day();
+  if(db.dialect==='sqlite'){
+   const rows=await db.read(sql`SELECT name,sql AS definition FROM sqlite_master WHERE type='table' AND name IN ('customer_grade_request','customer_grade_decision','customer_grade','customer_grade_version','project_customer_grade','project_customer_grade_version','customer_grade_event','customer_grade_command')`);
+   const covered=rows.flatMap(row=>row.definition.split('\n').filter(line=>/^ \w+ TEXT (?:NOT NULL )?CHECK\(/.test(line)&&!line.startsWith(' label ')));
+   assert.equal(covered.length,58);
+   for(const line of covered){const col=line.trim().split(' ')[0];assert(line.includes("typeof("+col+")='text'")&&line.includes("instr("+col+",char(0))=0"));}
+   const probe=(await db.read(sql`SELECT instr(${'EX'+tail},char(0)) AS at,typeof(CAST('EX' AS BLOB)) AS storage`))[0];assert.equal(n(probe.at),3n);assert.equal(probe.storage,'blob');
+  }
+  const validReq=H.ok(await C.get('OWNER',BASE+'/requests/'+req1.id));assert.equal(validReq.gradeRequestId,req1.id);
+  const valid=(await db.read(sql`SELECT project_id,customer_id,valid_until_exclusive,code FROM customer_grade_request WHERE id=${req1.id}`))[0];
+  assert.deepEqual({...valid},{project_id:null,customer_id:null,valid_until_exclusive:null,code:'EX_A'});
+  const rejectFormat=error=>db.dialect==='postgres'||/CHECK constraint failed/i.test(String(error?.message));
+  async function badRequest(field,blob=false){
+   const rid=u(),gid=u(),eid=u(),baseCode='EX_FORMAT_'+u();
+   const valueId=field==='id'?rid+tail:rid,valueGrade=field==='grade_id'?gid+tail:gid,valueCode=field==='code'&&!blob?baseCode+tail:baseCode,
+    valueDay=field==='created_day'?date+tail:date,valueEvent=field==='event_id'?eid+tail:eid;
+   let accepted=false;
+   await assert.rejects(db.transaction(async tx=>{
+    if(blob)await tx.execute(sql`INSERT INTO customer_grade_request(id,org_id,kind,code,label,state,grade_id,expected_version,maker_id,created_ms,created_day,event_id,event_operation)
+    VALUES(${rid},${p.org},'CATALOG',CAST(${baseCode} AS BLOB),'[示例] guard','ACTIVE',${gid},0,${p.user.OWNER},${now},${date},${eid},'REQUESTED')`);
+    else await tx.execute(sql`INSERT INTO customer_grade_request(id,org_id,kind,code,label,state,grade_id,expected_version,maker_id,created_ms,created_day,event_id,event_operation)
+    VALUES(${valueId},${p.org},'CATALOG',${valueCode},'[示例] guard','ACTIVE',${valueGrade},0,${p.user.OWNER},${now},${valueDay},${valueEvent},'REQUESTED')`);
+    accepted=true;
+   }),rejectFormat);
+   assert.equal(accepted,false);
+  }
+  for(const field of ['id','grade_id','code','created_day','event_id'])await badRequest(field);
+  if(db.dialect==='sqlite')await badRequest('code',true);
+  // The genuine approved grade and valid parent allow this request shape;
+  // only the new ASCII-date complete-value check must refuse it.
+  let accepted=false;
+  await assert.rejects(db.transaction(async tx=>{
+   await tx.execute(sql`INSERT INTO customer_grade_request(id,org_id,kind,state,grade_id,project_id,customer_id,expected_version,expected_project_version,expected_customer_version,expected_link_version,expected_grade_version,valid_until_exclusive,maker_id,created_ms,created_day,event_id,event_operation)
+    VALUES(${u()},${p.org},'ASSIGNMENT','ASSIGNED',${gradeId},${p.project.p1},${ids.c},0,1,1,1,1,${D.day(1)+tail},${p.user.OWNER},${now},${date},${u()},'REQUESTED')`);accepted=true;
+  }),rejectFormat);assert.equal(accepted,false);
+  async function badCommand(field,blob=false){
+   const rid=u(),gid=u(),eid=u(),idem='EX_'+u(),cc='EX_FORMAT_'+u();
+   let staged=0;
+   await assert.rejects(db.transaction(async tx=>{
+    await tx.execute(sql`INSERT INTO customer_grade_request(id,org_id,kind,code,label,state,grade_id,expected_version,maker_id,created_ms,created_day,event_id,event_operation)
+     VALUES(${rid},${p.org},'CATALOG',${cc},'[示例] transaction guard','ACTIVE',${gid},0,${p.user.OWNER},${now},${date},${eid},'REQUESTED')`);staged++;
+    await tx.execute(sql`INSERT INTO customer_grade_event(id,org_id,request_id,kind,actor_id,operation,expected_version,grade_id,state,occurred_ms,occurred_day)
+     VALUES(${eid},${p.org},${rid},'CATALOG',${p.user.OWNER},'REQUESTED',0,${gid},'ACTIVE',${now},${date})`);staged++;
+    if(blob)await tx.execute(sql`INSERT INTO customer_grade_command(org_id,actor_id,request_id,operation,idem_key,request_hash,event_id)
+     VALUES(${p.org},${p.user.OWNER},${rid},'REQUESTED',${idem},CAST(${goodHash} AS BLOB),${eid})`);
+    else await tx.execute(sql`INSERT INTO customer_grade_command(org_id,actor_id,request_id,operation,idem_key,request_hash,event_id)
+     VALUES(${p.org},${p.user.OWNER},${rid},'REQUESTED',${field==='idem_key'?idem+tail:idem},${field==='request_hash'?goodHash+tail:goodHash},${eid})`);
+    staged++;
+   }),rejectFormat);
+   assert.equal(staged,2,'request and event were real inserts, the format failure aborted before command and rolled both back');
+  }
+  await badCommand('idem_key');await badCommand('request_hash');if(db.dialect==='sqlite')await badCommand('request_hash',true);
+  assert.deepEqual(await snapshot(db,NEW),before);assert.deepEqual(await D.ledger(db),ledger);
  });
  await t.test('[示例] exact company/project scope, true same-role intersections and no management history for ordinary actors',async()=>{
   for(const r of ['OWNER','FINANCE','SALESPERSON'])for(const ch of ['WEB','MINI']){
@@ -100,7 +157,20 @@ export async function runGradeSuite(t,fixture){
   const out=H.ok(await C.get('SALESPERSON',route+'/grade','MINI'));assert.equal(out.state,'VALID');
   assert.equal(out.gradeId,gradeId);assert.equal(out.gradeVersion,'1');assert.equal(out.assignmentVersion,'1');assert.equal(out.linkVersion,'1');exactMeta(out);
   assert.equal(H.ok(await C.get('OWNER',route2+'/grade')).state,'NONE');
-  const hist=H.ok(await C.get('OWNER',route+'/grade-versions/1'));assert.equal(hist.item.gradeVersion,'1');assert.equal(hist.frontier.projectVersion,'1');
+  const hist=H.ok(await C.get('OWNER',route+'/grade-versions/1'));assert.equal(hist.item.gradeVersion,'1');assert.equal(hist.frontier.projectVersion,'1');assert.equal(hist.item.approvalRequestId,assigned1.id);assert(!Object.hasOwn(hist.item,'requestId'));assert.notEqual(hist.requestId,assigned1.id);assert.equal(H.ok(await C.get('OWNER',route+'/grade-versions')).items[0].approvalRequestId,assigned1.id);const ar=H.ok(await C.get('OWNER',route+'/grade-requests/'+assigned1.id));assert.equal(ar.gradeRequestId,assigned1.id);assert.notEqual(ar.requestId,assigned1.id);assert.equal(H.ok(await C.get('OWNER',route+'/grade-requests')).items[0].gradeRequestId,assigned1.id);
+  for(const ch of ['WEB','MINI']){
+   // H.http already proves top-level trace matches actual x-request-id; the
+   // grade business references must agree with immutable request/decision rows.
+   const details=H.ok(await C.get('OWNER',BASE+'/'+gradeId,ch)),listed=H.ok(await C.get('OWNER',BASE,ch)).items.find(x=>x.id===gradeId);
+   assert.equal(details.approvalRequestId,req1.id);assert.equal(listed.approvalRequestId,req1.id);assert.notEqual(details.requestId,req1.id);assert(!Object.hasOwn(listed,'requestId'));
+   const vd=H.ok(await C.get('OWNER',BASE+'/'+gradeId+'/versions/1',ch)),vl=H.ok(await C.get('OWNER',BASE+'/'+gradeId+'/versions',ch)).items[0];assert.equal(vd.approvalRequestId,vl.approvalRequestId);assert.equal(vd.approvalRequestId,req1.id);assert.notEqual(vd.requestId,req1.id);
+   const rd=H.ok(await C.get('OWNER',BASE+'/requests/'+req1.id,ch)),rl=H.ok(await C.get('OWNER',BASE+'/requests',ch)).items.find(x=>x.id===req1.id);assert.equal(rd.gradeRequestId,rl.gradeRequestId);assert.equal(rd.gradeRequestId,req1.id);assert.notEqual(rd.requestId,req1.id);
+   const av=H.ok(await C.get('OWNER',route+'/grade-versions/1',ch)),al=H.ok(await C.get('OWNER',route+'/grade-versions',ch)).items[0];assert.equal(av.item.approvalRequestId,al.approvalRequestId);assert.equal(av.item.approvalRequestId,assigned1.id);assert.notEqual(av.requestId,assigned1.id);assert(!Object.hasOwn(av.item,'requestId'));
+   const ad=H.ok(await C.get('OWNER',route+'/grade-requests/'+assigned1.id,ch)),ar=H.ok(await C.get('OWNER',route+'/grade-requests',ch)).items.find(x=>x.id===assigned1.id);assert.equal(ad.gradeRequestId,ar.gradeRequestId);assert.equal(ad.gradeRequestId,assigned1.id);assert.notEqual(ad.requestId,assigned1.id);
+   for(const actor of ['FINANCE','SALESPERSON'])exactMeta(H.ok(await C.get(actor,route+'/grade',ch)));
+  }
+  const actualRefs=await db.read(sql`SELECT request_id,decision_id FROM customer_grade_version WHERE grade_id=${gradeId} AND version=1`);assert.equal(actualRefs[0].request_id,req1.id);assert.equal(actualRefs[0].decision_id,H.ok(await C.get('OWNER',BASE+'/'+gradeId)).decisionId);
+  const actualAssignment=await db.read(sql`SELECT request_id,decision_id FROM project_customer_grade_version WHERE org_id=${p.org} AND project_id=${p.project.p1} AND customer_id=${ids.c} AND version=1`);assert.equal(actualAssignment[0].request_id,assigned1.id);assert.equal(actualAssignment[0].decision_id,H.ok(await C.get('OWNER',route+'/grade-versions/1')).item.decisionId);
   await H.expect(C.post('OWNER',route+'/grade-requests',assign(gradeId,'1')),422);
   await H.expect(C.post('OWNER',route+'/grade-requests',assign(gradeId,'1','1',{expectedLinkVersion:'2'})),409);
   await H.expect(C.post('OWNER',path(p.project.p1,ids.other)+'/grade-requests',assign(gradeId)),422);
