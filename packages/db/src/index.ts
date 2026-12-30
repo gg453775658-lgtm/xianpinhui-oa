@@ -22,3 +22,5 @@ export {ReceiptArrivals,ReceiptArrivalError,ARRIVAL_REJECTION_REASONS,ARRIVAL_RE
 
 export {ComplianceRules,D2Error,POLICY_COST_BASES,POLICY_REJECT_REASONS,POLICY_SLOTS,type D2Session,type ComplianceOperation} from './core/compliance-rule.js';
 export {ReceiptDispositions,DISPOSITION_TARGETS,DISPOSITION_REASONS,TITLE_PROOF_KINDS,PHYSICAL_CHECK,type DispositionOperation} from './core/receipt-disposition.js';
+
+export {GoodsReceiptPosting} from './core/goods-receipt-posting.js';

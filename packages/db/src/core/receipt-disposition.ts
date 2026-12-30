@@ -177,10 +177,40 @@ async function title(tx:Transaction,d:Disposition,p:CurrentPolicy,input:ProofInp
   if(p.costBasis===null)throw new Error('Invalid policy basis');
   return {...selected,attachment:a,basis:p.costBasis};
 }
-async function previousQuality(tx:Transaction,d:Disposition,q:Quality):Promise<void>{
-  const e=event(d,'QUALITY_REVIEWED');if(!e||e.holdBatch!==q.holdBatch||e.holdDays!==q.holdDays)d2fail(409);
+async function previousQuality(tx:Transaction,d:Disposition,q:Quality,which:'QUALITY_REVIEWED'|'APPROVED'='QUALITY_REVIEWED'):Promise<void>{
+  const e=event(d,which);if(!e||e.holdBatch!==q.holdBatch||e.holdDays!==q.holdDays)d2fail(409);
   const rows=await tx.query(sql`SELECT * FROM receipt_disposition_evidence_check WHERE org_id=${d.orgId} AND project_id=${d.projectId} AND disposition_id=${d.id} AND event_version=${e.version}`);
   if(rows.length!==q.checks.length||q.checks.some(c=>!rows.some(r=>r.slot===c.slot&&r.outcome===c.outcome&&r.record_id===c.recordId&&(r.evidence_version===null?null:n(r,'evidence_version'))===c.version&&(r.evidence_revision===null?null:n(r,'evidence_revision'))===c.revision&&r.attachment_id===(c.attachment?.id??null)&&r.uploader_id===(c.attachment?.uploaderId??null))))d2fail(409);
+}
+/** Only OA014 after an actual stock.receive grant may call this internal read-only
+ * helper, inside the same authenticated transaction. No second quality/pricing rule,
+ * no modification to a historical disposition, no raw bytes/HTTP projection here. */
+export async function revalidateGoodsReceiptSource(tx:Transaction,w:Scope,did:string,approvalVersion:bigint,now:TrustedD2Moment){
+  const d=await disposition(tx,w,did),final=d.events.at(-1),qevent=event(d,'QUALITY_REVIEWED'),fevent=event(d,'FINANCE_REVIEWED');
+  if(!final||final.operation!=='APPROVED'||d.target==='REJECTED'||d.policyVersion===null||!qevent||!fevent)d2fail(422);
+  if(final.version!==approvalVersion)d2fail(409);
+  if(new Set([d.makerId,qevent.actorId,fevent.actorId,final.actorId]).size!==4||d.events.some(e=>!noLaterThan(e.ms,now)))d2fail(422);
+  const owner=await tx.query(sql`SELECT u.id FROM app_user u JOIN user_role ur ON ur.org_id=u.org_id AND ur.user_id=u.id AND ur.role_code='OWNER'
+    JOIN role_permission rp ON rp.role_code=ur.role_code AND rp.permission_code='receipt.approve'
+    WHERE u.org_id=${w.orgId} AND u.id=${final.actorId} AND u.enabled=1`);
+  if(owner.length!==1||!await eligible(tx,w,d.makerId,'WAREHOUSE','receipt.record')||
+      !await eligible(tx,w,qevent.actorId,'ADMIN','receipt.disposition.quality.review')||
+      !await eligible(tx,w,fevent.actorId,'FINANCE','receipt.disposition.finance.review'))d2fail(422);
+  const s=await source(tx,w,d.receiptId,d.contentVersion,d.splitId);
+  if(s.skuId!==d.skuId||!noLaterThan(s.approvalMs,now)||s.net<=0n)d2fail(422);
+  const p=await current(tx,s,d.policyVersion,now);
+  const q=await quality(tx,d,s,p,now);await previousQuality(tx,d,q);await previousQuality(tx,d,q,'APPROVED');
+  const proof=await title(tx,d,p,null,now);
+  // Exact original approved PO content and line, not a fresh estimate or inferred quantity.
+  const rows=await tx.query(sql`SELECT l.po_id,l.po_content_version,l.source_line_id,a.capture_day,p.base_qty_e3,p.gross_cents,p.net_cents,p.tax_cents,pe.occurred_ms AS po_approval_ms
+    FROM receipt_arrival_revision_line l JOIN receipt_arrival a ON a.org_id=l.org_id AND a.project_id=l.project_id AND a.id=l.header_id
+    JOIN purchase_order_revision_line p ON p.org_id=l.org_id AND p.project_id=l.project_id AND p.header_id=l.po_id AND p.content_version=l.po_content_version AND p.line_id=l.source_line_id
+    JOIN doc_header h ON h.org_id=p.org_id AND h.project_id=p.project_id AND h.id=p.header_id AND h.status='APPROVED'
+    JOIN purchase_order_event pe ON pe.org_id=h.org_id AND pe.project_id=h.project_id AND pe.header_id=h.id AND pe.header_version=h.version AND pe.content_version=p.content_version AND pe.operation='APPROVE'
+    WHERE l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.header_id=${s.receiptId} AND l.content_version=${s.contentVersion} AND l.line_id=${s.splitId}`);
+  const po=rows[0];
+  if(rows.length!==1||!po||!noLaterThan(n(po,'po_approval_ms'),now)||n(po,'gross_cents')!==s.gross||n(po,'net_cents')!==s.net||n(po,'tax_cents')!==s.tax)d2fail(422);
+  return {d,s,p,q,proof,final,po:{poId:id(po.po_id),poVersion:n(po,'po_content_version'),poLineId:id(po.source_line_id),baseQty:n(po,'base_qty_e3'),captureDay:str(po.capture_day),approvalMs:n(po,'po_approval_ms')},files:[...q.checks.flatMap(c=>c.attachment?[c.attachment]:[]),proof.attachment]};
 }
 function receipt(did:string,e:DispositionOperation,version:bigint,replayed:boolean):Receipt{return {id:did,event:e,status:state(e),version:version.toString(),replayed};}
 async function replay(tx:Transaction,s:AuthenticatedSubject,c:Command,hash:string):Promise<Ready|null>{

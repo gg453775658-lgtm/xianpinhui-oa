@@ -159,7 +159,7 @@ interface EvidenceReconciliation {readonly missingIds:readonly string[];readonly
 const SUPPORTED_HISTORY=[
   '20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer',
   '20261230000500_core_sku_unit','20261230000600_core_supplier_manufacturer','20261230000700_core_warehouse_master',
-  '20261230000800_core_evidence_attachment','20261230000900_core_evidence_register_review','20261230001000_core_purchase_order','20261230001100_core_feature_configuration','20261230001200_core_receipt_arrival','20261230001300_core_receipt_disposition',
+  '20261230000800_core_evidence_attachment','20261230000900_core_evidence_register_review','20261230001000_core_purchase_order','20261230001100_core_feature_configuration','20261230001200_core_receipt_arrival','20261230001300_core_receipt_disposition','20261230001400_core_goods_receipt_posting',
 ] as const;
 async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
   // Read known local immutable migration SQL outside the DB transaction; no manifest-supplied paths.
@@ -171,7 +171,7 @@ async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
       if(checksum.length!==64||!HEX.test(checksum)||r.finished_at==null||r.rolled_back_at!==null)throw new EvidenceError(503);
       return {name,checksum};
     });
-    if(![8,9,10,11,12,13].includes(schema.length)||schema.some((m,i)=>m.name!==supported[i]?.name||m.checksum!==supported[i]?.checksum))throw new EvidenceError(503);
+    if(![8,9,10,11,12,13,14].includes(schema.length)||schema.some((m,i)=>m.name!==supported[i]?.name||m.checksum!==supported[i]?.checksum))throw new EvidenceError(503);
     const rows=await tx.query(sql`SELECT * FROM attachment ORDER BY id LIMIT 129`);
     if(rows.length>128)throw new EvidenceError(503);
     const objects=rows.map(fromRow);
@@ -191,7 +191,7 @@ async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
       if(BigInt(b.version)<1n||r.actual_record_id!==b.recordId||r.actual_attachment_id!==b.attachmentId||!a||a.orgId!==b.orgId||a.projectId!==b.projectId||a.uploaderId!==b.makerId)throw new EvidenceError(503);
       return b;
     });
-    if(schema.length===13){
+    if(schema.length>=13){
       const proofs=await tx.query(sql`SELECT p.org_id,p.project_id,p.disposition_id,p.event_version,p.attachment_id,p.uploader_id,
         a.id AS actual_attachment_id,e.event_version AS actual_event_version,d.id AS actual_disposition_id
         FROM receipt_disposition_title_proof p

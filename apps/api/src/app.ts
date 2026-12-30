@@ -1,3 +1,4 @@
+import {registerFixtureGoodsReceiptPostingRoutes} from './modules/core/goods-receipt-posting-routes.js';
 import {registerFixtureComplianceRuleRoutes} from './modules/core/compliance-rule-routes.js';
 import {registerFixtureReceiptDispositionRoutes} from './modules/core/receipt-disposition-routes.js';
 import { randomUUID } from 'node:crypto';
@@ -48,6 +49,7 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtur
       registerFixtureEvidenceRegisterRoutes(app,options.fixtureAuth,options.fixtureEvidence);
       registerFixtureComplianceRuleRoutes(app,options.fixtureAuth);
       registerFixtureReceiptDispositionRoutes(app,options.fixtureAuth,options.fixtureEvidence);
+      registerFixtureGoodsReceiptPostingRoutes(app,options.fixtureAuth,options.fixtureEvidence);
     }
   }
   app.setNotFoundHandler((request, reply) => {

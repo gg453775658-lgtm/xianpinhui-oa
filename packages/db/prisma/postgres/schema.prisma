@@ -48,6 +48,7 @@ model DocHeader {
   @@unique([org_id,doc_type,doc_no])
   @@map("doc_header")
   rda_head_fk_back ReceiptArrival[] @relation("rda_head_fk")
+  gr_head_fk_back GoodsReceipt? @relation("gr_head_fk")
 }
 model DocLine {
   id String @id
@@ -63,6 +64,7 @@ model DocLine {
   @@unique([header_id,line_no])
   @@map("doc_line")
   rda_line_anchor_fk_back ReceiptArrivalRevisionLine[] @relation("rda_line_anchor_fk")
+  gr_line_fk_back GoodsReceipt[] @relation("gr_line_fk")
 }
 model PostingEvent {
   id String @id
@@ -82,6 +84,10 @@ model PostingEvent {
   @@unique([org_id,project_id,id])
   @@unique([org_id,source_line_id,event_kind,occurrence])
   @@map("posting_event")
+  gr_post_fk_back GoodsReceipt[] @relation("gr_post_fk")
+  gr_cl_post_fk_back CostLayer[] @relation("gr_cl_post_fk")
+  gr_sm_post_fk_back StockMove[] @relation("gr_sm_post_fk")
+  gr_ap_post_fk_back OpenItem[] @relation("gr_ap_post_fk")
 }
 model JournalEvent {
   posting_id String @id
@@ -190,6 +196,9 @@ model AppUser {
   cr_ev_actor_fk_back ComplianceRuleEvent[] @relation("cr_ev_actor_fk")
   rdp_maker_fk_back ReceiptDisposition[] @relation("rdp_maker_fk")
   rdp_event_actor_fk_back ReceiptDispositionEvent[] @relation("rdp_event_actor_fk")
+  gr_actor_fk_back GoodsReceipt[] @relation("gr_actor_fk")
+  gr_maker_fk_back GoodsReceipt[] @relation("gr_maker_fk")
+  gr_owner_fk_back GoodsReceipt[] @relation("gr_owner_fk")
 }
 model Role {
   fc_rr_role_fk_back FeatureFlagRequestRole[] @relation("fc_rr_role_fk")
@@ -954,6 +963,8 @@ model PurchaseOrderRevisionLine {
   @@unique([org_id,project_id,header_id,content_version,line_id,supplier_id,sku_id,base_unit_id,base_unit_version],map:"rda_src_line_uk")
   rda_line_src_fk_back ReceiptArrivalRevisionLine[] @relation("rda_line_src_fk")
   rda_guard_src_fk_back ReceiptSourceGuard? @relation("rda_guard_src_fk")
+  gr_po_fk_back GoodsReceipt[] @relation("gr_po_fk")
+  gr_guard_fk_back GoodsReceiptSourceGuard? @relation("gr_guard_fk")
 }
 model PurchaseOrderEvent {
   org_id String
@@ -1336,6 +1347,7 @@ model ReceiptArrivalFact {
   @@map("receipt_arrival_fact")
   rdp_source_fact_fk_back ReceiptDisposition[] @relation("rdp_source_fact_fk")
   rdp_guard_fact_fk_back ReceiptDispositionSourceGuard? @relation("rdp_guard_fact_fk")
+  gr_d1_fk_back GoodsReceipt[] @relation("gr_d1_fk")
 }
 
 model ComplianceRuleRequest {
@@ -1495,6 +1507,7 @@ model ReceiptDisposition {
   @@index([org_id,project_id,warehouse_id,id],map:"rdp_obj_scope_idx")
   @@index([org_id,project_id,receipt_id,receipt_content_version,split_id],map:"rdp_source_idx")
   @@map("receipt_disposition")
+  gr_dispo_fk_back GoodsReceipt[] @relation("gr_dispo_fk")
 }
 
 model ReceiptDispositionEvent {
@@ -1522,6 +1535,7 @@ model ReceiptDispositionEvent {
   @@unique([org_id,project_id,disposition_id,event_version,actor_id,operation],map:"rdp_event_actor_uk")
   @@unique([request_id],map:"rdp_event_request_uk")
   @@map("receipt_disposition_event")
+  gr_approve_fk_back GoodsReceipt[] @relation("gr_approve_fk")
 }
 
 model ReceiptDispositionCommand {
@@ -1606,4 +1620,175 @@ model ReceiptDispositionSourceGuard {
   rdp_guard_fact_fk ReceiptArrivalFact @relation("rdp_guard_fact_fk",fields:[org_id,project_id,receipt_id,receipt_content_version,split_id],references:[org_id,project_id,header_id,content_version,line_id],onDelete:Restrict,onUpdate:Restrict,map:"rdp_guard_fact_fk")
   @@id([org_id,project_id,receipt_id,receipt_content_version,split_id],map:"d2_receiptdispositionsourceguard_pk")
   @@map("receipt_disposition_source_guard")
+}
+
+model GoodsReceipt {
+  id String
+  org_id String
+  project_id String
+  warehouse_id String
+  doc_type String
+  source_line_id String
+  line_no Int
+  maker_id String
+  approver_id String
+  actor_id String
+  disposition_id String
+  approval_version BigInt
+  approval_operation String
+  receipt_id String
+  receipt_content_version Int
+  split_id String
+  po_id String
+  po_content_version Int
+  po_line_id String
+  sku_id String
+  lot_id String
+  supplier_id String
+  base_unit_id String
+  base_unit_version BigInt
+  policy_version BigInt
+  bucket String
+  cost_basis String
+  capture_day String
+  post_day String
+  posted_ms BigInt
+  posted_at String
+  approved_qty_e3 BigInt
+  qty_e3 BigInt
+  disposition_before_e3 BigInt
+  po_qty_e3 BigInt
+  source_before_e3 BigInt
+  source_after_e3 BigInt
+  po_gross_cents BigInt
+  po_net_cents BigInt
+  po_tax_cents BigInt
+  gross_before BigInt
+  gross_after BigInt
+  net_before BigInt
+  net_after BigInt
+  gross_cents BigInt
+  net_cents BigInt
+  tax_cents BigInt
+  cost_cents BigInt
+  posting_id String
+  layer_id String
+  move_id String
+  payable_id String
+  request_id String
+  request_hash String
+  gr_head_fk DocHeader @relation("gr_head_fk",fields:[org_id,project_id,id],references:[org_id,project_id,id],onDelete:Restrict,onUpdate:Restrict,map:"gr_head_fk")
+  gr_line_fk DocLine @relation("gr_line_fk",fields:[org_id,project_id,id,source_line_id,line_no],references:[org_id,project_id,header_id,id,line_no],onDelete:Restrict,onUpdate:Restrict,map:"gr_line_fk")
+  gr_dispo_fk ReceiptDisposition @relation("gr_dispo_fk",fields:[org_id,project_id,disposition_id],references:[org_id,project_id,id],onDelete:Restrict,onUpdate:Restrict,map:"gr_dispo_fk")
+  gr_approve_fk ReceiptDispositionEvent @relation("gr_approve_fk",fields:[org_id,project_id,disposition_id,approval_version,approver_id,approval_operation],references:[org_id,project_id,disposition_id,event_version,actor_id,operation],onDelete:Restrict,onUpdate:Restrict,map:"gr_approve_fk")
+  gr_d1_fk ReceiptArrivalFact @relation("gr_d1_fk",fields:[org_id,project_id,receipt_id,receipt_content_version,split_id,lot_id],references:[org_id,project_id,header_id,content_version,line_id,lot_id],onDelete:Restrict,onUpdate:Restrict,map:"gr_d1_fk")
+  gr_po_fk PurchaseOrderRevisionLine @relation("gr_po_fk",fields:[org_id,project_id,po_id,po_content_version,po_line_id],references:[org_id,project_id,header_id,content_version,line_id],onDelete:Restrict,onUpdate:Restrict,map:"gr_po_fk")
+  gr_actor_fk AppUser @relation("gr_actor_fk",fields:[org_id,actor_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"gr_actor_fk")
+  gr_maker_fk AppUser @relation("gr_maker_fk",fields:[org_id,maker_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"gr_maker_fk")
+  gr_owner_fk AppUser @relation("gr_owner_fk",fields:[org_id,approver_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict,map:"gr_owner_fk")
+  gr_post_fk PostingEvent @relation("gr_post_fk",fields:[org_id,project_id,posting_id],references:[org_id,project_id,id],onDelete:NoAction,onUpdate:NoAction,map:"gr_post_fk")
+  gr_cl_receipt_fk_back CostLayer? @relation("gr_cl_receipt_fk")
+  gr_sm_receipt_fk_back StockMove[] @relation("gr_sm_receipt_fk")
+  gr_ap_receipt_fk_back OpenItem[] @relation("gr_ap_receipt_fk")
+  @@id([id],map:"gr_goodsreceipt_pk")
+  @@unique([org_id,project_id,id],map:"gr_scope_uk")
+  @@unique([posting_id],map:"gr_post_uk")
+  @@unique([source_line_id],map:"gr_line_uk")
+  @@unique([request_id],map:"gr_req_uk")
+  @@unique([org_id,project_id,id,layer_id,posting_id],map:"gr_layer_uk")
+  @@unique([org_id,project_id,id,move_id,posting_id],map:"gr_move_uk")
+  @@unique([org_id,project_id,id,payable_id,posting_id],map:"gr_ap_uk")
+  @@index([org_id,project_id,warehouse_id,id],map:"gr_scope_idx")
+  @@index([org_id,project_id,disposition_id],map:"gr_d2_idx")
+  @@index([org_id,project_id,po_id,po_content_version,po_line_id],map:"gr_source_idx")
+  @@map("goods_receipt")
+}
+
+model GoodsReceiptSourceGuard {
+  org_id String
+  project_id String
+  po_id String
+  po_content_version Int
+  po_line_id String
+  generation BigInt
+  gr_guard_fk PurchaseOrderRevisionLine @relation("gr_guard_fk",fields:[org_id,project_id,po_id,po_content_version,po_line_id],references:[org_id,project_id,header_id,content_version,line_id],onDelete:Restrict,onUpdate:Restrict,map:"gr_guard_fk")
+  @@id([org_id,project_id,po_id,po_content_version,po_line_id],map:"gr_goodsreceiptsourceguard_pk")
+  @@map("goods_receipt_source_guard")
+}
+
+model CostLayer {
+  id String
+  org_id String
+  project_id String
+  receipt_id String
+  posting_id String
+  warehouse_id String
+  stock_project_id String
+  disposition_id String
+  po_id String
+  po_content_version Int
+  po_line_id String
+  lot_id String
+  sku_id String
+  base_unit_id String
+  base_unit_version BigInt
+  capture_day String
+  post_day String
+  qty_e3 BigInt
+  bucket String
+  cost_basis String
+  gross_cents BigInt
+  net_cents BigInt
+  tax_cents BigInt
+  cost_cents BigInt
+  gr_cl_receipt_fk GoodsReceipt @relation("gr_cl_receipt_fk",fields:[org_id,project_id,receipt_id,id,posting_id],references:[org_id,project_id,id,layer_id,posting_id],onDelete:Restrict,onUpdate:Restrict,map:"gr_cl_receipt_fk")
+  gr_cl_post_fk PostingEvent @relation("gr_cl_post_fk",fields:[org_id,project_id,posting_id],references:[org_id,project_id,id],onDelete:NoAction,onUpdate:NoAction,map:"gr_cl_post_fk")
+  gr_sm_layer_fk_back StockMove[] @relation("gr_sm_layer_fk")
+  @@id([id],map:"gr_costlayer_pk")
+  @@unique([posting_id],map:"gr_cl_post_uk")
+  @@unique([org_id,project_id,receipt_id,id,posting_id],map:"gr_cl_scope_uk")
+  @@index([org_id,project_id,warehouse_id,id],map:"gr_layer_scope_idx")
+  @@map("cost_layer")
+}
+
+model StockMove {
+  id String
+  org_id String
+  project_id String
+  receipt_id String
+  posting_id String
+  layer_id String
+  warehouse_id String
+  stock_project_id String
+  direction String
+  bucket String
+  qty_e3 BigInt
+  cost_cents BigInt
+  gr_sm_receipt_fk GoodsReceipt @relation("gr_sm_receipt_fk",fields:[org_id,project_id,receipt_id,id,posting_id],references:[org_id,project_id,id,move_id,posting_id],onDelete:Restrict,onUpdate:Restrict,map:"gr_sm_receipt_fk")
+  gr_sm_layer_fk CostLayer @relation("gr_sm_layer_fk",fields:[org_id,project_id,receipt_id,layer_id,posting_id],references:[org_id,project_id,receipt_id,id,posting_id],onDelete:Restrict,onUpdate:Restrict,map:"gr_sm_layer_fk")
+  gr_sm_post_fk PostingEvent @relation("gr_sm_post_fk",fields:[org_id,project_id,posting_id],references:[org_id,project_id,id],onDelete:NoAction,onUpdate:NoAction,map:"gr_sm_post_fk")
+  @@id([id],map:"gr_stockmove_pk")
+  @@unique([posting_id],map:"gr_sm_post_uk")
+  @@unique([layer_id],map:"gr_sm_layer_uk")
+  @@map("stock_move")
+}
+
+model OpenItem {
+  id String
+  org_id String
+  project_id String
+  receipt_id String
+  posting_id String
+  supplier_id String
+  direction String
+  currency String
+  original_gross_cents BigInt
+  due_date String?
+  due_date_state String
+  gr_ap_receipt_fk GoodsReceipt @relation("gr_ap_receipt_fk",fields:[org_id,project_id,receipt_id,id,posting_id],references:[org_id,project_id,id,payable_id,posting_id],onDelete:Restrict,onUpdate:Restrict,map:"gr_ap_receipt_fk")
+  gr_ap_post_fk PostingEvent @relation("gr_ap_post_fk",fields:[org_id,project_id,posting_id],references:[org_id,project_id,id],onDelete:NoAction,onUpdate:NoAction,map:"gr_ap_post_fk")
+  @@id([id],map:"gr_openitem_pk")
+  @@unique([posting_id],map:"gr_ap_post_uk")
+  @@index([org_id,project_id,id],map:"gr_ap_scope_idx")
+  @@map("open_item")
 }

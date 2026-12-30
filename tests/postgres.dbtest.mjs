@@ -55,3 +55,7 @@ import {runDispositionSuite,runDispositionUpgrade,runDispositionClockSuite} from
 test('PostgreSQL actual 01300 independently reviewed quantity disposition, explicit policy and V3 attachment references',async t=>runDispositionSuite(t,await createPostgresFixture(),createPostgresFixture));
 test('PostgreSQL genuine populated 12→13 migration preserving D1/11/09/ledger and exact affected login tokens',async t=>runDispositionUpgrade(t,await createPostgresFixture({throughPurchase:true})));
 test('PostgreSQL actual R2 trusted causal clock bounds and stable historical receipts',async t=>runDispositionClockSuite(t,await createPostgresFixture()));
+
+import {runGoodsSuite,runGoodsUpgrade} from './core/goods-receipt-posting-suite.mjs';
+test('PostgreSQL actual OA014 goods receipt atomic posting plus real private ledger',async t=>runGoodsSuite(t,await createPostgresFixture(),createPostgresFixture));
+test('PostgreSQL actual populated 13→14 keeps actual independent approvals, V3 originals and existing sessions',async t=>runGoodsUpgrade(t,await createPostgresFixture({throughReceiptDisposition:true}),createPostgresFixture));
