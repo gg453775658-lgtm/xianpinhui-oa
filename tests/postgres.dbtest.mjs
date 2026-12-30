@@ -50,3 +50,7 @@ test('PostgreSQL actual populated 01000 to 01100 migration, precise OWNER sessio
 import {runArrivalSuite,runArrivalUpgrade} from './core/receipt-arrival-suite.mjs';
 test('PostgreSQL actual 01200 physical receipt, independently confirmed facts and nonprice scoped reads',async t=>runArrivalSuite(t,await createPostgresFixture()));
 test('PostgreSQL actual populated 011→012 upgrade, true evidence-reference preservation and scoped session',async t=>runArrivalUpgrade(t,await createPostgresFixture({throughPurchase:true}),createPostgresFixture));
+
+import {runDispositionSuite,runDispositionUpgrade} from './core/receipt-disposition-suite.mjs';
+test('PostgreSQL actual 01300 independently reviewed quantity disposition, explicit policy and V3 attachment references',async t=>runDispositionSuite(t,await createPostgresFixture(),createPostgresFixture));
+test('PostgreSQL genuine populated 12→13 migration preserving D1/11/09/ledger and exact affected login tokens',async t=>runDispositionUpgrade(t,await createPostgresFixture({throughPurchase:true})));

@@ -1,3 +1,5 @@
+import {registerFixtureComplianceRuleRoutes} from './modules/core/compliance-rule-routes.js';
+import {registerFixtureReceiptDispositionRoutes} from './modules/core/receipt-disposition-routes.js';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { HEALTH_ROUTE, createHealthResponse, healthResponseSchema } from '@xph/contracts';
@@ -44,6 +46,8 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtur
     if(options.fixtureEvidence){
       registerFixtureEvidenceRoutes(app,options.fixtureAuth,options.fixtureEvidence);
       registerFixtureEvidenceRegisterRoutes(app,options.fixtureAuth,options.fixtureEvidence);
+      registerFixtureComplianceRuleRoutes(app,options.fixtureAuth);
+      registerFixtureReceiptDispositionRoutes(app,options.fixtureAuth,options.fixtureEvidence);
     }
   }
   app.setNotFoundHandler((request, reply) => {

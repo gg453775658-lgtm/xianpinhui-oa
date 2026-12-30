@@ -75,7 +75,7 @@ export async function runArrivalSuite(t,fixture){
   t.after(async()=>{try{if(one)await one.app.close();if(two)await two.app.close();}finally{await fixture.close();}});
   await t.test('[示例] exact fresh 12 migration, no seed/permissions change, six authentic roles in both channels, default health-only',async()=>{
     const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-    assert.equal(h.length,12);assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');
+    assert.equal(h.length,13);assert.equal(h[12].migration_name,'20261230001300_core_receipt_disposition');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');
     assert.deepEqual(await counts(db),Array(9).fill(0n));
     assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(r=>r.code),[...ACTION_CODES].sort());
     assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(x=>x.role_code+':'+x.permission_code),ACTION_CODES.flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());
@@ -338,7 +338,7 @@ export async function runArrivalSuite(t,fixture){
     await assert.rejects(recordFoundationPosting(db,{orgId:p.org,projectId:po.project,sourceLineId:line.splitId,expectedVersion:6,actorId:p.user.FINANCE,eventKind:'FOUNDATION_TEST',occurrence:u(),idempotencyKey:u(),businessDay:day(),lines:[
       {accountCode:'EX_DEBIT',debitCents:'1',creditCents:'0'},{accountCode:'EX_CREDIT',debitCents:'0',creditCents:'1'}]}));
     assert.deepEqual(await counts(db),before);assert.deepEqual(await H.counts(db,H.balanceQueries),balance);assert.deepEqual(balance,[1n,1n,2n,1n,1n]);
-    const m=await buildEvidenceManifest(db,evidenceStore,CONFIRM);assert.equal(m.schema.length,12);assert(m.bindings.some(x=>x.recordId===proof.doc.recordId));
+    const m=await buildEvidenceManifest(db,evidenceStore,CONFIRM);assert.equal(m.schema.length,13);assert.equal(m.format,'XPH_EVIDENCE_V3');assert.deepEqual(m.titleProofBindings,[]);assert(m.bindings.some(x=>x.recordId===proof.doc.recordId));
     assert.deepEqual(await readFile(join(evidenceStore.fixtureRootForTests(),m.objects.find(x=>x.id===proof.raw.id).objectKey)),proof.pdf);
   });
   await t.test('[示例] R2 nonempty nine tables reject batch maintenance clearing and preserve exact original history, report, lot, quota and ledger',async()=>{
@@ -417,9 +417,9 @@ export async function runArrivalUpgrade(t,fixture,createFixture){
     const history=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);assert.equal(history.length,11);
     const retained=['organization','project','project_profile','app_user','user_role','project_member','warehouse_member','permission','role_permission','doc_header','doc_line','purchase_order','purchase_order_revision','purchase_order_revision_line','purchase_order_event','purchase_order_command','attachment','evidence_record','evidence_version','evidence_event','evidence_command','feature_catalog','feature_flag_request','feature_flag_decision','feature_flag_revision','feature_flag','feature_config_event','feature_config_command','posting_event','journal_event','journal_line','idempotency','outbox'];
     const snapshot=async()=>Promise.all(retained.map(async name=>{const rows=await db.read(staticSql('SELECT * FROM '+name));return rows.map(x=>JSON.stringify(x,(_k,v)=>typeof v==='bigint'?v.toString():v)).sort();}));
-    const before=await snapshot();await fixture.migrate({});const upgraded=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);
+    const before=await snapshot();await fixture.migrate({throughReceiptArrival:true});const upgraded=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);
     assert.equal(upgraded.length,12);assert.deepEqual(upgraded.slice(0,11),history);assert.deepEqual(await snapshot(),before);assert.deepEqual(await counts(db),Array(9).fill(0n));
-    await fixture.migrate({});assert.deepEqual(await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`),upgraded);assert.deepEqual(await snapshot(),before);
+    await fixture.migrate({throughReceiptArrival:true});assert.deepEqual(await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`),upgraded);assert.deepEqual(await snapshot(),before);
     ep=await H.endpoint(svc,store);const C=httpClients(ep,tokens);
     for(const role of [...ROLE_CODES,'DUAL'])for(const ch of ['WEB','MINI'])assert.equal(H.ok(await C.get(role,'/api/v1/auth/'+ch.toLowerCase()+'/me',ch)).userId,p.user[role]);
     await H.expect(H.http(ep,'GET','/api/v1/auth/mini/me',{authorization:'Bearer '+oldOwner}),401);
@@ -433,7 +433,7 @@ export async function runArrivalUpgrade(t,fixture,createFixture){
   await t.test('[示例] 12→12 actual referenced report bytes preserved across independent targets; 11→12 schema mismatch rejected',async()=>{
     const m=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(m.schema.length,12);assert.deepEqual(m.schema.slice(0,11),oldManifest.schema);
     assert.deepEqual(m.bindings,oldManifest.bindings);assert.deepEqual(m.objects,oldManifest.objects);assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM receipt_arrival_report_ref`))[0].n),1n);
-    target=await createFixture();others.push(target);await H.seed(target.db,p);await H.credentials(target.db,p);await cloneRefs(fixture,target);
+    target=await createFixture({throughReceiptArrival:true});others.push(target);await H.seed(target.db,p);await H.credentials(target.db,p);await cloneRefs(fixture,target);
     // Target also has genuine D1 report binding before restoring only the independently referenced originals.
     targetEp=await H.endpoint(AuthSessions.fixture(target.db,CONFIRM,randomBytes(32),()=>clock));const targetTokens={};
     await loginRoles(targetEp,p,targetTokens,['WAREHOUSE','OWNER','PURCHASER']);const C=httpClients(targetEp,targetTokens);
