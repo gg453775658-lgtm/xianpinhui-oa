@@ -41,6 +41,8 @@ model DocHeader {
   approver_id String?
   project Project @relation(fields: [org_id,project_id], references: [org_id,id], onDelete: Restrict, onUpdate: Restrict)
   lines DocLine[]
+  purchaseOrders PurchaseOrder[]
+  @@unique([org_id,project_id,id,doc_type,maker_id],map:"po_doc_header_identity_idx")
   @@unique([org_id,project_id,id])
   @@unique([org_id,doc_type,doc_no])
   @@map("doc_header")
@@ -53,6 +55,8 @@ model DocLine {
   line_no Int
   header DocHeader @relation(fields: [org_id,project_id,header_id], references: [org_id,project_id,id], onDelete: Restrict, onUpdate: Restrict)
   postings PostingEvent[]
+  purchasePlanLines PurchaseOrderRevisionLine[]
+  @@unique([org_id,project_id,header_id,id,line_no],map:"po_doc_line_identity_idx")
   @@unique([org_id,project_id,id])
   @@unique([header_id,line_no])
   @@map("doc_line")
@@ -162,6 +166,8 @@ model AppUser {
   skuAuditEvents SkuMasterAuditEvent[]
   partyAuditEvents PartyMasterAuditEvent[]
   warehouseAuditEvents WarehouseMasterAuditEvent[]
+  purchaseOrders PurchaseOrder[]
+  purchaseOrderEvents PurchaseOrderEvent[]
   @@unique([org_id,id])
   @@unique([org_id,login])
   @@index([org_id,department_id], map: "app_user_department_idx")
@@ -299,6 +305,7 @@ model ProjectProfile {
   skuAuditEvents SkuMasterAuditEvent[]
   partyAuditEvents PartyMasterAuditEvent[]
   warehouseAuditEvents WarehouseMasterAuditEvent[]
+  purchaseOrders PurchaseOrder[]
   @@id([org_id,project_id])
   @@index([org_id,status,valid_from,valid_until_exclusive,project_id], map: "project_profile_active_idx")
   // Partial unique system-kind constraint is in both handwritten SQL migrations.
@@ -421,6 +428,8 @@ model SkuUnitVersion {
   baseOf Sku[] @relation("SkuBaseVersion")
   initialOf SkuUnit[] @relation("UnitInitialVersion")
   skuAuditEvents SkuMasterAuditEvent[]
+  purchaseSelectedLines PurchaseOrderRevisionLine[] @relation("POSelectedUnit")
+  purchaseBaseLines PurchaseOrderRevisionLine[] @relation("POBaseUnit")
   @@id([org_id,sku_id,unit_id,version])
   @@unique([org_id,sku_id,unit_id,effective_from])
   @@index([org_id,sku_id,unit_id,effective_from,version],map: "sku_unit_version_effective_idx")
@@ -437,6 +446,7 @@ model ProjectSku {
   profile ProjectProfile @relation(fields: [org_id,project_id], references: [org_id,project_id], onDelete: Restrict,onUpdate: Restrict)
   sku Sku @relation(fields: [org_id,sku_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
   skuAuditEvents SkuMasterAuditEvent[]
+  purchasePlanLines PurchaseOrderRevisionLine[]
   @@id([org_id,project_id,sku_id])
   @@index([org_id,sku_id],map: "project_sku_sku_idx")
   @@index([org_id,project_id,status,valid_from,valid_until_exclusive,sku_id],map: "project_sku_effective_idx")
@@ -524,6 +534,7 @@ model ProjectSupplier {
   profile ProjectProfile @relation(fields: [org_id,project_id], references: [org_id,project_id], onDelete: Restrict,onUpdate: Restrict)
   supplier Supplier @relation(fields: [org_id,supplier_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
   partyAuditEvents PartyMasterAuditEvent[]
+  purchasePlanRevisions PurchaseOrderRevision[]
   @@id([org_id,project_id,supplier_id])
   @@index([org_id,supplier_id],map: "project_supplier_supplier_idx")
   @@index([org_id,project_id,status,valid_from,valid_until_exclusive,supplier_id],map: "project_supplier_effective_idx")
@@ -541,6 +552,7 @@ model SupplierManufacturer {
   supplier Supplier @relation(fields: [org_id,supplier_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
   manufacturer Manufacturer @relation(fields: [org_id,manufacturer_id], references: [org_id,id], onDelete: Restrict,onUpdate: Restrict)
   partyAuditEvents PartyMasterAuditEvent[]
+  purchasePlanLines PurchaseOrderRevisionLine[]
   @@id([org_id,supplier_id,manufacturer_id])
   @@index([org_id,manufacturer_id],map: "supplier_manufacturer_manufacturer_idx")
   @@index([org_id,supplier_id,status,valid_from,valid_until_exclusive,manufacturer_id],map: "supplier_manufacturer_effective_idx")
@@ -613,6 +625,7 @@ model ProjectWarehouse {
   project ProjectProfile @relation(fields: [org_id,project_id], references: [org_id,project_id], onDelete: Restrict,onUpdate: Restrict)
   profile WarehouseProfile @relation(fields: [org_id,warehouse_id], references: [org_id,warehouse_id], onDelete: Restrict,onUpdate: Restrict)
   warehouseAuditEvents WarehouseMasterAuditEvent[]
+  purchasePlanRevisions PurchaseOrderRevision[]
   @@id([org_id,project_id,warehouse_id])
   @@index([org_id,warehouse_id],map: "project_warehouse_target_idx")
   @@index([org_id,project_id,status,valid_from,valid_until_exclusive,warehouse_id],map: "project_warehouse_effective_idx")
@@ -813,4 +826,141 @@ model EvidenceDownloadAudit {
   actor AppUser @relation(fields:[org_id,actor_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
   @@index([org_id,project_id,record_id,version,id],map:"evidence_download_audit_record_idx")
   @@map("evidence_download_audit")
+}
+
+
+// 01000: purchase plan only. SQL owns sealed transitions, exact immutable snapshots and deferred creation/command cycles.
+model PurchaseOrder {
+  id String @id
+  org_id String
+  project_id String
+  doc_type String
+  maker_id String
+  initial_header_version Int
+  project ProjectProfile @relation(fields:[org_id,project_id],references:[org_id,project_id],onDelete:Restrict,onUpdate:Restrict)
+  maker AppUser @relation(fields:[org_id,maker_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  header DocHeader @relation(fields:[org_id,project_id,id,doc_type,maker_id],references:[org_id,project_id,id,doc_type,maker_id],onDelete:NoAction,onUpdate:NoAction)
+  initialEvent PurchaseOrderEvent @relation("POInitialEvent",fields:[org_id,project_id,id,initial_header_version],references:[org_id,project_id,header_id,header_version],onDelete:NoAction,onUpdate:NoAction)
+  revisions PurchaseOrderRevision[]
+  @@unique([org_id,project_id,id])
+  @@index([org_id,project_id,id],map:"po_company_project_idx")
+  @@map("purchase_order")
+}
+model PurchaseOrderRevision {
+  org_id String
+  project_id String
+  header_id String
+  content_version Int
+  created_header_version Int
+  creation_operation String
+  project_kind String
+  project_name String
+  project_version BigInt
+  supplier_id String
+  supplier_name String
+  supplier_version BigInt
+  supplier_link_version BigInt
+  warehouse_id String
+  warehouse_name String
+  warehouse_version BigInt
+  warehouse_link_version BigInt
+  planned_delivery_date String
+  line_count Int
+  gross_cents BigInt
+  net_cents BigInt
+  tax_cents BigInt
+  order PurchaseOrder @relation(fields:[org_id,project_id,header_id],references:[org_id,project_id,id],onDelete:Restrict,onUpdate:Restrict)
+  supplier ProjectSupplier @relation(fields:[org_id,project_id,supplier_id],references:[org_id,project_id,supplier_id],onDelete:Restrict,onUpdate:Restrict)
+  warehouse ProjectWarehouse @relation(fields:[org_id,project_id,warehouse_id],references:[org_id,project_id,warehouse_id],onDelete:Restrict,onUpdate:Restrict)
+  creationEvent PurchaseOrderEvent @relation("PORevisionCreation",fields:[org_id,project_id,header_id,created_header_version,content_version,creation_operation],references:[org_id,project_id,header_id,header_version,content_version,operation],onDelete:NoAction,onUpdate:NoAction)
+  lines PurchaseOrderRevisionLine[]
+  events PurchaseOrderEvent[] @relation("PORevisionEvents")
+  @@id([org_id,project_id,header_id,content_version])
+  @@unique([org_id,project_id,header_id,content_version,supplier_id])
+  @@unique([org_id,project_id,header_id,created_header_version])
+  @@map("purchase_order_revision")
+}
+model PurchaseOrderRevisionLine {
+  org_id String
+  project_id String
+  header_id String
+  content_version Int
+  line_id String
+  line_no Int
+  position Int
+  supplier_id String
+  sku_id String
+  sku_name String
+  sku_version BigInt
+  sku_link_version BigInt
+  unit_id String
+  unit_name String
+  unit_identity_version BigInt
+  unit_version BigInt
+  base_unit_id String
+  base_unit_name String
+  base_unit_version BigInt
+  numerator BigInt
+  denominator BigInt
+  expected_manufacturer_id String?
+  expected_manufacturer_name String?
+  manufacturer_version BigInt?
+  manufacturer_channel_version BigInt?
+  qty_e3 BigInt
+  base_qty_e3 BigInt
+  purchase_price_e4 BigInt
+  tax_rate_bps BigInt
+  gross_cents BigInt
+  net_cents BigInt
+  tax_cents BigInt
+  revision PurchaseOrderRevision @relation(fields:[org_id,project_id,header_id,content_version,supplier_id],references:[org_id,project_id,header_id,content_version,supplier_id],onDelete:NoAction,onUpdate:NoAction)
+  anchor DocLine @relation(fields:[org_id,project_id,header_id,line_id,line_no],references:[org_id,project_id,header_id,id,line_no],onDelete:NoAction,onUpdate:NoAction)
+  sku ProjectSku @relation(fields:[org_id,project_id,sku_id],references:[org_id,project_id,sku_id],onDelete:Restrict,onUpdate:Restrict)
+  unitVersion SkuUnitVersion @relation("POSelectedUnit",fields:[org_id,sku_id,unit_id,unit_version],references:[org_id,sku_id,unit_id,version],onDelete:Restrict,onUpdate:Restrict)
+  baseVersion SkuUnitVersion @relation("POBaseUnit",fields:[org_id,sku_id,base_unit_id,base_unit_version],references:[org_id,sku_id,unit_id,version],onDelete:Restrict,onUpdate:Restrict)
+  manufacturerChannel SupplierManufacturer? @relation(fields:[org_id,supplier_id,expected_manufacturer_id],references:[org_id,supplier_id,manufacturer_id],onDelete:Restrict,onUpdate:Restrict)
+  @@id([org_id,project_id,header_id,content_version,line_id])
+  @@unique([org_id,project_id,header_id,content_version,position])
+  @@index([org_id,project_id,header_id,line_id,content_version],map:"po_revision_line_anchor_idx")
+  @@map("purchase_order_revision_line")
+}
+model PurchaseOrderEvent {
+  org_id String
+  project_id String
+  header_id String
+  header_version Int
+  content_version Int
+  actor_id String
+  operation String
+  before_state String
+  after_state String
+  reason String?
+  request_id String @unique
+  occurred_ms BigInt
+  revision PurchaseOrderRevision @relation("PORevisionEvents",fields:[org_id,project_id,header_id,content_version],references:[org_id,project_id,header_id,content_version],onDelete:Restrict,onUpdate:Restrict)
+  actor AppUser @relation(fields:[org_id,actor_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  initialFor PurchaseOrder[] @relation("POInitialEvent")
+  createdRevisions PurchaseOrderRevision[] @relation("PORevisionCreation")
+  command PurchaseOrderCommand @relation("POEventRequiredCommand",fields:[org_id,project_id,header_id,header_version],references:[org_id,project_id,header_id,header_version],onDelete:NoAction,onUpdate:NoAction)
+  commandEvents PurchaseOrderCommand[] @relation("POCommandEvent")
+  @@id([org_id,project_id,header_id,header_version])
+  @@unique([org_id,project_id,header_id,header_version,content_version,operation],map:"po_event_content_uk")
+  @@unique([org_id,project_id,header_id,header_version,actor_id,operation],map:"po_event_actor_uk")
+  @@index([org_id,project_id,actor_id,occurred_ms],map:"po_event_actor_idx")
+  @@map("purchase_order_event")
+}
+model PurchaseOrderCommand {
+  org_id String
+  project_id String
+  header_id String
+  header_version Int
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  event PurchaseOrderEvent @relation("POCommandEvent",fields:[org_id,project_id,header_id,header_version,actor_id,operation],references:[org_id,project_id,header_id,header_version,actor_id,operation],onDelete:Restrict,onUpdate:Restrict)
+  requiredBy PurchaseOrderEvent? @relation("POEventRequiredCommand")
+  @@id([org_id,project_id,actor_id,operation,idem_key])
+  @@unique([org_id,project_id,header_id,header_version])
+  @@map("purchase_order_command")
 }

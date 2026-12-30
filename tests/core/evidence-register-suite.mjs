@@ -174,7 +174,7 @@ export async function runRegisterSuite(t,fixture,createFixture){
   const action=(role,project,r,v,op,revision,reason,key=u(),ch='WEB',ep=one)=>post(role,pathVersion(project,r,v)+'/'+op,{expectedRevision:String(revision),...(reason===undefined?{}:{reason})},key,ch,ep);
   const receipt=(r,version,revision,operation)=>{const a=ok(r);assert.equal(a.version,String(version));assert.equal(a.revision,String(revision));assert.equal(a.operation,operation);assert.deepEqual(Object.keys(a).sort(),['recordId','version','revision','operation','replayed','requestId'].sort());return a;};
   await t.test('[示例] real 00900 migration, exact action catalog, default closed, six real roles Web/Mini and genuine original files',async()=>{
-    const history=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);assert.equal(history.length,9);assert.equal(history[7].migration_name,'20261230000800_core_evidence_attachment');assert.equal(history[8].migration_name,'20261230000900_core_evidence_register_review');
+    const history=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);assert.equal(history.length,10);assert.equal(history[7].migration_name,'20261230000800_core_evidence_attachment');assert.equal(history[8].migration_name,'20261230000900_core_evidence_register_review');assert.equal(history[9].migration_name,'20261230001000_core_purchase_order');
     assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(r=>r.code),[...ACTION_CODES].sort());
     const edges=(await db.read(sql`SELECT role_code,permission_code FROM role_permission`)).map(r=>r.role_code+':'+r.permission_code).sort();
     assert.deepEqual(edges,ACTION_CODES.flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());assert.deepEqual(edges.filter(x=>x.endsWith(':evidence.record.read')),['ADMIN:evidence.record.read','OWNER:evidence.record.read','PURCHASER:evidence.record.read']);
@@ -508,7 +508,7 @@ export async function runRegisterSuite(t,fixture,createFixture){
   });
   await t.test('[示例] 009 exact manifest includes actual version-to-original bindings; missing/wrong schema/checksum/binding reject, independent matching root recovery and bound reads',async()=>{
     await one.app.close();one=null;await two.app.close();two=null;
-    const manifest=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(manifest.schema.length,9);assert.equal(manifest.format,'XPH_EVIDENCE_V2');assert.equal(manifest.bindings.length,Number((await counts(db))[1]));assert(manifest.bindings.length>6);
+    const manifest=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(manifest.schema.length,10);assert.equal(manifest.format,'XPH_EVIDENCE_V2');assert.equal(manifest.bindings.length,Number((await counts(db))[1]));assert(manifest.bindings.length>6);
     assert(manifest.bindings.every(b=>manifest.objects.some(a=>a.id===b.attachmentId&&a.orgId===b.orgId&&a.projectId===b.projectId&&a.uploaderId===b.makerId)));
     const sourceCheck=await reconcileEvidenceFixture(db,store,CONFIRM);assert.deepEqual(sourceCheck.missingIds,[]);assert.deepEqual(sourceCheck.corruptIds,[]);
     target=await createFixture();await seed(target.db,p);await cloneAttachmentRefs(target,manifest);
