@@ -124,6 +124,22 @@ export async function readCurrentPolicy(tx:Transaction,w:PolicyScope):Promise<Cu
   if(!r)return null;
   return {...w,...readFields(r),version:d2n(r,'current_version'),requestId:d2id(r.id),decisionId:d2id(r.decision_id),approvedMs:d2n(r,'approved_ms')};
 }
+/** OA014-B historical read only. The exact original approved version is not
+ * an assertion about the live head; do not use for new disposition commands. */
+export async function readApprovedPolicyVersion(tx:Transaction,w:PolicyScope,version:bigint):Promise<(CurrentPolicy&{readonly replacedMs:bigint|null})|null>{
+  const rows=await tx.query(sql`SELECT q.*,v.version AS approved_version,d.id AS decision_id,d.occurred_ms AS approved_ms,
+    (SELECT MIN(dc.occurred_ms) FROM compliance_rule_revision nv JOIN compliance_rule_decision dc
+       ON dc.org_id=nv.org_id AND dc.project_id=nv.project_id AND dc.sku_id=nv.sku_id AND dc.request_id=nv.request_id
+       AND dc.id=nv.decision_id AND dc.operation='APPROVED' AND dc.result_version=nv.version
+     WHERE nv.org_id=v.org_id AND nv.project_id=v.project_id AND nv.sku_id=v.sku_id AND nv.version>v.version) AS replaced_ms
+    FROM compliance_rule_revision v JOIN compliance_rule_request q ON q.org_id=v.org_id AND q.project_id=v.project_id AND q.sku_id=v.sku_id AND q.id=v.request_id
+    JOIN compliance_rule_decision d ON d.org_id=v.org_id AND d.project_id=v.project_id AND d.sku_id=v.sku_id AND d.request_id=v.request_id AND d.id=v.decision_id AND d.result_version=v.version AND d.operation='APPROVED'
+    WHERE v.org_id=${w.orgId} AND v.project_id=${w.projectId} AND v.sku_id=${w.skuId} AND v.version=${version}`);
+  if(!rows.length)return null;if(rows.length!==1)d2fail(503);
+  const r=rows[0]!;
+  return {...w,...readFields(r),version:d2n(r,'approved_version'),requestId:d2id(r.id),decisionId:d2id(r.decision_id),approvedMs:d2n(r,'approved_ms'),replacedMs:r.replaced_ms===null?null:d2n(r,'replaced_ms')};
+}
+
 async function skuScope(tx:Transaction,w:PolicyScope,activeDay?:string):Promise<void>{
   const found=(await tx.query(sql`SELECT p.project_id,p.kind,p.status AS project_status,p.valid_from AS project_from,p.valid_until_exclusive AS project_until,
       l.status AS link_status,l.valid_from AS link_from,l.valid_until_exclusive AS link_until,k.status AS sku_status

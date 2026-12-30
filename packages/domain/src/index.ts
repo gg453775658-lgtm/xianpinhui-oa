@@ -45,3 +45,5 @@ export {FEATURE_CONFIGURATION_ROLE_ORDER,normalizeFeatureRoles,exactFeatureObjec
 export {ArrivalPlanningError,ARRIVAL_REJECTION_REASONS,ARRIVAL_REVIEW_RETURN_REASONS,normalizeReviewReturnReason,normalizeArrivalObservation,shanghaiCaptureDay,evaluateReceiptSplitCandidate,evaluateSourceQuotaCandidate,evaluateArrivalRevisionCandidate,type NormalizedArrivalObservation,type LotIdentityCandidate,type ExpiryAtArrival} from './core/receipt-arrival-planning.js';
 
 export {allocateGoodsReceipt,GoodsAllocationError,type GoodsAllocationInput,type GoodsCostBasis} from './core/goods-receipt-allocation.js';
+
+export {planFefoCandidate,FefoCandidateError,FEFO_MAX_LAYERS,type FefoCandidateScope,type FefoCandidateLayer,type FefoCandidateResult} from './core/fefo-candidate.js';

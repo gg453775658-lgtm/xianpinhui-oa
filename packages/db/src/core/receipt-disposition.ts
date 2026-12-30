@@ -5,8 +5,8 @@ import {AuthSessions} from '../session.js';
 import {sql} from '../sql.js';
 import {fromRow,type Attachment} from './evidence-attachment.js';
 import {type EvidenceFixtureStore} from './evidence-storage.js';
-import {d2fail,d2id,d2text,d2n,d2int,d2enum,d2object,d2key,d2moment,d2json,d2page,requireD2Schema,
-  POLICY_SLOTS,requiredSlots,policyCurrent,noLaterThan,readCurrentPolicy,type TrustedD2Moment,type CurrentPolicy,type PolicySlot,type CostBasis,type D2Session,type Row} from './compliance-rule.js';
+import {D2Error,d2fail,d2id,d2text,d2n,d2int,d2enum,d2object,d2key,d2moment,d2json,d2page,requireD2Schema,
+  POLICY_SLOTS,requiredSlots,policyCurrent,noLaterThan,readCurrentPolicy,readApprovedPolicyVersion,type TrustedD2Moment,type CurrentPolicy,type PolicySlot,type CostBasis,type D2Session,type Row} from './compliance-rule.js';
 
 export const DISPOSITION_TARGETS=Object.freeze(['REJECTED','READY_OWNED_QUARANTINE','READY_OWNED_QUALIFIED'] as const);
 export const DISPOSITION_REASONS=Object.freeze(['QUALITY_FAILED','TITLE_NOT_CONFIRMED','SOURCE_OR_POLICY_NOT_ACCEPTABLE','OTHER_REJECTION'] as const);
@@ -212,6 +212,195 @@ export async function revalidateGoodsReceiptSource(tx:Transaction,w:Scope,did:st
   if(rows.length!==1||!po||!noLaterThan(n(po,'po_approval_ms'),now)||n(po,'gross_cents')!==s.gross||n(po,'net_cents')!==s.net||n(po,'tax_cents')!==s.tax)d2fail(422);
   return {d,s,p,q,proof,final,po:{poId:id(po.po_id),poVersion:n(po,'po_content_version'),poLineId:id(po.source_line_id),baseQty:n(po,'base_qty_e3'),captureDay:str(po.capture_day),approvalMs:n(po,'po_approval_ms')},files:[...q.checks.flatMap(c=>c.attachment?[c.attachment]:[]),proof.attachment]};
 }
+/** OA014-B only: genuine sealed historic goods receipt provenance, after
+ * inventory.read in the same transaction. Historical approval identities are
+ * immutable facts, not current employee assignments or a new ownership decision.
+ * The existing OA014-A write revalidation above remains unchanged. */
+export interface PostedInventoryQualitySource {
+  readonly dispositionId:string;readonly approvalVersion:bigint;readonly makerId:string;readonly approverId:string;
+  readonly receiptId:string;readonly contentVersion:bigint;readonly splitId:string;
+  readonly poId:string;readonly poVersion:bigint;readonly poLineId:string;
+  readonly skuId:string;readonly lotId:string;readonly manufacturerId:string;readonly batchNo:string;
+  readonly supplierId:string;readonly baseUnitId:string;readonly baseUnitVersion:bigint;readonly policyVersion:bigint;
+  readonly bucket:'QUALIFIED'|'QUARANTINE';readonly qty:bigint;readonly captureDay:string;
+  readonly productionDate:string;readonly expiryExclusive:string;readonly posted:TrustedD2Moment;
+}
+// At an instant shared by independent tables, millisecond equality does not
+// establish an ordering. A candidate cut is a prefix of this one document's
+// real monotone *revision* sequence; timestamps themselves need not be monotone.
+// SQL reduces the unlimited event history to four compact boundaries per slot.
+type SealUse='SUBMITTED'|'VERIFIED'|'MISSING';
+function firstPossibleCut(r:Row,prior:bigint,use:SealUse,dateValid:boolean,sealedRevision:bigint|null):bigint|null{
+  const last=n(r,'last_revision'),count=n(r,'event_count'),lo=n(r,'required_through'),
+    hi=r.first_future===null?last:n(r,'first_future')-1n,
+    submit=r.submit_revision===null?null:n(r,'submit_revision'),approved=r.approve_revision===null?null:n(r,'approve_revision');
+  if(last<=0n||count!==last||submit===null||lo<0n||hi<0n||lo>last||hi>last)d2fail(503);
+  if(use==='VERIFIED'&&(approved===null||approved!==sealedRevision||!dateValid))d2fail(503);
+  if(lo>hi)return null; // revision/clock disagree: no temporal verdict, never stock shortage.
+  let lower=lo>prior?lo:prior;if(submit>lower)lower=submit; // original reference cannot be DRAFT.
+  if(lower>hi)d2fail(503);
+  if(use==='SUBMITTED')return lower;
+  const stop=[r.revoke_revision,r.new_version_revision].filter(v=>v!==null).map(fieldBigInt)
+    .reduce((v,next)=>next<v?next:v,last+1n);
+  if(use==='VERIFIED'){
+    const k=approved!>lower?approved!:lower;if(k>hi||k>=stop)d2fail(503);return k;
+  }
+  // The all-null sealed result is possible iff there was a non-DRAFT cut
+  // outside the interval where that exact selected version was latest and approved.
+  if(!dateValid||approved===null||lower<approved||lower>=stop)return lower;
+  if(stop<=hi)return stop;
+  d2fail(503);
+}
+export async function revalidatePostedInventoryQuality(tx:Transaction,w:Scope,x:PostedInventoryQualitySource,now:TrustedD2Moment,scopeCurrent:boolean){
+  // A scoped sealed GR's missing immutable source is corruption, not a normal
+  // shortage or a private lookup of another project.
+  let d:Disposition,s:Source;
+  try{d=await disposition(tx,w,x.dispositionId);s=await source(tx,w,d.receiptId,d.contentVersion,d.splitId);}
+  catch(e){if(e instanceof D2Error&&[400,404].includes(e.statusCode)||e instanceof TypeError||e instanceof Error&&['Invalid D2 storage','Invalid immutable receipt source','Invalid disposition lifecycle'].includes(e.message))d2fail(503);throw e;}
+  const final=d.events.at(-1),qevent=event(d,'QUALITY_REVIEWED'),fevent=event(d,'FINANCE_REVIEWED');
+  if(!final||final.operation!=='APPROVED'||d.events.length!==4||!qevent||!fevent||
+      final.version!==x.approvalVersion||final.actorId!==x.approverId||d.makerId!==x.makerId||d.events[0]?.actorId!==d.makerId||d.events[0]?.ms!==d.createdMs||
+      qevent.physicalCheck!==PHYSICAL_CHECK||new Set([d.makerId,qevent.actorId,fevent.actorId,final.actorId]).size!==4||
+      d.events.some((e,i)=>e.version!==BigInt(i+1)||!noLaterThan(e.ms,x.posted)||(i>0&&e.ms<d.events[i-1]!.ms))||
+      d.target!=='READY_OWNED_'+x.bucket||d.policyVersion!==x.policyVersion||d.qty<x.qty||
+      d.receiptId!==x.receiptId||d.contentVersion!==x.contentVersion||d.splitId!==x.splitId||d.skuId!==x.skuId||
+      s.skuId!==x.skuId||s.lotId!==x.lotId||s.supplierId!==x.supplierId||s.baseUnitId!==x.baseUnitId||s.baseUnitVersion!==x.baseUnitVersion||
+      !noLaterThan(s.approvalMs,x.posted)||s.custody<d.qty||s.approvalMs>d.events[0]!.ms)d2fail(503);
+  const po=(await tx.query(sql`SELECT l.po_id,l.po_content_version,l.source_line_id,a.capture_day,a.captured_ms,pe.occurred_ms AS po_approval_ms
+    FROM receipt_arrival_revision_line l JOIN receipt_arrival a ON a.org_id=l.org_id AND a.project_id=l.project_id AND a.id=l.header_id
+    JOIN purchase_order_revision_line p ON p.org_id=l.org_id AND p.project_id=l.project_id AND p.header_id=l.po_id AND p.content_version=l.po_content_version AND p.line_id=l.source_line_id
+    JOIN doc_header h ON h.org_id=p.org_id AND h.project_id=p.project_id AND h.id=p.header_id AND h.status='APPROVED'
+    JOIN purchase_order_event pe ON pe.org_id=h.org_id AND pe.project_id=h.project_id AND pe.header_id=h.id AND pe.header_version=h.version AND pe.content_version=p.content_version AND pe.operation='APPROVE'
+    WHERE l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.header_id=${s.receiptId} AND l.content_version=${s.contentVersion} AND l.line_id=${s.splitId}`));
+  const src=po[0];
+  if(po.length!==1||!src||src.po_id!==x.poId||n(src,'po_content_version')!==x.poVersion||src.source_line_id!==x.poLineId||src.capture_day!==x.captureDay||
+      !noLaterThan(n(src,'po_approval_ms'),x.posted)||!noLaterThan(n(src,'captured_ms'),x.posted)||n(src,'po_approval_ms')>n(src,'captured_ms')||n(src,'captured_ms')>s.approvalMs)d2fail(503);
+  if(s.manufacturerId!==null&&s.manufacturerId!==x.manufacturerId||s.batchNo!==null&&s.batchNo!==x.batchNo||
+      s.productionDate!==null&&s.productionDate!==x.productionDate||s.expiry!==null&&s.expiry!==x.expiryExclusive)d2fail(503);
+  // Read the exact original approved policy, not the live head. Every normal
+  // ineligible outcome still depends on a coherent sealed historical chain.
+  // Later revocation, replacement, expiry or departure cannot rewrite it.
+  let historic:CurrentPolicy,history:string,historyComplete=true;
+  try{
+  const original=await readApprovedPolicyVersion(tx,{orgId:w.orgId,projectId:w.projectId,skuId:s.skuId},x.policyVersion);
+  if(!original||original.version!==x.policyVersion||original.state!=='ACTIVE'||original.approvedMs>d.createdMs||
+      [...d.events.map(e=>e.ms),x.posted.ms].some(ms=>!policyCurrent(original,d2moment(()=>Number(ms)))||original.replacedMs!==null&&original.replacedMs<ms))d2fail(503);
+  historic=original;
+  const slots=requiredSlots(historic),historicalRefs=await tx.query(sql`SELECT rr.slot,rr.record_id,rr.evidence_version,r.id AS bound_record,r.scope_kind,r.type,r.source_supplier_id,r.manufacturer_id,r.sku_id,r.batch_no,r.production_date,
+      ev.version AS bound_version,ev.attachment_id AS version_attachment,ev.maker_id AS version_maker,ev.issued_on,ev.valid_from,ev.end_exclusive,e0.occurred_ms AS version_created_ms,
+      a.id,a.org_id,a.project_id,a.uploader_id,a.object_key,a.sha256,a.byte_length,a.mime,a.created_ms,a.status
+    FROM receipt_disposition_report_ref rr
+    LEFT JOIN evidence_record r ON r.org_id=rr.org_id AND r.project_id=rr.project_id AND r.id=rr.record_id
+    LEFT JOIN evidence_version ev ON ev.org_id=rr.org_id AND ev.project_id=rr.project_id AND ev.record_id=rr.record_id AND ev.version=rr.evidence_version
+    LEFT JOIN evidence_event e0 ON e0.org_id=ev.org_id AND e0.project_id=ev.project_id AND e0.record_id=ev.record_id AND e0.version=ev.version AND e0.revision=ev.created_revision AND e0.operation='VERSION_CREATED'
+    LEFT JOIN attachment a ON a.org_id=ev.org_id AND a.project_id=ev.project_id AND a.id=ev.attachment_id AND a.uploader_id=ev.maker_id
+    WHERE rr.org_id=${w.orgId} AND rr.project_id=${w.projectId} AND rr.disposition_id=${d.id} ORDER BY rr.slot`);
+  const bound=new Map<PolicySlot,{recordId:string;version:bigint;descriptor:Attachment;row:Row}>();
+  for(const r of historicalRefs){
+    const slot=r.slot;
+    if(typeof slot!=='string'||!slots.includes(slot as PolicySlot)||bound.has(slot as PolicySlot)||r.bound_record!==r.record_id||
+        r.bound_version===null||n(r,'bound_version')!==n(r,'evidence_version')||typeof r.id!=='string'||r.id!==r.version_attachment||r.uploader_id!==r.version_maker||
+        r.org_id!==w.orgId||r.project_id!==w.projectId||r.version_created_ms===null||n(r,'created_ms')>n(r,'version_created_ms')||n(r,'version_created_ms')>d.createdMs||r.source_supplier_id!==s.supplierId)d2fail(503);
+    const actualScope=slot==='SUPPLIER_BUSINESS_LICENSE'?r.scope_kind==='SUPPLIER_SUBJECT'&&r.type==='BUSINESS_LICENSE'&&r.manufacturer_id===null&&r.sku_id===null&&r.batch_no===null&&r.production_date===null:
+      slot==='MANUFACTURER_BUSINESS_LICENSE'||slot==='MANUFACTURER_SC_LICENSE'?r.scope_kind==='MANUFACTURER_SUBJECT'&&r.type===(slot==='MANUFACTURER_SC_LICENSE'?'SC_LICENSE':'BUSINESS_LICENSE')&&r.manufacturer_id===s.manufacturerId&&r.sku_id===null&&r.batch_no===null&&r.production_date===null:
+      r.scope_kind==='PRODUCTION_BATCH'&&r.type===(slot==='BATCH_INSPECTION_REPORT'?'INSPECTION_REPORT':'CONFORMITY_CERTIFICATE')&&r.manufacturer_id===s.manufacturerId&&r.sku_id===s.skuId&&r.batch_no===s.batchNo&&r.production_date===s.productionDate;
+    if(!actualScope)d2fail(503);
+    bound.set(slot as PolicySlot,{recordId:id(r.record_id),version:n(r,'evidence_version'),descriptor:fromRow(r),row:r});
+  }
+  const timeline=await tx.query(sql`SELECT rr.slot AS timeline_slot,t.step,COUNT(ev.revision) AS event_count,MAX(ev.revision) AS last_revision,
+      MAX(CASE WHEN ev.occurred_ms<t.at_ms THEN ev.revision ELSE 0 END) AS required_through,
+      MIN(CASE WHEN ev.occurred_ms>t.at_ms THEN ev.revision END) AS first_future,
+      MIN(CASE WHEN ev.version=rr.evidence_version AND ev.operation='SUBMITTED' THEN ev.revision END) AS submit_revision,
+      MIN(CASE WHEN ev.version=rr.evidence_version AND ev.operation='APPROVED' THEN ev.revision END) AS approve_revision,
+      MIN(CASE WHEN ev.version=rr.evidence_version AND ev.operation='REVOKED' THEN ev.revision END) AS revoke_revision,
+      MIN(CASE WHEN ev.version>rr.evidence_version AND ev.operation='VERSION_CREATED' THEN ev.revision END) AS new_version_revision
+    FROM receipt_disposition_report_ref rr LEFT JOIN evidence_event ev ON ev.org_id=rr.org_id AND ev.project_id=rr.project_id AND ev.record_id=rr.record_id
+    CROSS JOIN (SELECT 0 AS step,CAST(${d.createdMs} AS BIGINT) AS at_ms UNION ALL SELECT 1,CAST(${qevent.ms} AS BIGINT)
+      UNION ALL SELECT 2,CAST(${final.ms} AS BIGINT) UNION ALL SELECT 3,CAST(${x.posted.ms} AS BIGINT)) t
+    WHERE rr.org_id=${w.orgId} AND rr.project_id=${w.projectId} AND rr.disposition_id=${d.id}
+    GROUP BY rr.slot,t.step ORDER BY rr.slot,t.step`);
+  if(timeline.length!==bound.size*4)d2fail(503);
+  const lastCut=new Map<PolicySlot,bigint>();
+  const checkCut=(slot:PolicySlot,step:number,use:SealUse,day:string,revision:bigint|null)=>{
+    const ref=bound.get(slot),rows=timeline.filter(r=>r.timeline_slot===slot&&n(r,'step')===BigInt(step));
+    if(!ref||rows.length!==1)d2fail(503);
+    const rr=ref.row,valid=typeof rr.issued_on==='string'&&rr.issued_on<=day&&typeof rr.valid_from==='string'&&rr.valid_from<=day&&typeof rr.end_exclusive==='string'&&rr.end_exclusive>day;
+    const cut=firstPossibleCut(rows[0]!,lastCut.get(slot)??0n,use,valid,revision);
+    if(cut===null)historyComplete=false;else lastCut.set(slot,cut);
+  };
+  for(const slot of bound.keys())checkCut(slot,0,'SUBMITTED','',null);
+  const sealed=await tx.query(sql`SELECT ec.event_version,ec.slot,ec.actor_id,ec.operation,ec.outcome,ec.checked_day,ec.record_id,ec.evidence_version,ec.evidence_revision,ec.attachment_id,ec.uploader_id,
+    ee.revision AS bound_revision,ee.occurred_ms AS evidence_approved_ms
+    FROM receipt_disposition_evidence_check ec
+    LEFT JOIN evidence_event ee ON ee.org_id=ec.org_id AND ee.project_id=ec.project_id AND ee.record_id=ec.record_id AND ee.version=ec.evidence_version AND ee.revision=ec.evidence_revision AND ee.operation='APPROVED' AND ee.after_state='APPROVED'
+    WHERE ec.org_id=${w.orgId} AND ec.project_id=${w.projectId} AND ec.disposition_id=${d.id} ORDER BY ec.event_version,ec.slot`);
+  if(sealed.length!==slots.length*2)d2fail(503);
+  const pair:unknown[]=[];
+  for(const e of [qevent,final]){
+    const dayAtReview=d2moment(()=>Number(e.ms)).day,group=sealed.filter(r=>n(r,'event_version')===e.version);
+    if(group.length!==slots.length)d2fail(503);
+    const normalized:unknown[]=[],missingSlots:PolicySlot[]=[];
+    for(const slot of slots){
+      const matches=group.filter(r=>r.slot===slot),r=matches[0],ref=bound.get(slot);
+      if(matches.length!==1||!r||r.actor_id!==e.actorId||r.operation!==e.operation||r.checked_day!==dayAtReview)d2fail(503);
+      if(r.outcome==='CURRENT_APPROVED_VERIFIED'){
+        if(!ref||r.record_id!==ref.recordId||r.evidence_version===null||n(r,'evidence_version')!==ref.version||r.evidence_revision===null||
+            r.attachment_id!==ref.descriptor.id||r.uploader_id!==ref.descriptor.uploaderId||r.bound_revision===null||n(r,'bound_revision')!==n(r,'evidence_revision')||
+            r.evidence_approved_ms===null||n(ref.row,'version_created_ms')>n(r,'evidence_approved_ms')||n(r,'evidence_approved_ms')>e.ms||
+            typeof ref.row.issued_on!=='string'||ref.row.issued_on>dayAtReview||typeof ref.row.valid_from!=='string'||ref.row.valid_from>dayAtReview||
+            typeof ref.row.end_exclusive!=='string'||ref.row.end_exclusive<=dayAtReview)d2fail(503);
+      }else if(r.outcome==='BATCH_REPORT_MISSING_OR_NOT_CURRENT_APPROVED'){
+        if(x.bucket!=='QUARANTINE'||historic.allowOwnedQuarantine!==true||!slot.startsWith('BATCH_')||
+            [r.record_id,r.evidence_version,r.evidence_revision,r.attachment_id,r.uploader_id,r.bound_revision,r.evidence_approved_ms].some(v=>v!==null))d2fail(503);
+        missingSlots.push(slot);
+      }else d2fail(503);
+      if(ref){
+        const use=r.outcome==='CURRENT_APPROVED_VERIFIED'?'VERIFIED':'MISSING',revision=r.evidence_revision===null?null:n(r,'evidence_revision');
+        checkCut(slot,e===qevent?1:2,use,dayAtReview,revision);
+        if(e===final)checkCut(slot,3,use,x.posted.day,revision);
+      }
+      normalized.push([slot,r.outcome,r.record_id,r.evidence_version===null?null:n(r,'evidence_version'),r.evidence_revision===null?null:n(r,'evidence_revision'),r.attachment_id,r.uploader_id]);
+    }
+    const holdBatch=missingSlots.length>0,holdDays=s.expiry===null||civilDays(s.expiry,dayAtReview)<historic.minimumRemainingDays!;
+    if(e.holdBatch!==holdBatch||e.holdDays!==holdDays||e===final&&(s.expiry===null||civilDays(s.expiry,x.posted.day)<historic.minimumRemainingDays!)!==holdDays||x.bucket==='QUALIFIED'&&(holdBatch||holdDays)||
+        x.bucket==='QUARANTINE'&&(historic.allowOwnedQuarantine!==true||!holdBatch&&!holdDays))d2fail(503);
+    pair.push([normalized,holdBatch,holdDays]);
+  }
+  if(d2json(pair[0])!==d2json(pair[1]))d2fail(503);
+  const proofRows=await tx.query(sql`SELECT t.event_version,t.actor_id,t.operation,t.proof_kind,t.proof_ref,t.attachment_id AS title_attachment,t.uploader_id AS title_uploader,t.cost_basis,t.confirmed,
+    a.id,a.org_id,a.project_id,a.uploader_id,a.object_key,a.sha256,a.byte_length,a.mime,a.created_ms,a.status
+    FROM receipt_disposition_title_proof t LEFT JOIN attachment a ON a.org_id=t.org_id AND a.project_id=t.project_id AND a.id=t.attachment_id AND a.uploader_id=t.uploader_id
+    WHERE t.org_id=${w.orgId} AND t.project_id=${w.projectId} AND t.disposition_id=${d.id}`);
+  const pr=proofRows[0];
+  if(proofRows.length!==1||!pr||n(pr,'event_version')!==fevent.version||pr.actor_id!==fevent.actorId||pr.operation!=='FINANCE_REVIEWED'||
+      !TITLE_PROOF_KINDS.some(k=>k===pr.proof_kind)||typeof pr.proof_ref!=='string'||!pr.proof_ref||pr.cost_basis!==historic.costBasis||n(pr,'confirmed')!==1n||
+      pr.org_id!==w.orgId||pr.project_id!==w.projectId||typeof pr.id!=='string'||pr.id!==pr.title_attachment||pr.uploader_id!==pr.title_uploader||n(pr,'created_ms')>fevent.ms)d2fail(503);
+  const historicalTitle=fromRow(pr);
+  history=d2json([d.id,d.policyVersion,d.events,s.receiptId,s.contentVersion,s.splitId,s.approvalMs,src,historic,historicalRefs,timeline,pair,historicalTitle,pr.proof_kind,pr.proof_ref]);
+  }catch{
+    // No request input or authorization is evaluated inside this block: a malformed
+    // stored UUID/descriptor, missing association or unreadable history is one
+    // verification failure, never a client 400/404 or normal stock shortfall.
+    d2fail(503);
+  }
+  const waiting=(reason:'QUARANTINE'|'EXPIRED'|'REVIEW_REQUIRED')=>({eligible:false as const,reason,history,historyComplete,files:[] as Attachment[],check:null});
+  if(x.bucket==='QUARANTINE')return waiting('QUARANTINE');
+  if(x.expiryExclusive<=now.day)return waiting('EXPIRED');
+  if(!historyComplete||!scopeCurrent||!noLaterThan(x.posted.ms,now)||s.identity!=='IDENTIFIED'||s.manufacturerId===null||s.batchNo===null||s.productionDate===null||s.expiry===null)return waiting('REVIEW_REQUIRED');
+  // Only the same actual currently approved policy and same latest required
+  // evidence identities/versions are eligible. Never peek into a newer draft.
+  let p:CurrentPolicy;
+  try{p=await current(tx,s,x.policyVersion,now);}
+  catch(e){if(e instanceof D2Error&&[404,409,422].includes(e.statusCode))return waiting('REVIEW_REQUIRED');throw e;}
+  const policySignature=(v:CurrentPolicy)=>d2json([v.orgId,v.projectId,v.skuId,v.version,v.requestId,v.decisionId,v.approvedMs,v.state,v.requiredSupplierSubjectTypes,v.requiredManufacturerSubjectTypes,v.requiredBatchTypes,v.minimumRemainingDays,v.validUntilExclusive,v.allowOwnedQuarantine,v.costBasis]);
+  if(policySignature(p)!==policySignature(historic))d2fail(503);
+  try{
+    const q=await quality(tx,d,s,p,now);await previousQuality(tx,d,q);await previousQuality(tx,d,q,'APPROVED');
+    const proof=await title(tx,d,p,null,now);
+    return {eligible:true as const,reason:null,history,historyComplete,files:[...q.checks.flatMap(c=>c.attachment?[c.attachment]:[]),proof.attachment],check:d2json([p,q,proof])};
+  }catch(e){if(e instanceof D2Error&&[404,409,422].includes(e.statusCode))return waiting('REVIEW_REQUIRED');throw e;}
+}
+
 function receipt(did:string,e:DispositionOperation,version:bigint,replayed:boolean):Receipt{return {id:did,event:e,status:state(e),version:version.toString(),replayed};}
 async function replay(tx:Transaction,s:AuthenticatedSubject,c:Command,hash:string):Promise<Ready|null>{
   const w=c.w,r=(await tx.query(sql`SELECT c.disposition_id,c.event_version,c.request_hash FROM receipt_disposition_command c JOIN receipt_disposition_event e
