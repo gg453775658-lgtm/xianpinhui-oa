@@ -38,3 +38,7 @@ test('PostgreSQL actual nonempty 00700 upgrade: existing records and precise OWN
 import {runRegisterSuite,runRegisterUpgrade} from './core/evidence-register-suite.mjs';
 test('PostgreSQL actual 00900 evidence register, independent review and verified version-bound original',async t=>runRegisterSuite(t,await createPostgresFixture(),createPostgresFixture));
 test('PostgreSQL populated 00800 to 00900 preservation and true 8/9 attachment manifest recovery',async t=>runRegisterUpgrade(t,await createPostgresFixture({throughEvidence:true}),createPostgresFixture));
+
+import {runPurchaseSuite,runPurchaseUpgrade} from './core/purchase-order-suite.mjs';
+test('PostgreSQL actual 01000 purchase order immutable plan, exact price/tax and independent review',async t=>runPurchaseSuite(t,await createPostgresFixture()));
+test('PostgreSQL real populated 00900 to 01000 purchase migration, historic evidence/ledger and old six-role sessions',async t=>runPurchaseUpgrade(t,await createPostgresFixture({throughRegister:true}),createPostgresFixture));

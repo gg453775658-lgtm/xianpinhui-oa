@@ -13,3 +13,5 @@ export { executeWarehouseCommand,listOwnedWarehouses,readOwnedWarehouse,listOwne
 export { EvidenceAttachments,buildEvidenceManifest,reconcileEvidenceFixture,restoreEvidenceFixture,type EvidenceSession,type EvidenceManifest } from './core/evidence-attachment.js';
 export { EVIDENCE_LIMIT,EVIDENCE_MIMES,EvidenceError,isEvidenceMime,type EvidenceMime,type EvidenceFixtureStore } from './core/evidence-storage.js';
 export { EvidenceRegister,EVIDENCE_TYPES,EVIDENCE_SCOPES,EVIDENCE_REJECT_REASONS,EVIDENCE_REVOKE_REASONS,type EvidenceRegisterOperation } from './core/evidence-register.js';
+
+export {PurchaseOrders,PurchaseError,PURCHASE_REJECT_REASONS,type PurchaseOperation,type PurchaseSession} from "./core/purchase-order.js";
