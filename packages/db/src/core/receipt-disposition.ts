@@ -225,6 +225,32 @@ export interface PostedInventoryQualitySource {
   readonly bucket:'QUALIFIED'|'QUARANTINE';readonly qty:bigint;readonly captureDay:string;
   readonly productionDate:string;readonly expiryExclusive:string;readonly posted:TrustedD2Moment;
 }
+// At an instant shared by independent tables, millisecond equality does not
+// establish an ordering. A candidate cut is a prefix of this one document's
+// real monotone *revision* sequence; timestamps themselves need not be monotone.
+// SQL reduces the unlimited event history to four compact boundaries per slot.
+type SealUse='SUBMITTED'|'VERIFIED'|'MISSING';
+function firstPossibleCut(r:Row,prior:bigint,use:SealUse,dateValid:boolean,sealedRevision:bigint|null):bigint|null{
+  const last=n(r,'last_revision'),count=n(r,'event_count'),lo=n(r,'required_through'),
+    hi=r.first_future===null?last:n(r,'first_future')-1n,
+    submit=r.submit_revision===null?null:n(r,'submit_revision'),approved=r.approve_revision===null?null:n(r,'approve_revision');
+  if(last<=0n||count!==last||submit===null||lo<0n||hi<0n||lo>last||hi>last)d2fail(503);
+  if(use==='VERIFIED'&&(approved===null||approved!==sealedRevision||!dateValid))d2fail(503);
+  if(lo>hi)return null; // revision/clock disagree: no temporal verdict, never stock shortage.
+  let lower=lo>prior?lo:prior;if(submit>lower)lower=submit; // original reference cannot be DRAFT.
+  if(lower>hi)d2fail(503);
+  if(use==='SUBMITTED')return lower;
+  const stop=[r.revoke_revision,r.new_version_revision].filter(v=>v!==null).map(fieldBigInt)
+    .reduce((v,next)=>next<v?next:v,last+1n);
+  if(use==='VERIFIED'){
+    const k=approved!>lower?approved!:lower;if(k>hi||k>=stop)d2fail(503);return k;
+  }
+  // The all-null sealed result is possible iff there was a non-DRAFT cut
+  // outside the interval where that exact selected version was latest and approved.
+  if(!dateValid||approved===null||lower<approved||lower>=stop)return lower;
+  if(stop<=hi)return stop;
+  d2fail(503);
+}
 export async function revalidatePostedInventoryQuality(tx:Transaction,w:Scope,x:PostedInventoryQualitySource,now:TrustedD2Moment,scopeCurrent:boolean){
   // A scoped sealed GR's missing immutable source is corruption, not a normal
   // shortage or a private lookup of another project.
@@ -254,16 +280,15 @@ export async function revalidatePostedInventoryQuality(tx:Transaction,w:Scope,x:
   // Read the exact original approved policy, not the live head. Every normal
   // ineligible outcome still depends on a coherent sealed historical chain.
   // Later revocation, replacement, expiry or departure cannot rewrite it.
-  let historic:CurrentPolicy,history:string;
+  let historic:CurrentPolicy,history:string,historyComplete=true;
   try{
   const original=await readApprovedPolicyVersion(tx,{orgId:w.orgId,projectId:w.projectId,skuId:s.skuId},x.policyVersion);
   if(!original||original.version!==x.policyVersion||original.state!=='ACTIVE'||original.approvedMs>d.createdMs||
-      d.events.some(e=>!policyCurrent(original,d2moment(()=>Number(e.ms)))))d2fail(503);
+      [...d.events.map(e=>e.ms),x.posted.ms].some(ms=>!policyCurrent(original,d2moment(()=>Number(ms)))||original.replacedMs!==null&&original.replacedMs<ms))d2fail(503);
   historic=original;
   const slots=requiredSlots(historic),historicalRefs=await tx.query(sql`SELECT rr.slot,rr.record_id,rr.evidence_version,r.id AS bound_record,r.scope_kind,r.type,r.source_supplier_id,r.manufacturer_id,r.sku_id,r.batch_no,r.production_date,
       ev.version AS bound_version,ev.attachment_id AS version_attachment,ev.maker_id AS version_maker,ev.issued_on,ev.valid_from,ev.end_exclusive,e0.occurred_ms AS version_created_ms,
-      a.id,a.org_id,a.project_id,a.uploader_id,a.object_key,a.sha256,a.byte_length,a.mime,a.created_ms,a.status,
-      (SELECT z.after_state FROM evidence_event z WHERE z.org_id=ev.org_id AND z.project_id=ev.project_id AND z.record_id=ev.record_id AND z.version=ev.version AND z.occurred_ms<=${d.createdMs} ORDER BY z.revision DESC LIMIT 1) AS state_at_reference
+      a.id,a.org_id,a.project_id,a.uploader_id,a.object_key,a.sha256,a.byte_length,a.mime,a.created_ms,a.status
     FROM receipt_disposition_report_ref rr
     LEFT JOIN evidence_record r ON r.org_id=rr.org_id AND r.project_id=rr.project_id AND r.id=rr.record_id
     LEFT JOIN evidence_version ev ON ev.org_id=rr.org_id AND ev.project_id=rr.project_id AND ev.record_id=rr.record_id AND ev.version=rr.evidence_version
@@ -275,13 +300,35 @@ export async function revalidatePostedInventoryQuality(tx:Transaction,w:Scope,x:
     const slot=r.slot;
     if(typeof slot!=='string'||!slots.includes(slot as PolicySlot)||bound.has(slot as PolicySlot)||r.bound_record!==r.record_id||
         r.bound_version===null||n(r,'bound_version')!==n(r,'evidence_version')||typeof r.id!=='string'||r.id!==r.version_attachment||r.uploader_id!==r.version_maker||
-        r.org_id!==w.orgId||r.project_id!==w.projectId||!['SUBMITTED','APPROVED','REJECTED','REVOKED'].includes(String(r.state_at_reference))||r.version_created_ms===null||n(r,'created_ms')>n(r,'version_created_ms')||n(r,'version_created_ms')>d.createdMs||r.source_supplier_id!==s.supplierId)d2fail(503);
+        r.org_id!==w.orgId||r.project_id!==w.projectId||r.version_created_ms===null||n(r,'created_ms')>n(r,'version_created_ms')||n(r,'version_created_ms')>d.createdMs||r.source_supplier_id!==s.supplierId)d2fail(503);
     const actualScope=slot==='SUPPLIER_BUSINESS_LICENSE'?r.scope_kind==='SUPPLIER_SUBJECT'&&r.type==='BUSINESS_LICENSE'&&r.manufacturer_id===null&&r.sku_id===null&&r.batch_no===null&&r.production_date===null:
       slot==='MANUFACTURER_BUSINESS_LICENSE'||slot==='MANUFACTURER_SC_LICENSE'?r.scope_kind==='MANUFACTURER_SUBJECT'&&r.type===(slot==='MANUFACTURER_SC_LICENSE'?'SC_LICENSE':'BUSINESS_LICENSE')&&r.manufacturer_id===s.manufacturerId&&r.sku_id===null&&r.batch_no===null&&r.production_date===null:
       r.scope_kind==='PRODUCTION_BATCH'&&r.type===(slot==='BATCH_INSPECTION_REPORT'?'INSPECTION_REPORT':'CONFORMITY_CERTIFICATE')&&r.manufacturer_id===s.manufacturerId&&r.sku_id===s.skuId&&r.batch_no===s.batchNo&&r.production_date===s.productionDate;
     if(!actualScope)d2fail(503);
     bound.set(slot as PolicySlot,{recordId:id(r.record_id),version:n(r,'evidence_version'),descriptor:fromRow(r),row:r});
   }
+  const timeline=await tx.query(sql`SELECT rr.slot AS timeline_slot,t.step,COUNT(ev.revision) AS event_count,MAX(ev.revision) AS last_revision,
+      MAX(CASE WHEN ev.occurred_ms<t.at_ms THEN ev.revision ELSE 0 END) AS required_through,
+      MIN(CASE WHEN ev.occurred_ms>t.at_ms THEN ev.revision END) AS first_future,
+      MIN(CASE WHEN ev.version=rr.evidence_version AND ev.operation='SUBMITTED' THEN ev.revision END) AS submit_revision,
+      MIN(CASE WHEN ev.version=rr.evidence_version AND ev.operation='APPROVED' THEN ev.revision END) AS approve_revision,
+      MIN(CASE WHEN ev.version=rr.evidence_version AND ev.operation='REVOKED' THEN ev.revision END) AS revoke_revision,
+      MIN(CASE WHEN ev.version>rr.evidence_version AND ev.operation='VERSION_CREATED' THEN ev.revision END) AS new_version_revision
+    FROM receipt_disposition_report_ref rr LEFT JOIN evidence_event ev ON ev.org_id=rr.org_id AND ev.project_id=rr.project_id AND ev.record_id=rr.record_id
+    CROSS JOIN (SELECT 0 AS step,CAST(${d.createdMs} AS BIGINT) AS at_ms UNION ALL SELECT 1,CAST(${qevent.ms} AS BIGINT)
+      UNION ALL SELECT 2,CAST(${final.ms} AS BIGINT) UNION ALL SELECT 3,CAST(${x.posted.ms} AS BIGINT)) t
+    WHERE rr.org_id=${w.orgId} AND rr.project_id=${w.projectId} AND rr.disposition_id=${d.id}
+    GROUP BY rr.slot,t.step ORDER BY rr.slot,t.step`);
+  if(timeline.length!==bound.size*4)d2fail(503);
+  const lastCut=new Map<PolicySlot,bigint>();
+  const checkCut=(slot:PolicySlot,step:number,use:SealUse,day:string,revision:bigint|null)=>{
+    const ref=bound.get(slot),rows=timeline.filter(r=>r.timeline_slot===slot&&n(r,'step')===BigInt(step));
+    if(!ref||rows.length!==1)d2fail(503);
+    const rr=ref.row,valid=typeof rr.issued_on==='string'&&rr.issued_on<=day&&typeof rr.valid_from==='string'&&rr.valid_from<=day&&typeof rr.end_exclusive==='string'&&rr.end_exclusive>day;
+    const cut=firstPossibleCut(rows[0]!,lastCut.get(slot)??0n,use,valid,revision);
+    if(cut===null)historyComplete=false;else lastCut.set(slot,cut);
+  };
+  for(const slot of bound.keys())checkCut(slot,0,'SUBMITTED','',null);
   const sealed=await tx.query(sql`SELECT ec.event_version,ec.slot,ec.actor_id,ec.operation,ec.outcome,ec.checked_day,ec.record_id,ec.evidence_version,ec.evidence_revision,ec.attachment_id,ec.uploader_id,
     ee.revision AS bound_revision,ee.occurred_ms AS evidence_approved_ms
     FROM receipt_disposition_evidence_check ec
@@ -307,10 +354,15 @@ export async function revalidatePostedInventoryQuality(tx:Transaction,w:Scope,x:
             [r.record_id,r.evidence_version,r.evidence_revision,r.attachment_id,r.uploader_id,r.bound_revision,r.evidence_approved_ms].some(v=>v!==null))d2fail(503);
         missingSlots.push(slot);
       }else d2fail(503);
+      if(ref){
+        const use=r.outcome==='CURRENT_APPROVED_VERIFIED'?'VERIFIED':'MISSING',revision=r.evidence_revision===null?null:n(r,'evidence_revision');
+        checkCut(slot,e===qevent?1:2,use,dayAtReview,revision);
+        if(e===final)checkCut(slot,3,use,x.posted.day,revision);
+      }
       normalized.push([slot,r.outcome,r.record_id,r.evidence_version===null?null:n(r,'evidence_version'),r.evidence_revision===null?null:n(r,'evidence_revision'),r.attachment_id,r.uploader_id]);
     }
     const holdBatch=missingSlots.length>0,holdDays=s.expiry===null||civilDays(s.expiry,dayAtReview)<historic.minimumRemainingDays!;
-    if(e.holdBatch!==holdBatch||e.holdDays!==holdDays||x.bucket==='QUALIFIED'&&(holdBatch||holdDays)||
+    if(e.holdBatch!==holdBatch||e.holdDays!==holdDays||e===final&&(s.expiry===null||civilDays(s.expiry,x.posted.day)<historic.minimumRemainingDays!)!==holdDays||x.bucket==='QUALIFIED'&&(holdBatch||holdDays)||
         x.bucket==='QUARANTINE'&&(historic.allowOwnedQuarantine!==true||!holdBatch&&!holdDays))d2fail(503);
     pair.push([normalized,holdBatch,holdDays]);
   }
@@ -324,17 +376,17 @@ export async function revalidatePostedInventoryQuality(tx:Transaction,w:Scope,x:
       !TITLE_PROOF_KINDS.some(k=>k===pr.proof_kind)||typeof pr.proof_ref!=='string'||!pr.proof_ref||pr.cost_basis!==historic.costBasis||n(pr,'confirmed')!==1n||
       pr.org_id!==w.orgId||pr.project_id!==w.projectId||typeof pr.id!=='string'||pr.id!==pr.title_attachment||pr.uploader_id!==pr.title_uploader||n(pr,'created_ms')>fevent.ms)d2fail(503);
   const historicalTitle=fromRow(pr);
-  history=d2json([d.id,d.policyVersion,d.events,s.receiptId,s.contentVersion,s.splitId,s.approvalMs,src,historic,historicalRefs,pair,historicalTitle,pr.proof_kind,pr.proof_ref]);
+  history=d2json([d.id,d.policyVersion,d.events,s.receiptId,s.contentVersion,s.splitId,s.approvalMs,src,historic,historicalRefs,timeline,pair,historicalTitle,pr.proof_kind,pr.proof_ref]);
   }catch{
     // No request input or authorization is evaluated inside this block: a malformed
     // stored UUID/descriptor, missing association or unreadable history is one
     // verification failure, never a client 400/404 or normal stock shortfall.
     d2fail(503);
   }
-  const waiting=(reason:'QUARANTINE'|'EXPIRED'|'REVIEW_REQUIRED')=>({eligible:false as const,reason,history,files:[] as Attachment[],check:null});
+  const waiting=(reason:'QUARANTINE'|'EXPIRED'|'REVIEW_REQUIRED')=>({eligible:false as const,reason,history,historyComplete,files:[] as Attachment[],check:null});
   if(x.bucket==='QUARANTINE')return waiting('QUARANTINE');
   if(x.expiryExclusive<=now.day)return waiting('EXPIRED');
-  if(!scopeCurrent||!noLaterThan(x.posted.ms,now)||s.identity!=='IDENTIFIED'||s.manufacturerId===null||s.batchNo===null||s.productionDate===null||s.expiry===null)return waiting('REVIEW_REQUIRED');
+  if(!historyComplete||!scopeCurrent||!noLaterThan(x.posted.ms,now)||s.identity!=='IDENTIFIED'||s.manufacturerId===null||s.batchNo===null||s.productionDate===null||s.expiry===null)return waiting('REVIEW_REQUIRED');
   // Only the same actual currently approved policy and same latest required
   // evidence identities/versions are eligible. Never peek into a newer draft.
   let p:CurrentPolicy;
@@ -345,7 +397,7 @@ export async function revalidatePostedInventoryQuality(tx:Transaction,w:Scope,x:
   try{
     const q=await quality(tx,d,s,p,now);await previousQuality(tx,d,q);await previousQuality(tx,d,q,'APPROVED');
     const proof=await title(tx,d,p,null,now);
-    return {eligible:true as const,reason:null,history,files:[...q.checks.flatMap(c=>c.attachment?[c.attachment]:[]),proof.attachment],check:d2json([p,q,proof])};
+    return {eligible:true as const,reason:null,history,historyComplete,files:[...q.checks.flatMap(c=>c.attachment?[c.attachment]:[]),proof.attachment],check:d2json([p,q,proof])};
   }catch(e){if(e instanceof D2Error&&[404,409,422].includes(e.statusCode))return waiting('REVIEW_REQUIRED');throw e;}
 }
 

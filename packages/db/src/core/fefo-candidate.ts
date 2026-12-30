@@ -15,7 +15,7 @@ type WarehouseScope=Scope&{readonly projectKind:'BUSINESS'|'COMMON_POOL';readonl
 type SkuScope=FefoCandidateScope&{readonly active:boolean;readonly scopeFingerprint:string};
 type Reason='QUARANTINE'|'EXPIRED'|'REVIEW_REQUIRED';
 type Layer=PostedInventoryQualitySource&{readonly id:string;readonly postedAt:string};
-type Checked={readonly layer:Layer;readonly eligible:boolean;readonly reason:Reason|null;readonly fingerprint:string;readonly files:readonly Attachment[]};
+type Checked={readonly historyComplete:boolean;readonly layer:Layer;readonly eligible:boolean;readonly reason:Reason|null;readonly fingerprint:string;readonly files:readonly Attachment[]};
 type Plan={readonly request:Request;readonly scope:SkuScope;readonly layers:readonly Checked[];readonly complete:boolean;readonly sampledIds:readonly string[];readonly files:readonly Attachment[];readonly moment:TrustedD2Moment};
 const labels={snapshotOnly:true,notReservation:true,notDispatch:true,noNewPosting:true,customerShelfLifeNotEvaluated:true,notFoodSafetyCertification:true} as const;
 const id=d2id,n=d2n;
@@ -113,9 +113,10 @@ async function inspect(tx:Transaction,w:Scope,req:Request,now:TrustedD2Moment):P
   const layers:Checked[]=[];
   for(const k of ids){
     const layer=await loadLayer(tx,scope,k),current=await revalidatePostedInventoryQuality(tx,w,layer,now,scope.active);
-    layers.push({layer,eligible:current.eligible,reason:current.reason,fingerprint:d2json([current.history,current.check]),files:current.files});
+    layers.push({layer,historyComplete:current.historyComplete,eligible:current.eligible,reason:current.reason,fingerprint:d2json([current.history,current.check]),files:current.files});
   }
-  return {request:req,scope,layers,complete:true,sampledIds:ids,files:uniqueFiles(layers),moment:now};
+  const complete=req.kind==='DETAIL'||layers.every(l=>l.historyComplete);
+  return {request:req,scope,layers,complete,sampledIds:ids,files:complete?uniqueFiles(layers):[],moment:now};
 }
 function comparable(p:Plan){return d2json({...p,moment:{day:p.moment.day}});}
 function shape(tx:Transaction,g:AccessGrant,p:Plan):Readonly<Record<string,unknown>>{

@@ -81,7 +81,7 @@ async function source(C,ep,p,materials,{tag,qty,days=20,target='READY_OWNED_QUAL
 export async function runFefoSuite(t,fixture){
   const {db,evidenceStore:store}=fixture,p=H.plan(),rate=randomBytes(32),tokens={};let authClock=Date.now();
   const svc=AuthSessions.fixture(db,CONFIRM,rate,()=>authClock),fork=fixture.fork(),secondSvc=AuthSessions.fixture(fork,CONFIRM,rate,()=>authClock);
-  let ep,other,C,materials,A,B,E,Q,late,got,added,cap;
+  let ep,other,C,materials,A,B,E,Q,late,got,added,cap,heldProof;
   const proj=p.project.p1,wid=p.warehouse.w1,sku=p.sku.k1,src=postPath(proj,wid),plan=q=>planPath(proj,wid,sku,q),detail=l=>detailPath(proj,wid,l);
   const mini=r=>({channel:'MINI',token:tokens[r+':MINI']});
   t.after(async()=>{try{if(ep)await ep.app.close();if(other)await other.app.close();}finally{await fixture.close();}});
@@ -222,6 +222,7 @@ export async function runFefoSuite(t,fixture){
     H.ok(await C.post('PURCHASER',report.version+'/submit',{expectedRevision:'1'}));
     const held=await disposition(C,a,1000,[...materials.refs,report.ref],materials.title,'READY_OWNED_QUARANTINE');
     const posted=H.ok(await C.post('DUAL',src,cmd(held,1000),u(),'MINI'));
+    heldProof={did:held.id,lid:posted.layerId,record:report.ref.recordId};
     const heldRows=await db.read(sql`SELECT outcome,record_id,evidence_version,evidence_revision,attachment_id,uploader_id FROM receipt_disposition_evidence_check WHERE disposition_id=${held.id} AND slot='BATCH_INSPECTION_REPORT'`);
     assert.equal(heldRows.length,2);assert(heldRows.every(r=>r.outcome==='BATCH_REPORT_MISSING_OR_NOT_CURRENT_APPROVED'&&[r.record_id,r.evidence_version,r.evidence_revision,r.attachment_id,r.uploader_id].every(v=>v===null)));
     for(const step of [0,1,2]){
@@ -303,6 +304,64 @@ export async function runFefoSuite(t,fixture){
       await H.expect(C.get('WAREHOUSE',detail(got.A.layerId)),503);await H.expect(C.get('WAREHOUSE',plan(1),'MINI'),503);
     });
     assert.deepEqual(await snapshot(db),stableBefore);
+  });
+  await t.test('[示例] R3 replay actual 09 revision cuts/013 replacements before, equal, and after D2 and GR; broken clock never a shortage',async()=>{
+    // Actual document mutations, events, decisions and attachments already exist.
+    // This adapter moves only the clock boundary used by the real SQL SELECT in
+    // the same isolated transaction. It never substitutes manufactured event rows.
+    async function atCuts(did,step,stamp,work){
+      const orig=db.transaction;let hit=0;
+      try{db.transaction=function(fn){return orig.call(this,tx=>{const oq=tx.query;tx.query=function(st){
+        if(st.sqlite.startsWith('SELECT rr.slot AS timeline_slot')&&st.values.includes(did)){
+          hit++;const values=st.values.map((v,i)=>i>=step&&i<4?stamp:v);return oq.call(this,{...st,values});
+        }return oq.call(this,st);
+      };return fn(tx);});};await work();assert(hit>0);}finally{db.transaction=orig;}
+    }
+    async function getTime(record,op,version){const rr=await db.read(sql`SELECT occurred_ms FROM evidence_event WHERE record_id=${record} AND operation=${op} AND version=${version}`);assert.equal(rr.length,1);return n(rr[0].occurred_ms);}
+    const private503=async role=>{const response=await H.expect(role,503);safe(response.data);assert(!Object.hasOwn(response.data,'allocations'));};
+    const before=await snapshot(db);
+    for(const [obj,lid,op,ver] of [[B,got.B.layerId,'VERSION_CREATED',2n],[E,got.E.layerId,'REVOKED',1n]]){
+      const stamp=await getTime(obj.report.ref.recordId,op,ver);
+      for(const step of [1,2,3]){ // quality, final, independent actual receipt posting
+        for(const offset of [-1n,0n])await atCuts(obj.d.id,step,stamp+offset,async()=>{
+          const out=H.ok(await C.get('WAREHOUSE',detail(lid),'MINI'));assert.equal(out.reason,'REVIEW_REQUIRED');safe(out);
+        });
+        await atCuts(obj.d.id,step,stamp+1n,async()=>{await private503(C.get('WAREHOUSE',detail(lid)));await private503(C.get('WAREHOUSE',plan(1),'MINI'));});
+      }
+    }
+    // Same actual all-null historical slot, same scoped ref, genuinely SUBMITTED,
+    // subsequently APPROVED then REVOKED. Equal milliseconds allow the known
+    // original receipt sequence; an unambiguously approved window cannot be null.
+    const ap=await getTime(heldProof.record,'APPROVED',1n),rev=await getTime(heldProof.record,'REVOKED',1n);
+    assert(rev>ap+1n);
+    for(const tms of [ap-1n,ap,rev,rev+1n])await atCuts(heldProof.did,1,tms,async()=>assert.equal(H.ok(await C.get('WAREHOUSE',detail(heldProof.lid))).reason,'QUARANTINE'));
+    for(const step of [1,2,3])await atCuts(heldProof.did,step,ap+1n,async()=>{await private503(C.get('WAREHOUSE',detail(heldProof.lid)));await private503(C.get('WAREHOUSE',plan(1)));});
+    // The genuinely approved successor policy is unchanged in the fixture. Replay
+    // its observed decision timestamp at the boundary of the immutable true GR.
+    const gr=(await db.read(sql`SELECT posted_ms FROM goods_receipt WHERE layer_id=${got.A.layerId}`))[0],posted=n(gr.posted_ms);
+    for(const delta of [-1n,0n,1n]){
+      const orig=db.transaction;let hit=0;
+      try{db.transaction=function(fn){return orig.call(this,tx=>{const q=tx.query;tx.query=async function(st){
+        const rows=await q.call(this,st);if(st.sqlite.startsWith('SELECT q.*,v.version AS approved_version')&&st.values.includes(sku)){
+          assert(rows.length===1&&rows[0].replaced_ms!==null);hit++;return rows.map(r=>({...r,replaced_ms:posted+delta}));
+        }return rows;
+      };return fn(tx);});};if(delta<0n)await private503(C.get('WAREHOUSE',detail(got.A.layerId)));
+      else assert.equal(H.ok(await C.get('WAREHOUSE',detail(got.A.layerId))).reason,'REVIEW_REQUIRED');assert(hit>0);}finally{db.transaction=orig;}
+    }
+    assert.deepEqual(await snapshot(db),before);
+    // Real 009 writer timestamps at Date.now(), not an HTTP timestamp. In this
+    // isolated test only, a later revision of B/2 is genuinely submitted after
+    // its draft but stamped before the historical quality event. No timestamp
+    // can order these cross-table records consistently at the old Q boundary.
+    const q=(await db.read(sql`SELECT occurred_ms FROM receipt_disposition_event WHERE disposition_id=${B.d.id} AND operation='QUALITY_REVIEWED'`))[0];
+    const originalClock=Date.now;
+    try{Date.now=()=>Number(n(q.occurred_ms)-1n);H.ok(await C.post('PURCHASER',B.report.url+'/versions/2/submit',{expectedRevision:'4'}));}finally{Date.now=originalClock;}
+    const frozen=await snapshot(db),proto=Object.getPrototypeOf(store),readVerified=proto.readVerified;let reads=0;
+    try{proto.readVerified=async function(...args){if(this===store)reads++;return readVerified.apply(this,args);};
+      assert.equal(H.ok(await C.get('WAREHOUSE',detail(got.B.layerId))).reason,'REVIEW_REQUIRED');
+      const out=H.ok(await C.get('WAREHOUSE',plan(1),'MINI'));assert.equal(out.status,'INCOMPLETE');assert.deepEqual(out.allocations,[]);assert.equal(out.allocatedBaseQtyE3,null);assert.equal(out.shortageBaseQtyE3,null);safe(out);
+      assert.equal(reads,0);assert.deepEqual(await snapshot(db),frozen);
+    }finally{proto.readVerified=readVerified;}
   });
 }
 export async function runFefoUpgrade(t,fixture,createFixture){
