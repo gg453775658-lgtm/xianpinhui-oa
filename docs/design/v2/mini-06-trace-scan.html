@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · 独立扫码查批追溯 (375px) [示例] - 鲜品荟 OA 核心区 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 独立扫码查批追溯原型]</strong>
+      覆盖本仓批次实际厂家、证照与报告复核、生产日与有效期、禁发状态及<strong>相机受限后手工输入降级</strong>；追溯流向仅返回当前员工<strong>授权切片</strong>（脱敏成本与非授权客户），全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: core / OA-014 + OA-020 (mini-06)</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>v2 小程序补稿 (375px)：</strong>
+      <a href="./mini-00-nav-roles.html">M0 六角色导航</a> ·
+      <a href="./mini-05-login.html">M5 员工登录(core)</a> ·
+      <a href="./mini-06-trace-scan.html" class="fw-700">[M6 扫码追溯(core)]</a> ·
+      <a href="./mini-16-sign-reject.html">M16 基础签拒(core)</a> ·
+      <a href="./mini-07-picking-weigh.html">M7 分拣称重</a> ·
+      <a href="./mini-08-driver-tasks.html">M8 司机任务</a> ·
+      <a href="./mini-09-proxy-order.html">M9 便携代录</a>
+      <span class="text-muted">|</span>
+      <strong>桌面端对照：</strong>
+      <a href="../design-v1/web-03-batch-stock.html">web-03 仓库批次库存(FEFO)</a>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px 扫码查批视口">
+      <div class="wx-statusbar">
+        <span>10:06</span>
+        <span>4G · 89%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">&lt; 扫码查批与食安追溯 [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 状态示例 1：拒绝相机权限后平滑降级手工输入 -->
+        <div class="alert-bar alert-warn" style="padding:8px 10px;font-size:var(--text-xs);flex-direction:column;gap:5px;">
+          <div>
+            <strong>[状态示例 1：相机权限被拒降级 · 手工输入模式已激活]</strong><br>
+            检测到微信相机授权被拒绝（或冷库低温镜头起雾无法识别条码），已自动切换为<strong>手工输入真实厂家批号 / 箱码 / 送货单号</strong>精确查询，不中断现场食安核验 <span class="demo-tag">[示例]</span>。
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-xs">前往设置重开相机扫码</button>
+            <span class="badge badge-info">当前作用域：江南主仓 (WH-NN-01)</span>
+          </div>
+        </div>
+
+        <!-- 手工输入批号 / 扫码检索栏 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>批次条码 / 原厂喷码检索</span>
+            <span class="badge badge-quarantine">不开放外部匿名扫码</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <input class="input mono" type="text" value="LOT-20261227-M2 [示例]" aria-label="输入批号或箱码">
+            <button type="button" class="btn btn-primary" style="flex-shrink:0;">查批追溯</button>
+          </div>
+          <div class="field-hint" style="margin-top:4px;">
+            支持查：厂家原批号、内部分拣箱码 <span class="mono">BOX-*</span>、正式送货单号 <span class="mono">DLV-*</span>
+          </div>
+        </div>
+
+        <!-- 状态示例 2：隔离禁发态 (Quarantine & 禁发红线卡片) -->
+        <div class="wx-card" style="border-left:4px solid var(--color-quarantine-border);background:var(--color-bg-surface);">
+          <div class="wx-card-title">
+            <span>[示例] 冷鲜猪后腿肉 10kg/箱</span>
+            <span class="badge badge-quarantine">状态示例 2：隔离禁发</span>
+          </div>
+          <div class="alert-bar alert-danger" style="padding:6px 8px;font-size:var(--text-xs);margin-bottom:8px;">
+            <div>
+              <strong>[禁发硬阻断状态 · 不可出库/不可分拣]</strong> 该批检疫报告处于「已上传·待质控复核」，锁入 <span class="mono">QUARANTINE</span> 隔离桶；任何扫码出库或配送装箱均返回 <strong>422 硬拦截</strong>（含老板无特批）。
+            </div>
+          </div>
+
+          <div class="wx-kv">
+            <span class="k">真实厂家批号 / SKU</span>
+            <span class="v mono fw-700">LOT-20261227-M2 | SKU-PRK-005</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">本仓分配货位 / 实物量</span>
+            <span class="v mono">江南主仓 冷藏隔离位 Q-03 · <strong>30.000 箱</strong></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">可售未锁量 / 质量桶</span>
+            <span class="v mono text-danger">0.000 箱 (QUARANTINE 锁止)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">实际生产厂家</span>
+            <span class="v">[示例] 南宁宏达肉联加工厂</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">厂家证照校验</span>
+            <span class="v"><span class="badge badge-ok">SC1044501... 有效期内 [示例]</span></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">批次检测报告复核</span>
+            <span class="v"><span class="badge badge-quarantine">RPT-1229-08 已上传·待复核</span></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">生产日期 / 进货日期</span>
+            <span class="v mono">2026-12-27 / 2026-12-29</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">包装有效至 (截止时刻)</span>
+            <span class="v mono text-warn">2027-01-10 (截止 01-11 00:00 · 剩12天)</span>
+          </div>
+        </div>
+
+        <!-- 追溯授权切片（对照合格批次流向 + 严格脱敏非授权字段） -->
+        <div class="wx-card" style="border-left:4px solid var(--color-ok-border);">
+          <div class="wx-card-title">
+            <span>正反向追溯链（仅显示当前角色授权切片）</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div style="font-size:var(--text-xs);color:var(--color-text-muted);margin-bottom:6px;">
+            以下同时展示已复核合格批 <span class="mono">GOLD-LOT-B [示例]</span> 在「李仓 (仅江南主仓)」视角下的受控追溯切片：
+          </div>
+          <div class="wx-kv">
+            <span class="k">上游验收单 / 生产厂家</span>
+            <span class="v mono">GRN-202612-012 | [示例] 桂南乳业(报告已核)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">渠道供应商 / 采购单价</span>
+            <span class="v"><span class="badge badge-quarantine">DTO已脱敏 (仓库/业务不可见进价)</span></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">本仓已发出向 #1</span>
+            <span class="v mono">DLV-202612-051 · 项目甲 2.000 件 (在途)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">跨仓调拨 / 他项目去向</span>
+            <span class="v text-muted">另 6.000 件属 [非授权仓/他项目切片已隐藏]</span>
+          </div>
+        </div>
+
+        <!-- 状态示例 3：越仓/越权拒绝 (Rejected 403) -->
+        <div class="alert-bar alert-danger" style="padding:7px 10px;font-size:var(--text-xs);">
+          <div>
+            <strong>[状态示例 3：越仓查询拒绝 · HTTP 403]</strong>
+            扫描批号 <span class="mono">LOT-WX-202612-09 [示例]</span> 仅存于「五象分仓」，当前账号未获该仓授权，服务端拒绝返回库存与流向详情。
+          </div>
+        </div>
+
+        <!-- 状态示例 4：空状态 (Empty 未查到批号) -->
+        <div class="empty-state" style="padding:10px;font-size:var(--text-xs);">
+          <strong>[状态示例 4：空状态 Empty] 未命中批次 LOT-9999-NONE [示例]</strong>
+          江南主仓台账无此批号记录；请核对包装原厂喷码，严禁手工编造批号顶替。
+        </div>
+
+        <!-- 状态示例 5：食安过期红对照提示卡 (Expired Hard Block) -->
+        <div class="wx-card" style="background:var(--color-danger-bg);border:1px solid var(--color-danger-border);">
+          <div class="wx-card-title" style="color:var(--color-danger-text);margin-bottom:4px;">
+            <span>[状态示例 5：过期禁发态 · Expired]</span>
+            <span class="badge badge-danger">逾截止时刻锁死</span>
+          </div>
+          <div style="font-size:var(--text-xs);color:var(--color-danger-text);line-height:1.45;">
+            同仓巡检批次 <span class="mono fw-700">LOT-20261210-E9 [示例]</span>（巴氏鲜牛奶 16.000 盒）已逾受控截止时刻 <span class="mono">exclusive_cutoff</span> 2 天，出库与配送分拣双端永久锁死，仅允许走报损审批流程。
+          </div>
+        </div>
+      </div>
+
+      <nav class="wx-tabbar">
+        <a href="../design-v1/mini-01-home.html"><span>○</span><span>工作台</span></a>
+        <a href="../design-v1/mini-02-receipt-photo.html"><span>○</span><span>验收拍照</span></a>
+        <a href="./mini-06-trace-scan.html" class="active"><span>●</span><span>扫码查批</span></a>
+        <a href="./mini-16-sign-reject.html"><span>○</span><span>基础签拒</span></a>
+      </nav>
+    </div>
+
+    <!-- 每页必含：底部交互注释与角色字段权限差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-06-trace-scan 独立扫码查批追溯 · 375px）</span>
+        <span class="mono">对应清单：core / OA-014 + OA-020 · 食安双向追溯与授权切片</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 关键操作与食安追溯红线：</strong>
+          <ul>
+            <li><strong>补齐 v1 独立查批缺稿：</strong>不与出库过账动作耦合，支持仓库巡检、质控复核、业务员现场答疑时独立扫码或手工输码查阅批次合规档案，且即使未启用「配送中心 / 智能工具」亦可完整运行。</li>
+            <li><strong>相机拒绝平滑降级：</strong>当用户拒绝摄像头授权或冷库扫码失败时，首屏直接保留手工批号/箱码检索框，绝不白屏卡死；同时<strong>严禁开放未登录外部人员匿名扫码</strong>。</li>
+            <li><strong>禁发状态一眼可辨：</strong>明确区分「合格绿（主体证有效 + 报告已复核通过 + 未过期）」、「临期黄（低于全局或目标客户门槛转限发/禁发）」、「隔离灰（缺报告/报告已传待复核/销退待检）」与「过期红（逾受控截止时刻）」。</li>
+            <li><strong>本页可见状态实例（4 项）：</strong><strong>【相机拒绝降级手工输入】</strong>、<strong>【隔离禁发态 Quarantine】</strong>、<strong>【越仓访问拒绝 403】</strong>、<strong>【无匹配批号空状态 Empty】</strong>。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>扫码查批可查阅的授权切片范围</th>
+                <th>必须隐藏 / 脱敏字段（防串货泄密与成本保护）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>仓库</strong></td>
+                <td>仅限<strong>已授权仓库</strong>内批次：货位、数量、实际生产厂家、厂家证照与报告复核状态、生产日/有效至、本仓关联送货单号</td>
+                <td><strong>隐藏上游贸易供应商与采购成本单价 <code>price_e4</code></strong>、隐藏对客销售价与毛利、403 拒绝查询未授权分仓批次</td>
+              </tr>
+              <tr>
+                <td><strong>业务员</strong></td>
+                <td>仅限<strong>本人授权项目</strong>已配批/已发运关联批次的食安合规信息（实际厂家、生产日、效期、已复核报告编号）</td>
+                <td><strong>隐藏上游供应商名称、全部采购成本与毛利</strong>；隐藏同一批次发往其他未授权项目/他客户的去向切片与客户电话</td>
+              </tr>
+              <tr>
+                <td><strong>采购</strong></td>
+                <td>本人经手采购入库批次、供应商交货验收差异、缺失/待复核检测报告状态（便于及时补传）</td>
+                <td><strong>隐藏下游全客户销售报价与非授权客户去向明细</strong></td>
+              </tr>
+              <tr>
+                <td><strong>财务 / 老板</strong></td>
+                <td>可查全公司跨仓完整「供应商/厂家 → 验收成本层 → 出库送货单 → 实签客户」双向追溯链</td>
+                <td>只读审计追溯；<strong>老板同样无任何特批按钮可将隔离/过期批次强改放行</strong></td>
+              </tr>
+              <tr>
+                <td><strong>司机 / 外部匿名</strong></td>
+                <td>司机仅在配送任务内核对本人当次箱码（无全库查批权）；外部匿名无登录态</td>
+                <td>401 / 403 默认拒绝访问独立库存批次追溯台账</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>批次食安状态分级</th>
+                <th>判定条件（服务端实时事务校验）</th>
+                <th>扫码查批徽章与出库/分拣联动动作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge badge-ok">合格可发</span></td>
+                <td>生产厂家证照有效 + 批次报告「已复核通过」+ 未过期且满足客户剩余天数门槛</td>
+                <td>允许按 FEFO 顺序推荐出库与配送分拣装箱 [示例]</td>
+              </tr>
+              <tr>
+                <td><span class="badge badge-quarantine">隔离禁发</span></td>
+                <td>缺检测报告、报告仅上传待复核、批号生产日冲突、配送拒收退回待复检</td>
+                <td>锁入 <code>QUARANTINE</code> 桶，任何出库/绑箱一律 422 阻断</td>
+              </tr>
+              <tr>
+                <td><span class="badge badge-danger">过期/不足门槛禁发</span></td>
+                <td>已达 <code>exclusive_cutoff</code> 或剩余保质期低于目标项目合同要求（如 &lt;30 天）</td>
+                <td>422 硬阻断，全系统无任何角色（含老板）可特批放行</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

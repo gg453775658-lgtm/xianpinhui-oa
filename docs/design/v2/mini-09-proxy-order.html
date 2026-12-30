@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · 业务员便携代客录单简化草稿 (375px) [示例] - 鲜品荟 OA 配送中心 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+  <style>
+    .wx-tabbar-3 { grid-template-columns: repeat(3, 1fr); }
+  </style>
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 业务员便携代客录单简化草稿原型]</strong>
+      <strong>仅限内部授权员工使用，绝不开放外部客户自助商城</strong>；支持快速商品检索、客户项目选择、价格规则与单位预览、<strong>弱网重复草稿自动复用</strong>，提交后进入统一待复核草稿池。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: delivery / OA-015A + OA-020 (mini-09)</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>v2 小程序补稿 (375px)：</strong>
+      <a href="./mini-00-nav-roles.html">M0 六角色导航</a> ·
+      <a href="./mini-05-login.html">M5 员工登录</a> ·
+      <a href="./mini-06-trace-scan.html">M6 扫码追溯</a> ·
+      <a href="./mini-16-sign-reject.html">M16 基础签拒</a> ·
+      <a href="./mini-07-picking-weigh.html">M7 分拣称重</a> ·
+      <a href="./mini-08-driver-tasks.html">M8 司机任务</a> ·
+      <a href="./mini-09-proxy-order.html" class="fw-700">[M9 便携代录(delivery)]</a>
+      <span class="text-muted">|</span>
+      <strong>桌面端对照：</strong>
+      <a href="./web-08-proxy-order.html">web-08 代客录单中心</a> ·
+      <a href="./web-07-price-rules.html">web-07 价格规则</a>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px 便携代录视口">
+      <div class="wx-statusbar">
+        <span>16:32</span>
+        <span>4G弱网 · 86%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">&lt; 便携代客录单 (内部草稿) [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 内部员工身份与非商城声明条 -->
+        <div class="wx-card" style="background:var(--color-brand-950);color:var(--color-text-inverse);">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>陈业务 <span class="demo-tag">[示例]</span> · 内部业务员</strong>
+            <span class="badge badge-info">仅内部代录·非外客商城</span>
+          </div>
+          <div style="font-size:var(--text-xs);color:var(--color-border-default);margin-top:4px;line-height:1.45;">
+            获权项目：[示例] 项目甲 (PRJ-2026-A · 南宁市第一中学)<br>
+            <span style="color:var(--color-warn-bg);">移动端仅做简化草稿录入；复杂公式/阶梯调价与冲突裁决固定在 Web-07/08</span>
+          </div>
+        </div>
+
+        <!-- 状态示例 1：弱网重复草稿自动复用 (Weak Network & Duplicate Reuse) -->
+        <div class="alert-bar alert-warn" style="padding:7px 10px;font-size:var(--text-xs);">
+          <div>
+            <strong>[状态示例 1：弱网重复提交自动复用草稿 · Duplicate Reuse]</strong><br>
+            网络抖动重传命中同一幂等草稿键 <span class="mono">idem_m09_1231_09</span>（源单号 <span class="mono">EXT-FAX-019</span>），已自动关联并复用既有待审草稿 <span class="mono fw-700">SO-DFT-202612-095 [示例]</span>，未重复新建第二张订单。
+          </div>
+        </div>
+
+        <!-- 状态示例 2：越项目拒绝 403 & 价格冲突待复核警示 -->
+        <div class="alert-bar alert-danger" style="padding:7px 10px;font-size:var(--text-xs);">
+          <div>
+            <strong>[状态示例 2：越权拒绝 403 &amp; 价格冲突待复核]</strong><br>
+            1) 禁止选择未授权「项目乙」或 <span class="mono">COMMON_POOL</span> 公共池对客开单（硬拒绝 403）；2) 明细含 1 项价格规则重叠冲突，仅可存为<strong>待复核草稿</strong>，审核消解前禁转拣货 <span class="demo-tag">[示例]</span>。
+          </div>
+        </div>
+
+        <!-- 客户项目与交付单头选择 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>一、客户项目与交付单头</span>
+            <span class="badge badge-info">草稿 SO-DFT-095</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div class="field">
+              <label class="req" style="font-size:var(--text-xs);">获权业务项目 / 客户收货点</label>
+              <select class="input">
+                <option>[示例] PRJ-2026-A · 南宁市第一中学 (第一食堂)</option>
+                <option disabled>[403 无权限] PRJ-2026-B · 某机关团餐项目</option>
+                <option disabled>[禁止对客] COMMON_POOL · 公共备货池</option>
+              </select>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <div class="field">
+                <label class="req" style="font-size:var(--text-xs);">期望配送日期</label>
+                <input class="input mono" type="text" value="2026-12-31">
+              </div>
+              <div class="field">
+                <label style="font-size:var(--text-xs);">客户源单号 (防重锚点)</label>
+                <input class="input mono" type="text" value="EXT-FAX-019 [示例]">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 快速商品检索与只读常购候选引用 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>二、快速商品检索 (授权标准 SKU)</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:6px;">
+            <input class="input" type="text" value="大豆油 / 珍珠米 / 后腿肉 [示例]" aria-label="检索授权商品">
+            <button type="button" class="btn btn-xs btn-primary" style="flex-shrink:0;">快搜添加</button>
+          </div>
+          <!-- 状态示例 3：智能常购候选未启用/空切片时的优雅空状态说明 -->
+          <div class="empty-state" style="padding:7px 8px;font-size:var(--text-xs);text-align:left;">
+            <strong>[状态示例 3：常购候选只读空态 Empty / 模块解耦]</strong>
+            本页不独立建档常购清单；仅在「智能工具 · 常购候选 (web-21)」启用且获权时只读展示快捷标签（当前该客户无已启用候选，使用上方标准 SKU 快搜即可） <span class="demo-tag">[示例]</span>。
+          </div>
+        </div>
+
+        <!-- 已选商品明细、价格规则优先级与单位换算预览 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>三、代录明细与价格规则/单位预览</span>
+            <span class="badge badge-quarantine">采购底价已脱敏</span>
+          </div>
+
+          <!-- 商品行 1：命中合同锁价 -->
+          <div style="padding:6px 0;border-bottom:1px dashed var(--color-border-subtle);font-size:var(--text-xs);">
+            <div style="display:flex;justify-content:space-between;font-weight:700;">
+              <span>1) [示例] 一级大豆油 20L/桶</span>
+              <span class="badge badge-ok">合同优先价 v2</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;margin-top:3px;color:var(--color-text-secondary);" class="mono">
+              <span>单位: 桶 (1:1.000) | ¥104.5000</span>
+              <span>数量: <strong>10.000 桶</strong> = ¥1,045.00</span>
+            </div>
+          </div>
+
+          <!-- 商品行 2：命中客户分级价 -->
+          <div style="padding:6px 0;border-bottom:1px dashed var(--color-border-subtle);font-size:var(--text-xs);">
+            <div style="display:flex;justify-content:space-between;font-weight:700;">
+              <span>2) [示例] 东北珍珠米 25kg/袋</span>
+              <span class="badge badge-info">A级食堂分级价</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;margin-top:3px;color:var(--color-text-secondary);" class="mono">
+              <span>单位: 袋 (1:1.000) | ¥118.0000</span>
+              <span>数量: <strong>20.000 袋</strong> = ¥2,360.00</span>
+            </div>
+          </div>
+
+          <!-- 商品行 3：价格冲突 / 临改价需重审批 -->
+          <div style="padding:6px 0;font-size:var(--text-xs);background:var(--color-warn-bg);margin:4px -6px 0;padding-left:6px;padding-right:6px;border-radius:var(--radius-xs);">
+            <div style="display:flex;justify-content:space-between;font-weight:700;color:var(--color-warn-text);">
+              <span>3) [示例] 冷鲜猪后腿肉 10kg/箱</span>
+              <span class="badge badge-warn">价格冲突·待Web核</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;margin-top:3px;color:var(--color-warn-text);" class="mono">
+              <span>拟报: ¥208.0000/箱 (改价必审)</span>
+              <span>数量: <strong>5.000 箱</strong> = ¥1,040.00</span>
+            </div>
+          </div>
+
+          <div class="wx-kv" style="margin-top:6px;border-top:1px solid var(--color-border-default);padding-top:6px;">
+            <span class="k">草稿预览含税合计 (整数分重算)</span>
+            <span class="v mono fw-700">¥4,445.00 [示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">上游采购成本 / 预计毛利率</span>
+            <span class="v"><span class="badge badge-quarantine">业务员DTO物理脱敏</span></span>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;">
+          <button type="button" class="btn">本地弱网暂存</button>
+          <button type="button" class="btn btn-primary">提交待复核草稿 (不直接发货)</button>
+        </div>
+
+        <div style="background:var(--color-bg-subtle);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:7px 9px;font-size:var(--text-xs);color:var(--color-text-secondary);line-height:1.45;">
+          <strong>草稿生命周期提示：</strong>提交成功后生成待复核草稿号 <span class="mono">SO-DFT-202612-095 [示例]</span>，需经桌面端审批通过后方可汇入采购缺口看板 (<span class="mono">web-09</span>) 与仓库分拣任务 (<span class="mono">web-10</span>)。
+        </div>
+      </div>
+
+      <nav class="wx-tabbar wx-tabbar-3">
+        <a href="./mini-09-proxy-order.html" class="active"><span>●</span><span>便携代录</span></a>
+        <a href="./mini-16-sign-reject.html"><span>○</span><span>送货签拒</span></a>
+        <a href="../design-v1/mini-04-project.html"><span>○</span><span>项目应收</span></a>
+      </nav>
+    </div>
+
+    <!-- 每页必含：底部交互注释与角色字段权限差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-09-proxy-order 业务员便携代录简化草稿 · 375px）</span>
+        <span class="mono">对应清单：delivery / OA-015A + OA-020 · 内部代录与价格预览</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 便携代录职责边界与防错规则：</strong>
+          <ul>
+            <li><strong>仅内部员工代录（非外客商城）：</strong>本入口严格校验内部员工会话令牌与项目授权切片，不提供任何面向外部客户的公开分享下单链接、优惠券或在线支付入口。</li>
+            <li><strong>桌面全功能 vs 移动精简分工：</strong>手机端仅负责拜访食堂现场时快速选项目、检索授权标准 SKU、按「合同价 &gt; 分级价 &gt; 基础价」只读预览单价与换算单位并生成<strong>待复核订单草稿</strong>；若遇有效期内多条价格冲突、未配置价格或手工改价，强制标记回桌面 <a href="./web-07-price-rules.html">web-07</a> / <a href="./web-08-proxy-order.html">web-08</a> 由财务/主管复核审批，草稿态不扣库存、不直接生采购单、不记 AR。</li>
+            <li><strong>弱网重复草稿复用：</strong>按 <code>(customer_id, project_id, source_doc_no / client_idempotency_key)</code> 防重；弱网连续点击或断线重连自动返回原草稿编号，避免同一客户传真被录成两张配送单。</li>
+            <li><strong>本页可见状态实例（3+ 项）：</strong><strong>【弱网重复提交复用既有草稿 Duplicate】</strong>、<strong>【未授权项目 403 拒绝 &amp; 价格冲突待复核阻断】</strong>、<strong>【智能常购候选未启用时的解耦空状态 Empty】</strong>。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>便携代录页操作权限与可见字段</th>
+                <th>必须隐藏 / 拒绝项</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>业务员</strong></td>
+                <td>仅可为<strong>本人已授权项目</strong>客户录入简化订单草稿、预览该项目生效销售单价与计量单位、查看草稿待审进度</td>
+                <td><strong>严禁跨项目录单（403）</strong>；<strong>全链路隐藏采购进货成本单价、库存批次成本层及订单毛利</strong>；无权自审本人改价单</td>
+              </tr>
+              <tr>
+                <td><strong>专项录单员</strong></td>
+                <td>可在授权项目池内代录草稿或将 AI 人工确认结果转入同一待审草稿池</td>
+                <td>无审批放行权、无财务项目利润查阅权、<strong>无任何采购成本字段</strong></td>
+              </tr>
+              <tr>
+                <td><strong>财务 / 老板</strong></td>
+                <td>在桌面 Web 端审批异常改价与价格规则冲突（移动端不承载复杂价格公式编辑）</td>
+                <td>严格执行制审分离（若老板本人代录草稿，亦须另一授权财务/复核人审批）</td>
+              </tr>
+              <tr>
+                <td><strong>采购 / 仓库 / 司机</strong></td>
+                <td>默认无对客销售代录开单权限（采购仅在 web-09 看已审批订单汇总缺口；仓库/司机仅接履约任务）</td>
+                <td><strong>采购不自动获得全客户销售报价权限</strong>；仓库与司机 403 拒绝进入代客录单页</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>价格与防重命中情形</th>
+                <th>移动端 mini-09 便携代录响应</th>
+                <th>桌面端 Web 协同复核要求</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>有效合同价 / 分级价唯一命中</strong></td>
+                <td>只读带出精确含税单价 <code>price_e4</code> 与标准换算单位 [示例]</td>
+                <td>进入统一待审草稿池，异人常规审批后转需求与分拣</td>
+              </tr>
+              <tr>
+                <td><strong>多规则重叠冲突 / 未配价 / 手工改价</strong></td>
+                <td>行级琥珀黄告警，禁止跳过审批直接转仓配</td>
+                <td>须在 <a href="./web-07-price-rules.html">web-07</a> / <a href="./web-08-proxy-order.html">web-08</a> 由财务或主管裁决审批</td>
+              </tr>
+              <tr>
+                <td><strong>弱网重复提交 / 同源单号重录</strong></td>
+                <td>幂等返回既有未审草稿 <code>SO-DFT-*</code> 供继续核对</td>
+                <td>杜绝同一客户传真/口头单生成双份配送需求</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

@@ -10,5 +10,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify immutable approved partial package and reference exceptions
+      - name: Verify immutable approved full v2 package, partial anchors and reference exceptions
         run: python3 scripts/check_design_v2_partial.py --self-test

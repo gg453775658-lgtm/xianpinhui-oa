@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>拣货分拣任务中心与装箱标签 [示例] - 鲜品荟 OA 配送中心 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+  <style>
+    .view-tab-group { display: inline-flex; border: 1px solid var(--color-border-strong); border-radius: var(--radius-xs); overflow: hidden; }
+    .view-tab { padding: 4px 10px; font-size: var(--text-sm); font-weight: 600; background: var(--color-bg-surface); color: var(--color-text-secondary); border: 0; border-right: 1px solid var(--color-border-default); cursor: pointer; }
+    .view-tab:last-child { border-right: 0; }
+    .view-tab.active { background: var(--color-brand-700); color: var(--color-text-inverse); }
+    /* 黑白分拣箱贴预览（遵循新增打印规格：纯黑白零灰底填充、可调宽高、禁显成本与完整电话） */
+    .bw-label-box { background: #ffffff; color: #000000; border: 2px solid #000000; padding: 10px 12px; font-family: var(--font-sans); width: 310px; min-height: 220px; margin: 0 auto; display: flex; flex-direction: column; justify-content: space-between; }
+    .bw-label-box.size-large { width: 356px; min-height: 252px; }
+    .bw-copy-stamp { border: 2px solid #000000; padding: 1px 6px; font-size: var(--text-xs); font-weight: 700; display: inline-block; }
+    .bw-barcode-mock { border-top: 2px solid #000000; border-bottom: 2px solid #000000; padding: 4px 0; text-align: center; font-family: var(--font-mono); letter-spacing: 2px; font-weight: 700; font-size: var(--text-sm); }
+    .bw-row { display: flex; justify-content: space-between; border-bottom: 1px solid #000000; padding: 3px 0; font-size: var(--text-sm); gap: 8px; }
+    body.hide-sale-ref .sale-ref-note { display: none !important; }
+  </style>
+</head>
+<body class="hide-sale-ref">
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 拣货分拣与装箱标签原型]</strong>
+      仅限授权仓作业；按商品/客户聚合绝不丢失底层原子订单行与 FEFO 批次；软件标签与实体打印状态分列，全页及箱贴严禁出现采购成本。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: delivery / OA-014A (web-10)</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 左侧三区分组业务导航 -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span>鲜品荟 OA</span>
+        <span class="ver">v2 三区 [示例]</span>
+      </div>
+
+      <div class="nav-group-title">一、核心 OA (CORE)</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html"><span>00 跨区待办工作台</span><span class="nav-badge">8</span></a></li>
+        <li><a href="../design-v1/web-02-purchase-receipt.html"><span>02 采购制单与验收</span></a></li>
+        <li><a href="../design-v1/web-03-batch-stock.html"><span>03 仓库批次库存(FEFO)</span></a></li>
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04 送货单快照与打印</span></a></li>
+        <li><a href="../design-v1/web-05-finance-invoice.html"><span>05 财务核销与发票勾稽</span></a></li>
+        <li><a href="../design-v1/web-06-project-ledger.html"><span>06 项目账钻取台账</span></a></li>
+      </ul>
+      <div class="nav-group-title">二、配送中心 (DELIVERY)</div>
+      <ul class="nav-list">
+        <li><a href="../design-v1/web-04-import-delivery.html"><span>04-D 结构化订单导入</span></a></li>
+        <li><a href="./web-07-price-rules.html"><span>07 客户分级与价格规则</span></a></li>
+        <li><a href="./web-08-proxy-order.html"><span>08 代客录单中心</span></a></li>
+        <li><a href="./web-09-demand-board.html"><span>09 销售需求与采购看板</span></a></li>
+        <li><a href="./web-10-picking.html" class="active"><span>10 拣货分拣与装箱标签</span></a></li>
+        <li><a href="./web-11-route-delivery.html"><span>11 手工路线与配送签拒</span><span class="nav-badge">2</span></a></li>
+        <li><a href="./web-12-stock-alert-count.html"><span>12 库存预警与盘点损耗</span><span class="nav-badge">1</span></a></li>
+      </ul>
+      <div class="nav-group-title">三、智能工具 &amp; 移动端</div>
+      <ul class="nav-list">
+        <li><a href="./web-00-nav-dashboard.html#smart-intake-todo"><span>18 AI 录单工作台(本地)</span></a></li>
+        <li><a href="./mini-00-nav-roles.html"><span>M0 小程序六角色导航</span></a></li>
+      </ul>
+
+      <div class="sidebar-footer">
+        主体：广西鲜品荟供应链服务有限公司 <span class="demo-tag">[示例]</span><br>
+        分拣铁律：聚合不丢原子行 · 隔离禁发<br>
+        标签红线：禁印成本/完整电话 · 补打标副本
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>拣货 / 分拣任务中心与装箱标签台账</h1>
+          <span class="demo-tag">[示例]</span>
+          <span class="badge badge-ok">成本红线：分拣作业与箱贴全角色零成本字段 (DTO 物理剔除购入价)</span>
+        </div>
+        <div class="topbar-meta">
+          <div class="role-switcher">
+            <label for="roleSelect"><strong>角色视角(授权仓校验)：</strong></label>
+            <select id="roleSelect" onchange="switchRole(this.value)">
+              <option value="warehouse">仓库分拣员 (李仓 [示例] · 仅江南主仓任务 / 成本与售价全脱敏)</option>
+              <option value="supervisor">仓库复核主管 (赵主管 [示例] · 江南主仓差异复核与换批释放 / 禁见成本)</option>
+              <option value="boss">老板/内控巡检 (吴总 [示例] · 跨仓只读核查分拣履约 / 本页亦不显采购成本)</option>
+            </select>
+          </div>
+          <span class="text-muted mono">波次: WAVE-20261231-AM01 [示例]</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 状态覆盖 1 & 2：隔离禁发硬阻断 (Quarantine/422) + 换批预留并发冲突 / 打印桥接弱网 -->
+        <div class="grid-2">
+          <div class="alert-bar alert-danger">
+            <div>
+              <strong>[状态示例：隔离禁发 &amp; 越仓拒绝 422 / 403]</strong>
+              1) 批次 <span class="mono">LOT-20261227-M2</span> 检疫证「已上传·待质控复核」属 <code>QUARANTINE</code> 隔离桶，且鸡胸肉 <span class="mono">LOT-C1</span> 剩 13 天低于项目甲 ≥30 天门槛，一律 <strong>422 禁止绑定分拣</strong>；2) 李仓请求切换至未授权「五象分仓」返回 <strong>403</strong> <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-danger">422 / 403 Hard Block</span>
+          </div>
+          <div class="alert-bar alert-warn">
+            <div>
+              <strong>[状态示例：弱网打印暂存 &amp; 并发抢批冲突 409]</strong>
+              冷库分拣台本地打印服务网桥离线（RTT 超时），箱码 <span class="mono">BOX-20261231-002</span> <strong>软件标签快照已生成</strong>，<strong>实体打印列为「离线待重发」</strong>；另换批释放 <span class="mono">RSV-1230-08</span> 时若遇他人并发扣减则返回 409 重算 <span class="demo-tag">[示例]</span>。
+            </div>
+            <span class="badge badge-warn">Weak Net / 409</span>
+          </div>
+        </div>
+
+        <!-- 4 张分拣波次履约 KPI（纯数量/任务口径，零采购成本金额） -->
+        <section class="grid-4">
+          <div class="kpi-card kpi-brand">
+            <div class="kpi-label"><span>本仓待拣 / 分拣中任务</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value">14 <span style="font-size:13px;font-weight:500;">条原子订单行</span></div>
+            <div class="kpi-sub">聚合为 6 个商品总拣组 · 覆盖 3 个交付站点</div>
+          </div>
+          <div class="kpi-card kpi-warn">
+            <div class="kpi-label"><span>手工净重差异 / 换批待核</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value">2 <span style="font-size:13px;font-weight:500;">项需复核</span></div>
+            <div class="kpi-sub">非标生鲜手工实称差异 1 项 · 破箱换批释放预留 1 项</div>
+          </div>
+          <div class="kpi-card kpi-danger">
+            <div class="kpi-label"><span>缺货短拣 / 隔离阻断行</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value">2 <span style="font-size:13px;font-weight:500;">项异常阻断</span></div>
+            <div class="kpi-sub">在库合格不足短少 5.000 桶 · 隔离/临期禁拣 2 批</div>
+          </div>
+          <div class="kpi-card kpi-ok">
+            <div class="kpi-label"><span>软件箱贴 vs 实体打印进度</span><span class="demo-tag">[示例]</span></div>
+            <div class="kpi-value">软件 4 / 实体 2 <span style="font-size:13px;font-weight:500;">箱</span></div>
+            <div class="kpi-sub">软件快照与硬件出纸独立计量，防假打印入车</div>
+          </div>
+        </section>
+
+        <!-- 分拣任务中心：支持「按商品聚合视图」与「按客户/站点分播视图」切换，且始终保留底层原子行与批次 -->
+        <section class="panel">
+          <div class="toolbar">
+            <div class="filter-group">
+              <label class="fw-600">授权作业仓：</label>
+              <select class="input">
+                <option>[示例] 南宁江南主仓 (WH-NN-01 · 已获权)</option>
+                <option disabled>[拒绝 403] 南宁五象分仓 (WH-NN-02 · 未授权)</option>
+              </select>
+              <div class="view-tab-group" role="tablist" aria-label="分拣视图切换">
+                <button type="button" id="tabSku" class="view-tab active" onclick="setPickView('sku')">按商品总拣视图 (含原子行拆解)</button>
+                <button type="button" id="tabCust" class="view-tab" onclick="setPickView('cust')">按客户/项目分播视图</button>
+              </div>
+              <select class="input">
+                <option>全部状态 (待拣 / 复核差异 / 缺货 / 隔离阻断 / 已装箱)</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <span class="badge badge-info" id="viewModeHint">当前：按商品汇总拣货 → 逐单绑定手工净重与箱码</span>
+              <button type="button" class="btn btn-primary">确认已核验行封箱并生成软件标签 [示例]</button>
+            </div>
+          </div>
+
+          <div class="panel-body tight table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>聚合维度 (商品 / 客户站点)</th>
+                  <th>底层原子订单行 (不丢溯源)</th>
+                  <th>绑定生产批 &amp; 预留 / 换批状态</th>
+                  <th class="num">订单应拣量</th>
+                  <th class="num">手工实拣净重 / 单位</th>
+                  <th class="num">复核差异</th>
+                  <th>绑定内部箱码</th>
+                  <th>分拣门禁状态与处置</th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- 行 1：正常按商品聚合的第 1 条原子行（已装箱） -->
+                <tr>
+                  <td><strong>[示例] 冷鲜猪后腿肉 10kg/箱</strong><br><span class="mono text-muted">SKU-PRK-005 | 总拣 22.500 箱</span></td>
+                  <td class="mono">SO-202612-104 / L02<br><span class="text-secondary">[示例] 项目甲·一中第一食堂</span></td>
+                  <td class="mono"><span class="badge badge-ok">FEFO #1 合格</span><br>LOT-20261226-M1 (剩14天/门槛≥7天)</td>
+                  <td class="num">10.000 箱<br><span class="text-muted">(100.000 kg)</span></td>
+                  <td class="num"><input type="text" class="input mono num" value="100.000" style="width:78px;height:24px;"> kg<br><span class="text-muted">折 10.000 箱</span></td>
+                  <td class="num text-ok">0.000 kg</td>
+                  <td class="mono">BOX-20261231-001<br><span class="badge badge-ok">已封箱</span></td>
+                  <td><span class="badge badge-ok">复核通过 · 可装车</span></td>
+                </tr>
+                <!-- 行 2：同一商品聚合下的第 2 条原子行 -> 手工净重存在复核差异 -->
+                <tr class="row-warn">
+                  <td><strong>[示例] 冷鲜猪后腿肉 10kg/箱</strong><br><span class="mono text-muted">同品分播 #2 (手工称重录入)</span></td>
+                  <td class="mono">SO-202612-109 / L01<br><span class="text-secondary">[示例] 项目乙·机关第二食堂</span></td>
+                  <td class="mono"><span class="badge badge-ok">FEFO #1 合格</span><br>LOT-20261226-M1 (预留 RSV-1230-05)</td>
+                  <td class="num">12.500 箱<br><span class="text-muted">(125.000 kg)</span></td>
+                  <td class="num"><input type="text" class="input mono num" value="121.650" style="width:78px;height:24px;border-color:var(--color-warn-border);"> kg<br><span class="text-warn">手工实称净重</span></td>
+                  <td class="num text-warn"><strong>-3.350 kg</strong><br><span style="font-size:11px;">(-2.68% 待核)</span></td>
+                  <td class="mono">BOX-20261231-002<br><span class="badge badge-warn">待核锁箱</span></td>
+                  <td><span class="badge badge-warn">状态：复核差异待审</span><br><button type="button" class="btn btn-xs" style="margin-top:3px;">主管确认实发差量</button></td>
+                </tr>
+                <!-- 行 3：换批与原预留释放交互 -->
+                <tr>
+                  <td><strong>[示例] 东北珍珠米 25kg/袋</strong><br><span class="mono text-muted">SKU-RIC-003 | 标品整袋</span></td>
+                  <td class="mono">SO-202612-104 / L01<br><span class="text-secondary">[示例] 项目甲·一中第一食堂</span></td>
+                  <td class="mono"><span class="badge badge-info">已换批·原预留已释放</span><br>原 LOT-1102 破袋释放 → 现 <strong>LOT-20261118-R2</strong></td>
+                  <td class="num">10.000 袋</td>
+                  <td class="num"><input type="text" class="input mono num" value="10.000" style="width:78px;height:24px;"> 袋</td>
+                  <td class="num text-ok">0.000 袋</td>
+                  <td class="mono">BOX-20261231-003</td>
+                  <td><span class="badge badge-info">原 RSV-1230-08 已释放</span><br><button type="button" class="btn btn-xs" style="margin-top:3px;">重选 FEFO 合格批</button></td>
+                </tr>
+                <!-- 行 4：状态覆盖【缺货 + 隔离禁发阻断】 -->
+                <tr class="row-danger">
+                  <td><strong>[示例] 一级非转基因大豆油 20L/桶</strong><br><span class="mono text-muted">SKU-OIL-001</span></td>
+                  <td class="mono">SO-202612-105 / L01<br><span class="text-secondary">[示例] 项目甲·一中第二食堂</span></td>
+                  <td class="mono">合格批 LOT-20261005-A1 仅余 <strong>10.000 桶</strong><br><span class="text-danger">另仓内 LOT-R1 (4桶销退隔离) 严禁顶替</span></td>
+                  <td class="num">15.000 桶</td>
+                  <td class="num"><input type="text" class="input mono num" value="10.000" style="width:78px;height:24px;"> 桶</td>
+                  <td class="num text-danger"><strong>-5.000 桶 (缺货)</strong></td>
+                  <td class="mono">BOX-20261231-004<br><span class="text-muted">(仅装合格10桶)</span></td>
+                  <td><span class="badge badge-danger">状态：缺货短拣 &amp; 隔离禁发</span><br><span class="text-danger" style="font-size:11px;">差额回写短拣异常·禁拿隔离桶凑数</span></td>
+                </tr>
+                <!-- 行 5：状态覆盖【隔离/临期不达客户门槛 422 拒发】 -->
+                <tr class="row-quarantine">
+                  <td><strong>[示例] 冷鲜鸡胸肉 10kg/箱</strong><br><span class="mono text-muted">SKU-CHK-012</span></td>
+                  <td class="mono">SO-202612-105 / L04<br><span class="text-secondary">[示例] 项目甲·一中第二食堂 (门槛≥30天)</span></td>
+                  <td class="mono text-danger">候选 LOT-20261215-C1 (剩 13 天 &lt; 30 天)<br>候选 LOT-20261229-C9 (缺报告·QUARANTINE)</td>
+                  <td class="num">6.000 箱</td>
+                  <td class="num text-muted">0.000 箱 (锁止)</td>
+                  <td class="num text-danger">-6.000 箱</td>
+                  <td class="mono text-muted">-- (禁止生箱码)</td>
+                  <td><span class="badge badge-quarantine">422 无合格可发批 · 挂起待补货</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 下半区双栏：左为装箱与标签记录（软件标签 vs 实体打印分列 + 空状态），右为黑白可调宽高箱贴预览与副本重打 -->
+        <div class="grid-main-side">
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  二、装箱与标签打印审计台账（软件标签快照与实体设备打印严格分列）
+                  <span class="demo-tag">[示例]</span>
+                </h2>
+                <span class="badge badge-quarantine">补打铁律：重打强制印【副本】且绝不变更数量/批次</span>
+              </div>
+              <div class="panel-body tight table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>内部箱码</th>
+                      <th>目标客户站点 / 路线预绑</th>
+                      <th>箱内商品 · 来源批号 · 手工净重</th>
+                      <th>软件标签状态</th>
+                      <th>实体打印状态 (分列)</th>
+                      <th>标签操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono fw-700">BOX-20261231-001</td>
+                      <td>[示例] 项目甲·一中一食堂<br><span class="text-muted">早班校园一号线 #1</span></td>
+                      <td class="mono">冷鲜猪后腿肉 | LOT-20261226-M1<br>实称净重: <strong>100.000 kg (10.000箱)</strong></td>
+                      <td><span class="badge badge-ok">软件已生快照 lbl_v1</span></td>
+                      <td><span class="badge badge-ok">实体已打印 1 次</span><br><span class="text-muted">记录第2次补打审计中</span></td>
+                      <td>
+                        <button type="button" class="btn btn-xs" onclick="toggleCopyStamp(false)">预览首印</button>
+                        <button type="button" class="btn btn-xs btn-primary" onclick="toggleCopyStamp(true)">重打副本</button>
+                      </td>
+                    </tr>
+                    <tr class="row-warn">
+                      <td class="mono fw-700">BOX-20261231-002</td>
+                      <td>[示例] 项目乙·机关二食堂<br><span class="text-muted">早班机关二号线 #1</span></td>
+                      <td class="mono">冷鲜猪后腿肉 | LOT-20261226-M1<br>实称净重: <strong>121.650 kg (-3.350kg待核)</strong></td>
+                      <td><span class="badge badge-info">软件草稿快照已存</span></td>
+                      <td><span class="badge badge-warn">实体离线待打 (网桥弱网)</span><br><span class="text-warn">差异核准后方可实印贴箱</span></td>
+                      <td><button type="button" class="btn btn-xs btn-disabled" disabled>待差异复核</button></td>
+                    </tr>
+                    <tr>
+                      <td class="mono fw-700">BOX-20261231-003</td>
+                      <td>[示例] 项目甲·一中一食堂<br><span class="text-muted">早班校园一号线 #1</span></td>
+                      <td class="mono">东北珍珠米 | LOT-20261118-R2<br>标品数量: <strong>10.000 袋 (250.000kg)</strong></td>
+                      <td><span class="badge badge-ok">软件已生快照 lbl_v1</span></td>
+                      <td><span class="badge badge-quarantine">实体未确认 (待设备实测)</span></td>
+                      <td><button type="button" class="btn btn-xs">手工登记实印</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- 状态覆盖 5：空状态 (Empty) -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  夜班预分拣波次队列
+                  <span class="badge badge-quarantine">状态示例：空状态 Empty</span>
+                </h2>
+              </div>
+              <div class="panel-body">
+                <div class="empty-state">
+                  <strong>当前授权仓库（江南主仓）暂无夜班预分拣待办任务 [示例]</strong>
+                  未过审的代客订单草稿与 AI 待确认识别单不会提前下发至仓库分拣池。
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- 右栏：分拣/箱标签黑白示意预览（独立于 v1 送货单，可调宽高，零成本零敏感电话） -->
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                分拣箱贴黑白预览（示意模板）
+                <span class="demo-tag">[示例]</span>
+              </h2>
+              <select class="input" style="height:26px;" onchange="resizeLabel(this.value)" aria-label="箱贴宽高调节">
+                <option value="std">规格：宽 80mm × 高 60mm (标准)</option>
+                <option value="lg">规格：宽 100mm × 高 70mm (加宽)</option>
+              </select>
+            </div>
+            <div class="panel-body" style="background:var(--color-bg-muted);">
+              <div id="bwLabelPreview" class="bw-label-box">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #000;padding-bottom:4px;">
+                  <div>
+                    <div style="font-weight:700;font-size:13px;">鲜品荟配送分拣箱贴 [示例]</div>
+                    <div class="mono" style="font-size:11px;">快照: lbl_v1 | 波次: AM01</div>
+                  </div>
+                  <span id="copyStamp" class="bw-copy-stamp">【副本 COPY · 第2次重打】</span>
+                </div>
+
+                <div class="bw-barcode-mock" style="margin:5px 0;">
+                  || | ||| || |||| | ||| || | |||<br>
+                  BOX-20261231-001 [示例条码待设备实测]
+                </div>
+
+                <div>
+                  <div class="bw-row"><span>收货站点</span><strong>[示例] 项目甲·一中第一食堂 (#1)</strong></div>
+                  <div class="bw-row"><span>路线/订单</span><span class="mono">校园一号线 | SO-202612-104/L02</span></div>
+                  <div class="bw-row"><span>商品规格</span><strong>[示例] 冷鲜猪后腿肉 (10kg/箱)</strong></div>
+                  <div class="bw-row"><span>实拣净重</span><strong class="mono">100.000 kg (折 10.000 箱)</strong></div>
+                  <div class="bw-row"><span>生产厂家</span><span>[示例] 南宁宏达肉联加工厂</span></div>
+                  <div class="bw-row"><span>来源批号</span><span class="mono">LOT-20261226-M1 (至2027-01-12)</span></div>
+                  <div class="bw-row" style="border-bottom:0;"><span>食安标识</span><strong>检疫报告 RPT-M1 已复核合格</strong></div>
+                </div>
+
+                <div style="border-top:2px solid #000;padding-top:3px;font-size:10px;display:flex;justify-content:space-between;">
+                  <span>分拣: 李仓 [示例] | 2026-12-30 22:40</span>
+                  <span>禁印成本/完整电话</span>
+                </div>
+              </div>
+              <div class="field-hint" style="margin-top:8px;line-height:1.45;">
+                <strong>打印合规说明：</strong>独立于 v1 送货单模板；纯黑白单色无灰底；不承诺特定热敏打印机硬件协议，正式条码码制须经业务核实与授权设备实测。补打副本不改数量与批次。
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 底部必含：交互注释与角色字段差异 -->
+        <section class="interaction-notes">
+          <div class="interaction-notes-header">
+            <span>交互注释与角色字段权限差异（web-10-picking 拣货/分拣任务中心与装箱标签）</span>
+            <span class="mono">对应清单：delivery / OA-014A · 新增黑白箱贴规格与成本全隐藏</span>
+          </div>
+          <div class="interaction-notes-body">
+            <div>
+              <strong>1. 核心分拣规则、标签分列与关键状态定位：</strong>
+              <ul>
+                <li><strong>聚合不丢原子行与批次：</strong>不论切换「按商品总拣」或「按客户分播」，每次录入手工净重与封箱均精确绑定底层 <code>(so_line_id, production_lot_id, box_code)</code>；换批时先释放原预留再重验新批次食安门禁。</li>
+                <li><strong>软件标签与实体打印分列 &amp; 零成本：</strong>软件生成箱贴快照（<code>lbl_v1</code>）不等同于物理贴箱完成，二者分列审计；箱贴预览严格限制在内部箱码、商品名、实拣净重/单位、实际厂家与批次、食安复核标识、路线站点简称及 <code>[示例]</code>，<strong>严禁输出采购成本、客户完整电话或身份证号</strong>。</li>
+                <li><strong>可见状态实例（共 5 项）：</strong>顶部 <strong>【隔离/临期禁发 422 &amp; 越仓拒绝 403】</strong>、<strong>【弱网打印队列离线 &amp; 并发抢批 409】</strong>，主表 <strong>【手工净重复核差异待审】</strong>、<strong>【缺货短拣】</strong>，右栏 <strong>【重复补打套印副本 COPY】</strong> 及左栏 <strong>【空状态 Empty】</strong>。</li>
+              </ul>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>拣货分拣与装箱标签页操作权限与可见字段</th>
+                    <th>必须隐藏 / 脱敏 / 拒绝项</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>仓库分拣员</strong></td>
+                    <td>仅见<strong>本人授权仓库</strong>分拣波次、货位、FEFO 推荐合格批、录入实称手工净重、生成箱码与申请补打副本</td>
+                    <td><strong>采购成本与销售单价双脱敏：</strong>全页与接口 DTO 零成本字段、零毛利；越仓查询/拣货返回 <code>403</code>；无权放行隔离批</td>
+                  </tr>
+                  <tr>
+                    <td><strong>仓库复核主管</strong></td>
+                    <td>审核授权仓内「手工净重超容差差异」与「破损换批/释放原预留」，登记实体标签核验结果</td>
+                    <td>同样<strong>不见采购成本与销售毛利</strong>；无权绕过缺报告/待复核/过期/客户效期门槛硬阻断（422 无特批）</td>
+                  </tr>
+                  <tr>
+                    <td><strong>司机</strong></td>
+                    <td>仅在装车交接环节按本人路线扫描/核对已封箱 <code>box_code</code> 件数与站点简称（详见 <code>web-11</code>）</td>
+                    <td>不可修改分拣净重、不可更换批次、不见未指派路线箱贴及任何成本/售价</td>
+                  </tr>
+                  <tr>
+                    <td><strong>业务员 / 采购 / 财务 / 老板</strong></td>
+                    <td>老板与内控只读巡检分拣进度与短拣异常；业务员仅在订单侧接收本人项目缺货短拣反馈</td>
+                    <td>非仓管角色不可直接操作实物封箱过账；<strong>本分拣界面及箱贴对所有角色均不渲染采购成本列</strong>，杜绝大屏投屏泄密</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function setPickView(mode) {
+      document.getElementById('tabSku').classList.toggle('active', mode === 'sku');
+      document.getElementById('tabCust').classList.toggle('active', mode === 'cust');
+      document.getElementById('viewModeHint').textContent = mode === 'sku'
+        ? '当前：按商品汇总拣货 → 逐单绑定手工净重与箱码'
+        : '当前：按客户/项目站点分播 → 核对单站点齐套箱码与短拣';
+    }
+    function toggleCopyStamp(isCopy) {
+      var el = document.getElementById('copyStamp');
+      el.textContent = isCopy ? '【副本 COPY · 第2次重打】' : '【正本 · 首次生成预览】';
+    }
+    function resizeLabel(sz) {
+      document.getElementById('bwLabelPreview').classList.toggle('size-large', sz === 'lg');
+    }
+    function switchRole(role) {
+      document.body.classList.toggle('hide-sale-ref', role === 'warehouse');
+    }
+  </script>
+</body>
+</html>

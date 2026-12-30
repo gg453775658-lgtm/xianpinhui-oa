@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · 基础签收与拒收凭据登记 (375px) [示例] - 鲜品荟 OA 核心区 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 核心 OA 基础签收/拒收凭据原型]</strong>
+      <strong>不依赖配送中心排线或司机任务</strong>，使核心 OA 手工送货单可独立完成移动端实签/拒收登记；支持拍照与手工凭证、弱网幂等重放，<strong>仅在服务端确认过账后才一次性生成应收 AR</strong>。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: core / OA-015-core + OA-020 (mini-16)</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>v2 小程序补稿 (375px)：</strong>
+      <a href="./mini-00-nav-roles.html">M0 六角色导航</a> ·
+      <a href="./mini-05-login.html">M5 员工登录(core)</a> ·
+      <a href="./mini-06-trace-scan.html">M6 扫码追溯(core)</a> ·
+      <a href="./mini-16-sign-reject.html" class="fw-700">[M16 基础签拒(core)]</a> ·
+      <a href="./mini-07-picking-weigh.html">M7 分拣称重</a> ·
+      <a href="./mini-08-driver-tasks.html">M8 司机任务</a> ·
+      <a href="./mini-09-proxy-order.html">M9 便携代录</a>
+      <span class="text-muted">|</span>
+      <strong>桌面端对照：</strong>
+      <a href="./web-29-sales-dispatch.html">web-29 基础手工销售与签拒台(core)</a>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px 基础签拒视口">
+      <div class="wx-statusbar">
+        <span>11:24</span>
+        <span>3G/弱网 · 83%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">&lt; 送货签收与拒收凭据 [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 状态示例 1：弱网暂存与幂等重放保护 (Weak Network & Idempotent Replay) -->
+        <div class="alert-bar alert-warn" style="padding:7px 10px;font-size:var(--text-xs);">
+          <div>
+            <strong>[状态示例 1：弱网暂存 &amp; 幂等重放保护 · Replay Safe]</strong><br>
+            当前信号波动 <span class="mono">RTT 2,380ms</span>，本单签收请求已绑定唯一幂等键 <span class="mono">idem_sign_core_051</span>。若断线重发同一报文，服务端直接返回首次过账快照，<strong>绝不重复记两次应收 AR 或双倍退库</strong> <span class="demo-tag">[示例]</span>。
+          </div>
+        </div>
+
+        <!-- 状态示例 2：越权查询拒绝 403 & 实签+拒收超额拒绝 422 -->
+        <div class="alert-bar alert-danger" style="padding:7px 10px;font-size:var(--text-xs);">
+          <div>
+            <strong>[状态示例 2：权限拦截 403 &amp; 数量失衡阻断 422]</strong><br>
+            1) 检索非授权项目乙送货单 <span class="mono">DLV-202612-077</span> 硬拒绝 <strong>403</strong>；2) 任意批次行若填报 <span class="mono">实签量 + 拒收量 ≠ 发出量</span>（或超发运量），服务端硬拦截 <strong>422</strong> 禁过账 <span class="demo-tag">[示例]</span>。
+          </div>
+        </div>
+
+        <!-- 获权正式送货编号检索与在途未生 AR 单头 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>送货单：DLV-202612-051</span>
+            <span class="badge badge-info">在途 · 当前 AR = ¥0.00</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">关联手工销售单 / 快照</span>
+            <span class="v mono">SO-202612-051 | snap_v1 [示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">收货客户 / 授权项目</span>
+            <span class="v">[示例] 南宁市第一中学 (<span class="mono">PRJ-2026-A</span>)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">发运仓库 / 签收业务日期</span>
+            <span class="v mono">江南主仓 | <strong>2026-12-30</strong></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">运行模式</span>
+            <span class="v text-ok">核心 OA 独立闭环（不依赖配送排线）</span>
+          </div>
+        </div>
+
+        <!-- 按实际出库批次逐行登记实签量与拒收量（关联隔离桶） -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>按出库批次核录实签 / 拒收量</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+
+          <!-- 批次行 1-1：含 1 件拒收退隔离 -->
+          <div style="padding-bottom:8px;margin-bottom:8px;border-bottom:1px dashed var(--color-border-default);font-size:var(--text-xs);">
+            <div style="display:flex;justify-content:space-between;font-weight:700;">
+              <span>行 1-1 · [示例] 金样标品(纯牛奶)</span>
+              <span class="mono">发出: 10.000 件</span>
+            </div>
+            <div class="mono text-muted" style="margin:2px 0 6px;">
+              批号: <strong>GOLD-LOT-A</strong> | 生产: 2026-10-01 | 有效至: 2027-02-15
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <div class="field">
+                <label class="req" style="font-size:var(--text-xs);">实签数量 (件)</label>
+                <input class="input num fw-700" type="text" value="9.000">
+              </div>
+              <div class="field">
+                <label style="font-size:var(--text-xs);color:var(--color-danger-text);">拒收数量 (件)</label>
+                <input class="input num text-danger" style="border-color:var(--color-danger-border);" type="text" value="1.000">
+              </div>
+            </div>
+            <!-- 状态示例 3：拒收退回隔离桶状态 (Quarantine Return) -->
+            <div class="alert-bar alert-quarantine" style="margin-top:6px;padding:5px 8px;font-size:var(--text-xs);">
+              <div>
+                <strong>[状态示例 3：拒收退回隔离 Quarantine]</strong> 拒收 <span class="mono">1.000 件</span>（原因：外盒挤压 [示例]）不计销售收入，过账时自动退回江南主仓 <strong>QUARANTINE 隔离桶</strong>待质控复检。
+              </div>
+            </div>
+          </div>
+
+          <!-- 批次行 1-2：全签 -->
+          <div style="font-size:var(--text-xs);">
+            <div style="display:flex;justify-content:space-between;font-weight:700;">
+              <span>行 1-2 · [示例] 金样标品(纯牛奶)</span>
+              <span class="mono">发出: 2.000 件</span>
+            </div>
+            <div class="mono text-muted" style="margin:2px 0 6px;">
+              批号: <strong>GOLD-LOT-B</strong> | 生产: 2026-11-01 | 有效至: 2027-04-20
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <div class="field">
+                <label class="req" style="font-size:var(--text-xs);">实签数量 (件)</label>
+                <input class="input num fw-700" type="text" value="2.000">
+              </div>
+              <div class="field">
+                <label style="font-size:var(--text-xs);">拒收数量 (件)</label>
+                <input class="input num" type="text" value="0.000">
+              </div>
+            </div>
+          </div>
+
+          <div class="wx-kv" style="margin-top:8px;border-top:1px solid var(--color-border-default);padding-top:6px;">
+            <span class="k">数量平衡校验</span>
+            <span class="v mono text-ok">发 12.000 = 签 11.000 + 拒 1.000 ✓</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">预计确权 AR (业务/财务可见)</span>
+            <span class="v mono">11.000 × ¥5.0000 = <strong>¥55.00</strong> <span class="text-muted">(仓库脱敏)</span></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">原批次采购成本结转</span>
+            <span class="v"><span class="badge badge-quarantine">移动端全角色脱敏 · 后台自动结转</span></span>
+          </div>
+        </div>
+
+        <!-- 确认凭证拍照 / 手工录入双模卡片 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>客户签章确认凭据 (拍照 / 手工录)</span>
+            <span class="badge badge-ok">双模兜底</span>
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:6px;">
+            <button type="button" class="btn btn-xs btn-primary" style="flex:1;">已附签章白联照(1张)</button>
+            <button type="button" class="btn btn-xs" style="flex:1;">相机受限切手工录</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:6px;">
+            <div class="field">
+              <label class="req" style="font-size:var(--text-xs);">纸质回单存根号 / 凭证号</label>
+              <input class="input mono" type="text" value="SIGN-051-W1 [示例]">
+            </div>
+            <div class="field">
+              <label class="req" style="font-size:var(--text-xs);">客户验收签章人</label>
+              <input class="input" type="text" value="周管理员 [示例]">
+            </div>
+          </div>
+          <div class="field-hint" style="margin-top:4px;">
+            附件：<span class="mono">DLV-051_白联实签11拒1[示例].jpg</span>；若无拍照权限，凭手工录入存根号 + 交回纸质原件归档同样受审计约束。
+          </div>
+        </div>
+
+        <!-- 确认才生成 AR 铁律声明与过账按钮 -->
+        <div style="background:var(--color-brand-50);border:1px solid var(--color-info-border);border-radius:var(--radius-sm);padding:7px 9px;font-size:var(--text-xs);color:var(--color-info-text);line-height:1.45;">
+          <strong>账务确权铁律：</strong>仅当点击下方确认并由服务端写事务成功生成 <span class="mono">posting_event</span> 后，才按<strong>实签量 11.000 件</strong>一次性确认销售收入与应收 AR，过账后永久冻结（后续退货须走销退流程）。
+        </div>
+
+        <button type="button" class="btn btn-primary btn-disabled" style="min-height:40px;width:100%;" disabled title="示例环境禁写正式账套">
+          确认签收凭据并过账生成 AR [示例禁过账]
+        </button>
+      </div>
+
+      <nav class="wx-tabbar">
+        <a href="../design-v1/mini-01-home.html"><span>○</span><span>工作台</span></a>
+        <a href="../design-v1/mini-03-stockout-scan.html"><span>○</span><span>扫码出库</span></a>
+        <a href="./mini-06-trace-scan.html"><span>○</span><span>扫码查批</span></a>
+        <a href="./mini-16-sign-reject.html" class="active"><span>●</span><span>基础签拒</span></a>
+      </nav>
+    </div>
+
+    <!-- 每页必含：底部交互注释与角色字段权限差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-16-sign-reject 基础签收/拒收凭据 · 375px）</span>
+        <span class="mono">对应清单：core / OA-015-core + OA-020 · 独立于配送中心排线</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. Core 独立签拒与 `mini-08` 的协同边界：</strong>
+          <ul>
+            <li><strong>核心 OA 独立闭环：</strong>即使企业处于一期起步阶段、完全未启用「配送中心」模块（无排线、无装车箱码、无专职司机端），授权业务员或仓管员仍可通过本页（<code>mini-16</code>）及桌面 <a href="./web-29-sales-dispatch.html">web-29</a> 对已出库在途的正式送货单完成实签/拒收凭据登记与 AR 确权。</li>
+            <li><strong>单一确权命令（Single Source of Truth）：</strong>当「配送中心」启用时，<a href="./mini-08-driver-tasks.html">mini-08</a> 司机回单经后台核验后最终调用的仍是本页对应的同一 <code>core</code> 签收过账命令（<code>POST /deliveries/:id/sign</code>），绝不存在两套生成应收账款的代码路径。</li>
+            <li><strong>冻结与逆向红线：</strong>签收确认前 <code>AR = ¥0.00</code>（在途库存 <code>IN_TRANSIT</code>）；确认过账瞬间按实签量记一次收入、应收 AR 并结转对应批次原采购成本层，拒收量直入原发运仓 <code>QUARANTINE</code> 隔离桶；过账后单据永久只读禁改。</li>
+            <li><strong>本页可见状态实例（4 项）：</strong><strong>【弱网暂存与幂等重放保护 Replay Safe】</strong>、<strong>【跨项目 403 拒绝 &amp; 实签+拒收不等于发出量 422 阻断】</strong>、<strong>【拒收品自动转入隔离桶 Quarantine】</strong>、<strong>【拍照凭证与相机受限手工录双模兜底】</strong>。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>基础签收/拒收页操作权限与可见字段</th>
+                <th>成本与价格脱敏规则</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>业务员</strong></td>
+                <td>仅可对<strong>本人授权项目</strong>在途送货单录入实签/拒收量、上传签章白联照片或手工存根号并提交确权；可见对客销售单价与预计确权 AR 金额</td>
+                <td><strong>403 禁止访问他项目送货单</strong>；<strong>彻底隐藏批次采购购入成本与毛利额</strong></td>
+              </tr>
+              <tr>
+                <td><strong>仓库</strong></td>
+                <td>仅可对<strong>本授权仓</strong>发出的送货单核录现场实签/拒收实物数量、回传签章凭据及接收拒收品入本仓 <code>QUARANTINE</code> 隔离区</td>
+                <td><strong>同时隐藏采购成本单价、对客销售单价、预计 AR 金额与毛利</strong>（仓库端仅展示批次、数量与凭证字段）</td>
+              </tr>
+              <tr>
+                <td><strong>财务 / 老板</strong></td>
+                <td>可查阅全项目送货签收凭据、实签拒收差异及过账生成的只读 AR 凭证（复杂异常红冲在桌面 Web 执行）</td>
+                <td>已过账单据<strong>禁删禁改</strong>；财务不在移动端绕过客户签收凭证直接手改库存</td>
+              </tr>
+              <tr>
+                <td><strong>采购 / 行政</strong></td>
+                <td>无对客送货签收过账权限</td>
+                <td>403 拒绝访问对客送货单签收与客户销售结算数据</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

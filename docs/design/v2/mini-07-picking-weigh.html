@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · 临场分拣称重与标签装箱核对 (375px) [示例] - 鲜品荟 OA 配送中心 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 配送中心临场分拣称重原型]</strong>
+      仅在启用「配送中心」且员工获授权仓时展示；支持手工净重录入、扫描绑定箱码、黑白箱贴预览、<strong>弱网幂等草稿防多拣、错批/隔离硬拒绝 422</strong>，全页<strong>零采购价字段</strong>。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: delivery / OA-014A + OA-020 (mini-07)</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>v2 小程序补稿 (375px)：</strong>
+      <a href="./mini-00-nav-roles.html">M0 六角色导航</a> ·
+      <a href="./mini-05-login.html">M5 员工登录</a> ·
+      <a href="./mini-06-trace-scan.html">M6 扫码追溯</a> ·
+      <a href="./mini-16-sign-reject.html">M16 基础签拒</a> ·
+      <a href="./mini-07-picking-weigh.html" class="fw-700">[M7 分拣称重(delivery)]</a> ·
+      <a href="./mini-08-driver-tasks.html">M8 司机任务</a> ·
+      <a href="./mini-09-proxy-order.html">M9 便携代录</a>
+      <span class="text-muted">|</span>
+      <strong>桌面端对照：</strong>
+      <a href="./web-10-picking.html">web-10 拣货分拣与装箱标签</a>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px 临场分拣视口">
+      <div class="wx-statusbar">
+        <span>05:18</span>
+        <span>2G/冷库弱网 · 81%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">&lt; 临场分拣·称重与贴标 [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 状态示例 1：冷库弱网草稿与重放防多拣 (Weak Network & Idempotent Replay) -->
+        <div class="alert-bar alert-warn" style="padding:8px 10px;font-size:var(--text-xs);flex-direction:column;gap:4px;">
+          <div>
+            <strong>[状态示例 1：弱网草稿 &amp; 重放不多拣 · Weak Network]</strong><br>
+            冷库分拣台 <span class="mono">RTT 2,640ms</span>，手工称重与箱码绑定已暂存本地草稿（幂等键 <span class="mono">idem_pick_m07_15</span>）。信号恢复自动重放时，服务端按原子订单行锁幂等去重，<strong>重复提交绝不多拣、不双扣批次预留量</strong> <span class="demo-tag">[示例]</span>。
+          </div>
+        </div>
+
+        <!-- 任务分派与无成本单头卡片 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>分拣任务：PCK-20261231-015</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">分派仓管 / 所属波次</span>
+            <span class="v">李仓 [示例] | 江南主仓 <span class="mono">WAVE-AM01</span></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">关联站点 / 原子订单行</span>
+            <span class="v">[示例] 一中第一食堂 (<span class="mono">SO-1230-088 #L03</span>)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">分拣商品 / 规格单位</span>
+            <span class="v fw-700">[示例] 冷鲜鸡胸肉 · 10kg/箱 (抄重品)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">计划应拣量 / 采购成本</span>
+            <span class="v mono"><strong>20.000 kg</strong> (2箱) | <span class="text-muted">[不显示采购价]</span></span>
+          </div>
+        </div>
+
+        <!-- 状态示例 2：错批 / 隔离批次扫码拒绝 (Rejected 422) -->
+        <div class="wx-card" style="background:var(--color-danger-bg);border:2px solid var(--color-danger-border);">
+          <div class="wx-card-title" style="color:var(--color-danger-text);margin-bottom:4px;">
+            <span>[状态示例 2：错批拒绝 · HTTP 422]</span>
+            <span class="badge badge-danger">硬阻断</span>
+          </div>
+          <div style="font-size:var(--text-xs);color:var(--color-danger-text);line-height:1.45;">
+            刚扫入实物批号 <span class="mono fw-700">LOT-20261218-C4 [示例]</span> 被拒绝：该批属配送退回<strong>隔离桶 (QUARANTINE)</strong> 且非本任务 FEFO 预留批！<br>
+            请核拣下方指定合格批 <span class="mono fw-700">LOT-20261228-C8</span>（如需换其他合格批须释放原预留并校验项目甲 ≥30 天效期门槛）。
+          </div>
+        </div>
+
+        <!-- 手工称重录入与人工核验卡片（P0 不承诺蓝牙秤硬件直连） -->
+        <div class="wx-card" style="border-left:4px solid var(--color-ok-border);">
+          <div class="wx-card-title">
+            <span>手工称重与批次人工核验</span>
+            <span class="badge badge-ok">应拣批 LOT-20261228-C8</span>
+          </div>
+
+          <div class="wx-kv" style="margin-bottom:6px;">
+            <span class="k">批次效期 / 报告复核</span>
+            <span class="v mono text-ok">至 2027-02-18 (剩50天) · RPT-C88已核</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:6px;">
+            <div class="field">
+              <label style="font-size:var(--text-xs);">台秤毛重(kg)</label>
+              <input class="input num" type="text" value="21.400">
+            </div>
+            <div class="field">
+              <label style="font-size:var(--text-xs);">去筐皮重(kg)</label>
+              <input class="input num" type="text" value="0.850">
+            </div>
+            <div class="field">
+              <label class="req" style="font-size:var(--text-xs);">实称净重(e3)</label>
+              <input class="input num fw-700" type="text" value="20.550">
+            </div>
+          </div>
+
+          <!-- 状态示例 3：超额/差异待人工复核 & 并发换批提示 -->
+          <div class="alert-bar alert-info" style="padding:6px 8px;font-size:var(--text-xs);margin-bottom:6px;">
+            <div>
+              <strong>[状态示例 3：净重差异待人工核验 &amp; 409 并发保护]</strong>
+              实称净重 <span class="mono">20.550 kg</span> 较计划量偏差 <span class="mono">+0.550 kg (+2.75%)</span>，已触发人工复核标记（若超容差上限则 422 超额阻断；若桌面端同时改派换批则返回 409 冲突刷新） <span class="demo-tag">[示例]</span>。
+            </div>
+          </div>
+
+          <label style="display:flex;align-items:flex-start;gap:6px;font-size:var(--text-xs);color:var(--color-text-primary);">
+            <input type="checkbox" checked>
+            <span><strong>人工双核确认：</strong>已目视核对台秤读数、原包装喷码 <span class="mono">LOT-20261228-C8</span> 与封箱件数无误（非硬件自动直连）。</span>
+          </label>
+        </div>
+
+        <!-- 扫描绑定箱码与纯黑白分拣箱贴预览核对 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>扫描绑定箱码 &amp; 黑白箱贴核对</span>
+            <span class="badge badge-warn">软件已生·实体待印</span>
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <input class="input mono" type="text" value="BOX-20261231-A01 [示例]" aria-label="扫描绑定箱码">
+            <button type="button" class="btn btn-xs">重扫箱码</button>
+          </div>
+
+          <!-- 新增打印规格：纯黑白预览、禁印成本与完整电话、补打标副本且不变更数量批次 -->
+          <div style="border:2px solid #000000;background:#ffffff;color:#000000;padding:8px 10px;font-size:var(--text-xs);line-height:1.4;">
+            <div style="display:flex;justify-content:space-between;border-bottom:2px solid #000000;padding-bottom:4px;margin-bottom:4px;font-weight:700;">
+              <span>鲜品荟分拣箱贴 [示例]</span>
+              <span style="border:1px solid #000000;padding:0 4px;">【副本 COPY】</span>
+            </div>
+            <div class="mono" style="text-align:center;border-bottom:1px solid #000000;padding:2px 0;margin-bottom:4px;font-weight:700;letter-spacing:1px;">
+              || ||| || BOX-20261231-A01 ||| ||
+            </div>
+            <div><strong>商品：</strong>[示例] 冷鲜鸡胸肉 (10kg/箱)</div>
+            <div><strong>净重/单位：</strong><span class="mono fw-700">20.550 kg</span> (共 2 件入 1 大周转箱)</div>
+            <div><strong>来源批次：</strong><span class="mono">LOT-20261228-C8</span> (效期至 2027-02-18)</div>
+            <div><strong>食安标识：</strong>厂家证有效 · 批次报告已复核通过</div>
+            <div><strong>配送站点：</strong>[示例] 早班 R-01 #1 · 一中第一食堂 (电话已隐)</div>
+          </div>
+          <div class="field-hint" style="margin-top:5px;">
+            红线：箱贴无采购成本、无完整电话/身份证；补打标签仅记审计，<strong>不得变更数量和批次</strong>（示意模板，不承诺特定热敏机协议）。
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1.3fr;gap:8px;">
+          <button type="button" class="btn">补打箱贴副本</button>
+          <button type="button" class="btn btn-primary">确认装箱完成 (暂存同步)</button>
+        </div>
+
+        <!-- 状态示例 4：同波次待拣队列进度与空余异常速览 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>本仓本人分拣队列进度 (江南主仓)</span>
+            <span class="badge badge-info">状态示例 4：加载同步就绪</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">已完成封箱 / 待分拣原子行</span>
+            <span class="v mono">已封 3 箱 / 剩 2 行 [示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">离线待重发实体打印队列</span>
+            <span class="v mono text-warn">1 张 (BOX-20261231-A01)</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k">采购进价 / 销售毛利列</span>
+            <span class="v"><span class="badge badge-quarantine">仓库端零金额渲染</span></span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="wx-tabbar">
+        <a href="./mini-07-picking-weigh.html" class="active"><span>●</span><span>配送分拣</span></a>
+        <a href="../design-v1/mini-02-receipt-photo.html"><span>○</span><span>核心验收</span></a>
+        <a href="../design-v1/mini-03-stockout-scan.html"><span>○</span><span>扫码出库</span></a>
+        <a href="./mini-06-trace-scan.html"><span>○</span><span>扫码查批</span></a>
+      </nav>
+    </div>
+
+    <!-- 每页必含：底部交互注释与角色字段权限差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-07-picking-weigh 临场分拣称重与装箱核对 · 375px）</span>
+        <span class="mono">对应清单：delivery / OA-014A + OA-020 · 新增分拣/箱标签打印规格</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 临场分拣交互、弱网幂等与箱贴红线：</strong>
+          <ul>
+            <li><strong>聚合不丢原子行与批次：</strong>分拣员即使按波次总拣，每次手工录入净重（精确至 <code>0.001</code>，强制带单位）并扫描绑定 <code>BOX-*</code> 箱码时，底层严格回写对应原子销售订单行与实际 FEFO 批次号。</li>
+            <li><strong>弱网草稿与重放不多拣：</strong>冷库弱网支持本地暂存分拣动作并绑定唯一 <code>Idempotency-Key</code>；恢复联网重放时，服务端校验同一分拣任务行状态，重复报文直接幂等返回既有装箱记录，绝不多扣库存或多生箱码；若重放时批次刚转隔离/过期，服务端照常 <code>422</code> 硬拦截。</li>
+            <li><strong>黑白箱贴独立规格：</strong>独立于 v1 正式送货单，仅含内部箱码、商品、数量/单位、来源批次、食安复核标识、配送站点必要信息及 <code>[示例]</code>，<strong>软件标签生成与实体打印状态分列</strong>；补打强制标 <code>【副本 COPY】</code> 且严禁改写数量或批次。</li>
+            <li><strong>本页可见状态实例（4 项）：</strong><strong>【弱网草稿与重放不多拣 Weak Network】</strong>、<strong>【错批/隔离批次拒绝 Rejected 422】</strong>、<strong>【净重偏差人工核验 &amp; 409 并发换批保护】</strong>、<strong>【软件已生·实体待印分列状态】</strong>。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>临场分拣称重页操作权限与可见信息</th>
+                <th>成本与隐私脱敏红线</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>仓库分拣员</strong></td>
+                <td>仅操作<strong>已授权本仓</strong>获派分拣任务：核对 FEFO 批号、手工录净重、绑箱码、预览/补打箱贴；保留底部切换至核心 OA 验收/出库/查批入口</td>
+                <td><strong>全页与箱贴物理剔除采购成本单价、库存金额、对客销售单价及毛利</strong>；隐藏客户收货人完整手机号与身份证号；403 拒绝跨仓接单</td>
+              </tr>
+              <tr>
+                <td><strong>仓库主管</strong></td>
+                <td>本仓净重超差人工复核、合法换批与释放原预留（同步参见 <a href="./web-10-picking.html">web-10</a>）</td>
+                <td><strong>同样不可见任何采购成本与毛利</strong>；无权特批放行隔离/过期/不足客户效期门槛的禁发批次</td>
+              </tr>
+              <tr>
+                <td><strong>司机</strong></td>
+                <td>不进入仓内称重改数页；仅在装车时扫描已封箱的 <code>BOX-*</code> 箱码核对站点与件数</td>
+                <td>禁止修改箱内商品净重与批次绑定关系；零价格、零成本可见</td>
+              </tr>
+              <tr>
+                <td><strong>业务员 / 采购 / 财务 / 老板</strong></td>
+                <td>老板与调度可只读查阅分拣进度与箱码追溯；采购/业务员/财务无仓内实物分拣操作权</td>
+                <td>即使老板查看本临场分拣屏与打印箱贴，箱贴模板本身亦永不印出采购成本，杜绝纸质标签外流泄密</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>箱贴打印控制项</th>
+                <th>允许印出字段（纯黑白 · 可调尺寸示意）</th>
+                <th>严禁印出或副作用禁止规则</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>基础溯源与配送信息</strong></td>
+                <td>内部箱码 <code>BOX-*</code>、商品名称规格、实称净重+单位、真实批次号、效期、食安已复核标识、站点简称、<code>[示例]</code></td>
+                <td><strong>严禁泄露采购成本、渠道供应商、客户完整手机号、个人身份证号</strong></td>
+              </tr>
+              <tr>
+                <td><strong>软件标签 vs 实体打印</strong></td>
+                <td>装箱确认即生成软件标签快照；热敏网桥弱网离线时实体打印列标「待重发」</td>
+                <td>补打强制加框 <code>【副本 COPY】</code> 并记审计，<strong>补打动作绝不变更数量与批次</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

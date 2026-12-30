@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Web 员工登录、会话失效与受权门禁 [示例] - 鲜品荟 OA 核心区 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 核心 OA 桌面端员工登录与会话原型]</strong>
+      <strong>不开放公开注册、禁止登录前自选角色、不支持写入真实员工口令或客户真实资料</strong>；认证通过后完全按服务端会话权限跳转受权三区工作台。全部账号与日志均标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: core / OA-011-core + OA-019 (web-30)</div>
+  </div>
+
+  <header class="topbar" style="border-bottom:2px solid var(--color-brand-800);">
+    <div class="topbar-title">
+      <span style="display:inline-block;padding:3px 8px;background:var(--color-brand-950);color:var(--color-text-inverse);font-weight:700;border-radius:var(--radius-xs);">鲜品荟 OA</span>
+      <h1>桌面端内部员工认证与会话安全门禁</h1>
+      <span class="demo-tag">[示例]</span>
+      <span class="badge badge-quarantine">仅限内部授权员工 · 无公开注册 · 无外客/供应商门户入口</span>
+    </div>
+    <div class="topbar-meta">
+      <strong>关联页面跳转核对：</strong>
+      <a href="./web-00-nav-dashboard.html" class="btn btn-xs btn-primary">授权后工作台 (web-00)</a>
+      <a href="./web-20-module-switch.html" class="btn btn-xs">模块开关 (web-20)</a>
+      <a href="./web-29-sales-dispatch.html" class="btn btn-xs">手工销售台 (web-29)</a>
+      <a href="./mini-05-login.html" class="btn btn-xs">小程序登录对照 (mini-05)</a>
+    </div>
+  </header>
+
+  <main class="workspace" style="max-width:1280px;margin:0 auto;">
+    <!-- 状态示例 1：会话过期 / 权限变更强制重登拦截条 (Session Invalid 401) -->
+    <div class="alert-bar alert-warn">
+      <div>
+        <strong>[状态示例 1：Web 会话失效拦截 · HTTP 401 Session Expired / Scope Updated]</strong>
+        检测到桌面端会话空闲超时（或管理员在 <span class="mono">web-20</span> / 员工档案调整了您的模块开关与授权项目切片），原 <span class="mono">HttpOnly</span> 会话令牌已失效。请重新输入内部员工凭证，验证通过后将按<strong>最新服务端权限</strong>恢复受权视图 <span class="demo-tag">[示例]</span>。
+      </div>
+      <span class="badge badge-warn">401 Re-Auth Required</span>
+    </div>
+
+    <!-- 主体双栏：左栏为桌面员工登录主面板 + 真实资料防写入锁；右栏为禁用/权限失败/错误状态包 & 授权后工作台落点预览 -->
+    <div class="grid-2">
+      <!-- 左栏：Web 员工登录表单（禁公开注册、禁角色自选、禁写生产真实资料） -->
+      <section class="panel" style="border-top:4px solid var(--color-brand-800);">
+        <div class="panel-header">
+          <h2 class="panel-title">
+            一、内部员工账号密码登录（服务端统一鉴权）
+            <span class="demo-tag">[示例]</span>
+          </h2>
+          <span class="badge badge-info">主体：广西鲜品荟供应链服务有限公司 [示例]</span>
+        </div>
+        <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+          <div style="padding:8px 10px;background:var(--color-demo-bg);border:1px solid var(--color-demo-border);border-radius:var(--radius-xs);font-size:var(--text-xs);color:var(--color-demo-text);">
+            <strong>[样例环境防真实资料写入保护]</strong> 本原型及演示账套严禁录入真实在职员工密码、身份证号、银行卡或真实学校客户非脱敏数据；表单已锁定为只读 <strong>[示例]</strong> 凭证占位。
+          </div>
+
+          <div class="field">
+            <label class="req">内部员工工号 / 登录账号</label>
+            <input class="input mono" type="text" value="EMP-FIN-002 (苏财务 [示例])" readonly>
+            <span class="field-hint">由行政在后台员工档案实名建档配发；系统无自助注册接口 (<span class="mono">POST /register</span> 不存在)</span>
+          </div>
+
+          <div class="field">
+            <label class="req">员工登录口令</label>
+            <input class="input mono" type="password" value="demo-placeholder-readonly" readonly>
+            <span class="field-hint">服务端采用慢哈希校验；连续输错 5 次自动触发 15 分钟冷却锁并写入安全审计</span>
+          </div>
+
+          <!-- 显式禁止角色自选说明框 -->
+          <div style="padding:9px 10px;background:var(--color-bg-subtle);border:1px dashed var(--color-border-strong);border-radius:var(--radius-xs);font-size:var(--text-sm);">
+            <strong>角色与作用域绑定规则（不提供角色自选控件）：</strong>
+            <div style="font-size:var(--text-xs);color:var(--color-text-secondary);margin-top:3px;line-height:1.5;">
+              登录页<strong>严禁放置“选择角色（老板/财务/仓库/业务）”下拉框</strong>，杜绝前端伪造身份切换。认证成功后，服务端会话严格绑定 <span class="mono">company_id + role_set + warehouse_ids + project_ids</span> 并执行字段级 DTO 成本脱敏。
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <span class="text-muted" style="font-size:var(--text-xs);">口令遗忘或岗位调动？联系行政管理员后台重置</span>
+            <div style="display:flex;gap:8px;">
+              <a href="./web-00-nav-dashboard.html" class="btn btn-primary">登录并进入受权工作台 [示例跳转]</a>
+            </div>
+          </div>
+
+          <!-- 状态示例 2：加载态 (Loading 服务端会话签发与三区路由计算) -->
+          <div style="border-top:1px solid var(--color-border-subtle);padding-top:10px;" aria-busy="true">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:var(--text-xs);">
+              <strong>[状态示例 2：加载中 Loading · 校验凭证与加载三区授权切片]</strong>
+              <span class="mono text-info">req_web_auth_30</span>
+            </div>
+            <div class="skeleton-line" style="width:92%;"></div>
+            <div class="skeleton-line" style="width:68%;margin-bottom:0;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右栏：错误 / 禁用 / 权限失败三大阻断状态实例 -->
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <!-- 状态示例 3：账号禁用 / 离职撤销 (Disabled 403) -->
+        <section class="panel" style="border-left:4px solid var(--color-quarantine-border);">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              [状态示例 3：账号已禁用 / 离职停用 · HTTP 403]
+              <span class="badge badge-quarantine">ACCOUNT_DISABLED</span>
+            </h2>
+          </div>
+          <div class="panel-body" style="font-size:var(--text-sm);">
+            账号 <span class="mono fw-700">EMP-SLS-004 (张某 [示例])</span> 当前状态为<strong>「离职禁用」</strong>，拒绝签发 Web 与小程序任何会话令牌；该员工在职期间经手的历史采购/销售/签收单据签名归属保留只读审计，绝不物理删除员工记录。
+          </div>
+        </section>
+
+        <!-- 状态示例 4：权限失败（空作用域 / 未授权页面越权拒绝 403） -->
+        <section class="panel" style="border-left:4px solid var(--color-danger-border);">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              [状态示例 4：权限失败 · 空作用域或越权访问 403]
+              <span class="badge badge-danger">PERMISSION_DENIED</span>
+            </h2>
+          </div>
+          <div class="panel-body" style="font-size:var(--text-sm);display:flex;flex-direction:column;gap:6px;">
+            <div>
+              <strong>场景 A（新建档未赋权空态阻断）：</strong>员工 <span class="mono">EMP-NEW-022 (王某 [示例])</span> 口令校验通过，但尚未绑定任何有效角色或仓库/项目切片（<code>authorized_scopes = []</code>），系统拦截进入工作台并提示联系管理员完成最小授权。
+            </div>
+            <div>
+              <strong>场景 B（登录后 URL 越权直连失败）：</strong>如仓管员 <span class="mono">李仓 [示例]</span> 手工输入 <span class="mono">/finance/invoices</span> 或 <span class="mono">/system/module-switches</span>，路由守卫与后端接口双重返回 <strong>403 权限失败</strong>并记审计日志。
+            </div>
+          </div>
+        </section>
+
+        <!-- 状态示例 5：账密错误与暴力破解锁定 (Error 401 / 429) -->
+        <section class="panel" style="border-left:4px solid var(--color-danger-border);">
+          <div class="panel-header">
+            <h2 class="panel-title">
+              [状态示例 5：登录凭据错误与防爆破锁止 · 401 / 429]
+              <span class="badge badge-danger">错误 4/5 次</span>
+            </h2>
+          </div>
+          <div class="panel-body" style="font-size:var(--text-sm);color:var(--color-danger-text);">
+            工号或口令校验失败（不区分“工号不存在”与“密码错误”以防账号枚举）；再失败 1 次将触发 <strong>HTTP 429 临时锁定 15 分钟</strong> <span class="demo-tag">[示例]</span>。
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 第二部分：授权成功后工作台映射预览表（展示服务端会话驱动的三区裁剪落点） -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">
+          二、授权成功后工作台路由与三区会话切片预览（由服务端令牌决定 · 非用户自选）
+          <span class="demo-tag">[示例]</span>
+        </h2>
+        <a href="./web-00-nav-dashboard.html" class="btn btn-xs">打开 web-00 跨区待办工作台实景</a>
+      </div>
+      <div class="panel-body tight table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>示例认证员工</th>
+              <th>服务端绑定角色 &amp; 数据作用域</th>
+              <th>授权后默认进入工作台视图</th>
+              <th>左侧三区可见菜单 (取启用开关交集)</th>
+              <th>会话级 DTO 硬脱敏约束</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">EMP-BOS-001<br>吴总 <span class="demo-tag">[示例]</span></td>
+              <td>老板 · 全公司两仓 / 全项目</td>
+              <td><a href="./web-00-nav-dashboard.html">web-00 跨区待办工作台</a>（全公司食安+逾期+跨区审批）</td>
+              <td>核心 OA + 配送中心(已开) + 智能工具(含统计19)</td>
+              <td>可见成本与毛利；<strong>禁自审本人单据，无食安特批放行权</strong></td>
+            </tr>
+            <tr>
+              <td class="mono">EMP-FIN-002<br>苏财务 <span class="demo-tag">[示例]</span></td>
+              <td>财务 · 全项目账套核销与审计</td>
+              <td><a href="./web-00-nav-dashboard.html">web-00 跨区待办工作台</a>（突出已签收逾期 AR 与待核损耗/价格）</td>
+              <td>核心 OA 全页 + 配送获权复核页(07价格/11签拒/12损耗)</td>
+              <td>可见批次成本层与发票价税；不展示 AI 拍单与现场拣货操作</td>
+            </tr>
+            <tr>
+              <td class="mono">EMP-WH-019<br>李仓 <span class="demo-tag">[示例]</span></td>
+              <td>仓库 · 仅限南宁江南主仓 (<span class="mono">WH-NN-01</span>)</td>
+              <td><a href="./web-00-nav-dashboard.html">web-00</a>（仅投射江南主仓食安预警、待验收、待出库/分拣）</td>
+              <td>核心 OA(02验收/03批次/29发运/04打印) + 配送(10拣货/12盘点)</td>
+              <td><strong>物理剔除采购单价、库存金额、客户应收 AR 与毛利；五象仓 403</strong></td>
+            </tr>
+            <tr>
+              <td class="mono">EMP-SLS-008<br>陈业务 <span class="demo-tag">[示例]</span></td>
+              <td>业务员 · 仅限项目甲 (<span class="mono">PRJ-2026-A</span>)</td>
+              <td><a href="./web-00-nav-dashboard.html">web-00</a>（仅投射项目甲待审订单、在途签收与本项目逾期提醒）</td>
+              <td>核心 OA(29手工销售/04送货单/06仅项目甲应收) + 配送(07/08) + 智能(18)</td>
+              <td><strong>物理剔除上游采购进价与毛利；项目乙及公共池对客开单 403</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 每页必含：底部交互注释与角色字段权限差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（web-30-login Web 员工登录、会话失效与授权门禁）</span>
+        <span class="mono">对应清单：core / OA-011-core + OA-019 · 账号禁用不删历史与最小授权</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. Web 登录会话机制与合规红线：</strong>
+          <ul>
+            <li><strong>封闭式企业员工认证：</strong>无公开注册、无第三方社交账号自建用户、无外部客户或供应商登录入口。未登录请求访问任意业务路径一律 <code>401</code> 重定向至本页。</li>
+            <li><strong>无前端角色自选、无真实资料入样：</strong>登录态严格由后端签发的 <code>HttpOnly</code> 会话或短期令牌承载角色与仓/项目切片（注：其他设计稿顶栏的“预览角色视角切换器”仅为静态原型审稿对照辅助，真实生产界面绝不存在前端切角色控件）；原型与测试样例禁止写入真实个人隐私或生产密码。</li>
+            <li><strong>即时吊销与审计留痕：</strong>员工离职停用或后台回收权限后，服务端会话校验即时返回 <code>403</code> 强制下线；每次登录成功、失败、锁定、会话过期与越权拦截均写入 <code>audit_event</code>。</li>
+            <li><strong>本页可见状态实例（5 项）：</strong><strong>【会话过期/权限变更失效 401】</strong>、<strong>【鉴权与切片计算加载态 Loading】</strong>、<strong>【账号离职禁用阻断 403】</strong>、<strong>【空权限切片/URL 越权权限失败 403】</strong>、<strong>【凭据错误与防爆破锁定 401/429】</strong>。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>Web 登录准入与会话有效期策略</th>
+                <th>登录后全局字段隔离与成本脱敏基线</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>老板 / 财务</strong></td>
+                <td>准入桌面全功能后台；涉及审批、核销、模块开关等敏感操作强校验服务端活跃会话与同人禁自审</td>
+                <td>具备全项目财务成本查阅权，但会话内同样受食安硬门禁与已过账单据禁改约束</td>
+              </tr>
+              <tr>
+                <td><strong>仓库 / 采购 / 业务员 / 专项录单员</strong></td>
+                <td>准入各自获权分区与页面；未启用模块及未获权路由在服务端与前端路由层双双屏蔽</td>
+                <td><strong>仓库/业务员/录单员会话全局脱敏采购成本与毛利；采购会话默认屏蔽全客户销售报价与对客应收台账</strong></td>
+              </tr>
+              <tr>
+                <td><strong>司机</strong></td>
+                <td>日常仅使用小程序 <a href="./mini-08-driver-tasks.html">mini-08</a> 便携执行路线任务；默认不赋桌面后台复杂制单/账务角色（若强登无 Web 作用域则触发 403 权限失败）</td>
+                <td>仅限本人当次车次必要配送信息，零采购成本、零销售账单</td>
+              </tr>
+              <tr>
+                <td><strong>离职停用账号 / 外部访客</strong></td>
+                <td><strong>403 / 401 全面阻断登录</strong></td>
+                <td>零业务数据返回；离职账号仅保留历史单据只读创建人/审批人姓名引用</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

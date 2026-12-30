@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信小程序 · 司机当日任务、装车扫描与签拒回单 (375px) [示例] - 鲜品荟 OA 配送中心 (design-v2)</title>
+  <link rel="stylesheet" href="./tokens.css">
+  <style>
+    .wx-tabbar-2 { grid-template-columns: repeat(2, 1fr); }
+  </style>
+</head>
+<body>
+  <div class="demo-env-banner">
+    <div>
+      <strong>[示例环境 · 配送中心司机任务与签拒回单原型]</strong>
+      司机仅见本人当次指派站点与箱数，已移交任务即刻隐藏；支持装车冲突拦截、部分签/拒、签字拍照与<strong>无相机权限手工凭证</strong>；<strong>后端确认过账前严禁呈现“已入账”</strong>。全部数据标 <strong>[示例]</strong>。
+    </div>
+    <div class="mono">基线: arch-v1.1 | 模块: delivery / OA-015B + OA-020 (mini-08)</div>
+  </div>
+
+  <div class="mini-stage">
+    <nav class="mini-QuickNav">
+      <strong>v2 小程序补稿 (375px)：</strong>
+      <a href="./mini-00-nav-roles.html">M0 六角色导航</a> ·
+      <a href="./mini-05-login.html">M5 员工登录</a> ·
+      <a href="./mini-06-trace-scan.html">M6 扫码追溯</a> ·
+      <a href="./mini-16-sign-reject.html">M16 基础签拒(core)</a> ·
+      <a href="./mini-07-picking-weigh.html">M7 分拣称重</a> ·
+      <a href="./mini-08-driver-tasks.html" class="fw-700">[M8 司机任务(delivery)]</a> ·
+      <a href="./mini-09-proxy-order.html">M9 便携代录</a>
+      <span class="text-muted">|</span>
+      <strong>桌面端对照：</strong>
+      <a href="./web-11-route-delivery.html">web-11 手工路线与配送签拒</a>
+    </nav>
+
+    <!-- 375px 标准微信小程序手机框 -->
+    <div class="phone-frame" role="region" aria-label="微信小程序 375px 司机任务视口">
+      <div class="wx-statusbar">
+        <span>06:48</span>
+        <span>4G弱信号 · 78%</span>
+      </div>
+      <div class="wx-navbar">
+        <div class="wx-navbar-title">司机任务·装车与签拒回单 [示例]</div>
+        <div class="wx-capsule">
+          <span>•••</span>
+          <span style="opacity:0.4;">|</span>
+          <span>◎</span>
+        </div>
+      </div>
+
+      <div class="wx-body">
+        <!-- 司机最小必要信息授权头卡 -->
+        <div class="wx-card" style="background:var(--color-brand-950);color:var(--color-text-inverse);">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>马司机 <span class="demo-tag">[示例]</span> · 桂A·8821X</strong>
+            <span class="badge badge-warn">路线 R-20261231-AM01</span>
+          </div>
+          <div style="font-size:var(--text-xs);color:var(--color-border-default);margin-top:4px;line-height:1.45;">
+            早班江南学区线（当前有效指派 3 站 · 原 #4 站移交刘司机后已立即隐藏）<br>
+            <span style="color:var(--color-warn-bg);">DTO 裁剪：仅含站点次序/时限/箱码，不含采购成本、销售单价与客户账单</span>
+          </div>
+        </div>
+
+        <!-- 状态示例 1：装车扫描冲突 (Rejected / Conflict 409) -->
+        <div class="alert-bar alert-danger" style="padding:7px 10px;font-size:var(--text-xs);">
+          <div>
+            <strong>[状态示例 1：装车冲突 · HTTP 409/422 错车拦截]</strong><br>
+            刚扫入箱码 <span class="mono fw-700">BOX-20261231-B09 [示例]</span> 归属「五象二号线 · 刘司机」，非本车次授权清单，禁止装车发运！
+          </div>
+        </div>
+
+        <!-- 状态示例 2：弱网重复回执幂等去重 & 未入账声明 -->
+        <div class="alert-bar alert-warn" style="padding:7px 10px;font-size:var(--text-xs);">
+          <div>
+            <strong>[状态示例 2：弱网重传去重 Duplicate &amp; 未确认禁标已入账]</strong><br>
+            食堂地下收货区重传命中同一回执幂等键 <span class="mono">pod_m08_058a</span>，系统已自动复用单次回单记录；<strong>后端未完成正式签收过账前，状态保持「待后端确权」，绝不呈现“已入账/已收款”</strong> <span class="demo-tag">[示例]</span>。
+          </div>
+        </div>
+
+        <!-- 司机授权站点次序与送货时限列表 -->
+        <div class="wx-card">
+          <div class="wx-card-title">
+            <span>一、当日站点次序与装车/时限</span>
+            <span class="demo-tag">[示例]</span>
+          </div>
+          <div class="wx-kv">
+            <span class="k"><strong>#1</strong> [示例] 一中第一食堂<br><span class="mono text-muted">时限 06:00-07:00 | DLV-12-058</span></span>
+            <span class="v"><span class="badge badge-info">签8拒2·待后端确认</span><br><span class="mono" style="font-size:var(--text-xs);">10/10箱已装 · 未入账</span></span>
+          </div>
+          <!-- 状态示例 3：交付窗口超时告警 -->
+          <div class="wx-kv">
+            <span class="k"><strong>#2</strong> [示例] 一中第二食堂<br><span class="mono text-danger">时限 06:30-07:00 | DLV-12-059</span></span>
+            <span class="v"><span class="badge badge-danger">状态3：超时+22m告警</span><br><span class="mono" style="font-size:var(--text-xs);">6/6箱在途 · 去交接</span></span>
+          </div>
+          <div class="wx-kv">
+            <span class="k"><strong>#3</strong> [示例] 江南实验幼儿园<br><span class="mono text-muted">时限 07:15-07:45 | DLV-12-060</span></span>
+            <span class="v"><span class="badge badge-warn">装车扫描 4/5 箱</span><br><span class="mono" style="font-size:var(--text-xs);">差 BOX-A19 待扫装</span></span>
+          </div>
+          <div style="margin-top:6px;padding:5px 8px;background:var(--color-bg-subtle);border:1px dashed var(--color-border-default);font-size:var(--text-xs);color:var(--color-text-muted);">
+            已移交隐藏审计：原指派单 <span class="mono">DLV-12-061 [示例]</span> 经调度卸车交接改派后已从本机列表移除，防止双司机重复送货。
+          </div>
+        </div>
+
+        <!-- 当前站点 (#1 DLV-202612-058) 部分签/拒数量与凭证回单 -->
+        <div class="wx-card" style="border-left:4px solid var(--color-brand-700);">
+          <div class="wx-card-title">
+            <span>二、站点 #1 现场签拒回单 (DLV-12-058)</span>
+            <span class="badge badge-quarantine">含拒收退隔离</span>
+          </div>
+
+          <div style="font-size:var(--text-xs);color:var(--color-text-secondary);margin-bottom:6px;">
+            收货档口：[示例] 南宁一中第一食堂后勤验收台（零价格显示，按批次核量）
+          </div>
+
+          <!-- 明细行 1：全签 -->
+          <div style="padding:6px 0;border-top:1px solid var(--color-border-subtle);font-size:var(--text-xs);">
+            <div style="display:flex;justify-content:space-between;font-weight:600;">
+              <span>1) [示例] 一级大豆油 20L/桶</span>
+              <span class="mono">批 LOT-OIL-11 | 发 5.000</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;">
+              <div class="field">
+                <label style="font-size:var(--text-xs);">现场实签 (桶)</label>
+                <input class="input num" type="text" value="5.000">
+              </div>
+              <div class="field">
+                <label style="font-size:var(--text-xs);">现场拒收 (桶)</label>
+                <input class="input num" type="text" value="0.000">
+              </div>
+            </div>
+          </div>
+
+          <!-- 明细行 2：部分签收 + 部分拒收随车带回隔离 -->
+          <div style="padding:6px 0;border-top:1px solid var(--color-border-subtle);font-size:var(--text-xs);">
+            <div style="display:flex;justify-content:space-between;font-weight:600;">
+              <span>2) [示例] 冷鲜鸡胸肉 10kg/箱</span>
+              <span class="mono">批 LOT-1228-C8 | 发 5.000</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;">
+              <div class="field">
+                <label class="req" style="font-size:var(--text-xs);">现场实签 (箱)</label>
+                <input class="input num fw-700" type="text" value="3.000">
+              </div>
+              <div class="field">
+                <label style="font-size:var(--text-xs);color:var(--color-danger-text);">现场拒收 (箱)</label>
+                <input class="input num text-danger" style="border-color:var(--color-danger-border);" type="text" value="2.000">
+              </div>
+            </div>
+            <div class="field-hint text-danger" style="margin-top:3px;">
+              拒收原因：[示例] 外周转箱受潮压损（2.000 箱随车退回江南主仓入 <strong>QUARANTINE 隔离桶</strong>待质控复检，严禁车上直转下一站客户！）
+            </div>
+          </div>
+
+          <!-- 状态示例 4：相机权限被拒 → 手工凭证方式降级 -->
+          <div style="margin-top:6px;padding:8px;background:var(--color-bg-subtle);border:1px solid var(--color-border-default);border-radius:var(--radius-xs);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong style="font-size:var(--text-xs);">[状态示例 4：相机权限被拒 → 手工凭证模式]</strong>
+              <span class="badge badge-warn">手工凭证兜底</span>
+            </div>
+            <div style="display:flex;gap:6px;margin-bottom:6px;">
+              <button type="button" class="btn btn-xs" style="flex:1;">手写签字板 [已采]</button>
+              <button type="button" class="btn btn-xs btn-disabled" disabled style="flex:1;">拍照传单 (相机被拒)</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:6px;">
+              <div class="field">
+                <label class="req" style="font-size:var(--text-xs);">纸质白联回单号</label>
+                <input class="input mono" type="text" value="DLV-058-W1 [示例]">
+              </div>
+              <div class="field">
+                <label class="req" style="font-size:var(--text-xs);">客户验收双签人</label>
+                <input class="input" type="text" value="赵后勤 [示例]">
+              </div>
+            </div>
+            <div class="field-hint" style="margin-top:4px;">
+              纸质双签白联返仓交调度/财务核验后，调用核心唯一签收命令完成确权。
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-primary" style="min-height:40px;width:100%;">
+          提交现场签拒回执（仅回传待确认 · 不直接记已入账）[示例]
+        </button>
+
+        <div style="background:var(--color-brand-50);border:1px solid var(--color-info-border);border-radius:var(--radius-sm);padding:7px 9px;font-size:var(--text-xs);color:var(--color-info-text);line-height:1.45;">
+          <strong>状态边界声明：</strong>司机提交回执后仅标识「现场已交接·待后端核验」；在后台财务/内勤复核凭据并执行 <code>core</code> 唯一签收过账命令前，<strong>绝不呈现“已入账/已结算/已付款”</strong>。
+        </div>
+      </div>
+
+      <nav class="wx-tabbar wx-tabbar-2">
+        <a href="./mini-08-driver-tasks.html" class="active"><span>●</span><span>今日路线任务(3)</span></a>
+        <a href="#pod-form"><span>○</span><span>装车与签拒回单</span></a>
+      </nav>
+    </div>
+
+    <!-- 每页必含：底部交互注释与角色字段权限差异 -->
+    <section class="interaction-notes">
+      <div class="interaction-notes-header">
+        <span>交互注释与角色字段权限差异（mini-08-driver-tasks 司机任务、装车扫描与签拒回单 · 375px）</span>
+        <span class="mono">对应清单：delivery / OA-015B + OA-020 · 调用 core 唯一签收命令</span>
+      </div>
+      <div class="interaction-notes-body">
+        <div>
+          <strong>1. 司机端履约边界与账务确权红线：</strong>
+          <ul>
+            <li><strong>最小必要信息与即时移交隐藏：</strong>司机登录仅拉取本人当次车次指派的站点顺序、交付时间窗、收货档口及装车箱码。若某单在发车前或中途经实物交接重派给其他司机，原司机端即刻隐藏该任务详情，杜绝重复配送。</li>
+            <li><strong>相机受限手工凭证兜底：</strong>现场优先采集收货人签字与纸质送货白联照片；当司机手机拒绝相机授权或地下室无法拍摄时，允许切换「手工凭证登记」（必填纸质回单联号、客户验收人及双签异常说明），返仓交原件核验。</li>
+            <li><strong>后端确认前禁标“已入账”：</strong>司机端提交回单仅将配送任务置为「回单待核验」；必须经后端复核并执行 <code>core</code> 唯一正式签收过账命令（与 <a href="./mini-16-sign-reject.html">mini-16</a> / <a href="./web-11-route-delivery.html">web-11</a> 同源）后，才一次性按实签量生成应收 AR 与结转批次成本；拒收实物禁止车上转卖，强制退回原仓 <code>QUARANTINE</code> 隔离桶。</li>
+            <li><strong>本页可见状态实例（4 项）：</strong><strong>【装车扫描错车冲突 409/422】</strong>、<strong>【弱网重复回执幂等去重 &amp; 未入账保护】</strong>、<strong>【站点交付窗口超时告警 +22m】</strong>、<strong>【相机权限拒绝切换手工凭证】</strong>。</li>
+          </ul>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色</th>
+                <th>在配送任务与签拒链路中的操作权限</th>
+                <th>必须隐藏 / 脱敏的数据字段</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>司机</strong></td>
+                <td>查看本人有效指派路线次序与时窗、扫码核验装车箱码、录入现场实签/拒收数量与签字/拍照/手工凭证、带回拒收箱交仓</td>
+                <td><strong>彻底隐藏采购成本单价、对客销售单价、整单金额、应收 AR 余额及毛利</strong>；隐藏其他司机路线、全量客户档案及已移交站点</td>
+              </tr>
+              <tr>
+                <td><strong>仓库 / 仓配调度</strong></td>
+                <td>在 <a href="./web-11-route-delivery.html">web-11</a> 手工排线派车、发车转在途、清点司机带回的拒收箱并锁入 <code>QUARANTINE</code> 隔离区</td>
+                <td><strong>采购成本与毛利全脱敏</strong>；已扫码装车转在途的路线未经卸车交接核验不可强行改派（409 锁止）</td>
+              </tr>
+              <tr>
+                <td><strong>业务员</strong></td>
+                <td>只读追踪本人获权项目关联送货单的在途/超时/部分拒收进度（若未开配送中心则直接用 <a href="./mini-16-sign-reject.html">mini-16</a> 基础签拒）</td>
+                <td>不可见他项目路线站点；<strong>不可见上游采购成本与毛利</strong></td>
+              </tr>
+              <tr>
+                <td><strong>财务 / 老板</strong></td>
+                <td>核验纸质白联/电子签收凭据与实签差异，触发或审计正式签收过账记 AR 与结转成本</td>
+                <td>一旦生成 <code>posting_event</code> 永久冻结禁改；配送状态更新绝不自动等同于客户已付款核销</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>配送状态阶段</th>
+                <th>司机端呈现文案（严禁误导已入账）</th>
+                <th>对应库存与财务 AR 真实状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>装车在途 / 超时告警</strong></td>
+                <td>已扫码装车发运（逾承诺时间窗标红超时告警）</td>
+                <td><code>IN_TRANSIT</code> 在途库存；<strong>AR = ¥0.00</strong> [示例]</td>
+              </tr>
+              <tr>
+                <td><strong>司机已交回单（待核验）</strong></td>
+                <td>部分签/拒回执已同步 · <strong>待后端确认（未入账）</strong></td>
+                <td>暂未生成 <code>posting_event</code>；拒收箱待仓管清点入隔离桶</td>
+              </tr>
+              <tr>
+                <td><strong>后端调用 core 签收过账后</strong></td>
+                <td>本站任务已核结归档</td>
+                <td>按实签量一次性记应收 AR 与结转成本；拒收量正式锁入 <code>QUARANTINE</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
