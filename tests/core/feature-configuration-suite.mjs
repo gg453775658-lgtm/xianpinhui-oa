@@ -35,9 +35,9 @@ export async function runFeatureSuite(t,fixture){
   let one,two,first,firstKey,firstApproval,left,right,chosen,loser,chosenApproval,staleOwner,staleReq;
   t.after(async()=>{try{if(one)await one.app.close();if(two)await two.app.close();}finally{await fixture.close();}});
   let C;
-  await t.test('[示例] exact fresh 11 history, fixed catalogue and original actions, no configuration/user seed; pure public exports',async()=>{
+  await t.test('[示例] exact fresh 12 history, fixed catalogue and original actions, no configuration/user seed; pure public exports',async()=>{
     const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-    assert.equal(h.length,11);assert.equal(h[9].migration_name,'20261230001000_core_purchase_order');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');
+    assert.equal(h.length,12);assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');assert.equal(h[9].migration_name,'20261230001000_core_purchase_order');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');
     assert.deepEqual(await counts(db),Array(7).fill(0n));
     assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM app_user`))[0].n),0n);
     assert.deepEqual((await db.read(sql`SELECT key,zone,status,prerequisites_json FROM feature_catalog ORDER BY key`)).map(x=>({...x})),
@@ -316,7 +316,7 @@ export async function runFeatureUpgrade(t,fixture,createFixture){
   await t.test('[示例] exact 11→11 reference restoration, all 8/9/10/11 incompatible manifest prefixes rejected; original bytes unchanged',async()=>{
     manifest11=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(manifest11.schema.length,11);assert.equal(manifest11.format,'XPH_EVIDENCE_V2');
     assert.deepEqual(manifest11.schema.slice(0,10),manifest10.schema);assert.deepEqual(manifest11.objects,manifest10.objects);assert.deepEqual(manifest11.bindings,manifest10.bindings);assert.notEqual(manifest11.waterpoint,manifest10.waterpoint);
-    target11=await createFixture();others.push(target11);await H.seed(target11.db,p);await cloneRefs(fixture,target11);
+    target11=await createFixture({throughFeatureConfiguration:true});others.push(target11);await H.seed(target11.db,p);await cloneRefs(fixture,target11);
     assert.deepEqual(await restoreEvidenceFixture(db,store,target11.db,target11.evidenceStore,manifest11,CONFIRM),{missingIds:[],corruptIds:[],orphanKeys:[]});
     assert.deepEqual(await buildEvidenceManifest(target11.db,target11.evidenceStore,CONFIRM),manifest11);
     const old8=await createFixture({throughEvidence:true}),old9=await createFixture({throughRegister:true});others.push(old8,old9);

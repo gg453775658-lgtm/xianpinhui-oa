@@ -22,6 +22,7 @@
 | [contract-change-OA-013-A.md](contract-change-OA-013-A.md) | core 私有原件、受权读取、不可变记录和隔离附件恢复第八迁移 |
 | [contract-change-OA-013-B.md](contract-change-OA-013-B.md) | core 资质主体/批次登记、不可变原件版本、独立审核撤销第九迁移 |
 | [contract-change-OA-013-C.md](contract-change-OA-013-C.md) | core 采购计划、不可变内容版本、独立审批第十迁移；不产生验收、货权、库存/AP/资金或食安合格 |
+| [contract-change-OA-013-D1.md](contract-change-OA-013-D1.md) | core 实到物理事实、统一生产批次、报告引用与独立核实第十二迁移；不确权、食安、库存/AP或资金 |
 | [contract-change-OA-011-feature-configuration.md](contract-change-OA-011-feature-configuration.md) | core共享持久化禁用预配置、固定36目录与双OWNER独立审核第十一迁移；不启用扩展 |
 | [roadmap-zones-and-references.md](roadmap-zones-and-references.md) | 三区独立排期、统一三源处置矩阵与开启门禁（最新指令） |
 | [three-line-freeze.md](three-line-freeze.md) | 三线归属、共享接口/事件、迁移编号与单点门禁冻结 |

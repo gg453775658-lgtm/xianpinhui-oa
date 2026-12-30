@@ -133,7 +133,7 @@ export async function runPurchaseSuite(t,fixture){
   const noMoney=async()=>assert.deepEqual(await counts(db,balanceQueries),[0n,0n,0n,0n,0n]);
   await t.test('[示例] actual fresh 01000, exact unchanged role catalogue, default closed and real six-role Web/Mini authentication',async()=>{
     const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-    assert.equal(h.length,11);assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');assert.equal(h[8].migration_name,'20261230000900_core_evidence_register_review');assert.equal(h[9].migration_name,'20261230001000_core_purchase_order');
+    assert.equal(h.length,12);assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');assert.equal(h[8].migration_name,'20261230000900_core_evidence_register_review');assert.equal(h[9].migration_name,'20261230001000_core_purchase_order');
     // R2 explicitly named composite keys retain both real distinct sets of columns.
     if(db.dialect==='postgres'){
       const keys=await db.read(sql`SELECT conname,contype,pg_get_constraintdef(oid) AS definition FROM pg_constraint

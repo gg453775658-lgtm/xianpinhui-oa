@@ -47,6 +47,7 @@ model DocHeader {
   @@unique([org_id,project_id,id])
   @@unique([org_id,doc_type,doc_no])
   @@map("doc_header")
+  rda_head_fk_back ReceiptArrival[] @relation("rda_head_fk")
 }
 model DocLine {
   id String @id
@@ -61,6 +62,7 @@ model DocLine {
   @@unique([org_id,project_id,id])
   @@unique([header_id,line_no])
   @@map("doc_line")
+  rda_line_anchor_fk_back ReceiptArrivalRevisionLine[] @relation("rda_line_anchor_fk")
 }
 model PostingEvent {
   id String @id
@@ -181,6 +183,8 @@ model AppUser {
   evidenceVersions EvidenceVersion[]
   evidenceEvents EvidenceEvent[]
   evidenceDownloadAudits EvidenceDownloadAudit[]
+  rda_maker_fk_back ReceiptArrival[] @relation("rda_maker_fk")
+  rda_event_actor_fk_back ReceiptArrivalEvent[] @relation("rda_event_actor_fk")
 }
 model Role {
   fc_rr_role_fk_back FeatureFlagRequestRole[] @relation("fc_rr_role_fk")
@@ -317,6 +321,7 @@ model ProjectProfile {
   @@map("project_profile")
   attachments Attachment[]
   evidenceRecords EvidenceRecord[]
+  rda_project_fk_back ReceiptArrival[] @relation("rda_project_fk")
 }
 model Customer {
   id String @id
@@ -403,6 +408,7 @@ model Sku {
   @@unique([org_id,id])
   @@unique([org_id,code])
   @@map("sku")
+  rda_lot_sku_fk_back ProductionLot[] @relation("rda_lot_sku_fk")
 }
 model SkuUnit {
   id String @id
@@ -527,6 +533,8 @@ model Manufacturer {
   @@unique([org_id,id])
   @@unique([org_id,code])
   @@map("manufacturer")
+  rda_line_mfr_fk_back ReceiptArrivalRevisionLine[] @relation("rda_line_mfr_fk")
+  rda_lot_mfr_fk_back ProductionLot[] @relation("rda_lot_mfr_fk")
 }
 model ProjectSupplier {
   org_id String
@@ -777,6 +785,7 @@ model EvidenceVersion {
   @@unique([org_id,project_id,record_id,version,attachment_id])
   @@index([org_id,project_id,attachment_id],map:"evidence_version_attachment_idx")
   @@map("evidence_version")
+  rda_ref_version_fk_back ReceiptArrivalReportRef[] @relation("rda_ref_version_fk")
 }
 model EvidenceEvent {
   org_id String
@@ -800,6 +809,7 @@ model EvidenceEvent {
   @@unique([org_id,project_id,actor_id,operation,record_id,version,revision])
   @@index([org_id,project_id,record_id,version,revision],map:"evidence_event_version_revision_idx")
   @@map("evidence_event")
+  rda_ref_event_fk_back ReceiptArrivalReportRef[] @relation("rda_ref_event_fk")
 }
 model EvidenceCommand {
   org_id String
@@ -884,6 +894,8 @@ model PurchaseOrderRevision {
   @@unique([org_id,project_id,header_id,content_version,supplier_id])
   @@unique([org_id,project_id,header_id,created_header_version])
   @@map("purchase_order_revision")
+  @@unique([org_id,project_id,header_id,content_version,supplier_id,warehouse_id],map:"rda_src_plan_uk")
+  rda_src_plan_fk_back ReceiptArrival[] @relation("rda_src_plan_fk")
 }
 model PurchaseOrderRevisionLine {
   org_id String
@@ -928,6 +940,9 @@ model PurchaseOrderRevisionLine {
   @@unique([org_id,project_id,header_id,content_version,position])
   @@index([org_id,project_id,header_id,line_id,content_version],map:"po_revision_line_anchor_idx")
   @@map("purchase_order_revision_line")
+  @@unique([org_id,project_id,header_id,content_version,line_id,supplier_id,sku_id,base_unit_id,base_unit_version],map:"rda_src_line_uk")
+  rda_line_src_fk_back ReceiptArrivalRevisionLine[] @relation("rda_line_src_fk")
+  rda_guard_src_fk_back ReceiptSourceGuard? @relation("rda_guard_src_fk")
 }
 model PurchaseOrderEvent {
   org_id String
@@ -953,6 +968,7 @@ model PurchaseOrderEvent {
   @@unique([org_id,project_id,header_id,header_version,actor_id,operation],map:"po_event_actor_uk")
   @@index([org_id,project_id,actor_id,occurred_ms],map:"po_event_actor_idx")
   @@map("purchase_order_event")
+  rda_src_approve_fk_back ReceiptArrival[] @relation("rda_src_approve_fk")
 }
 model PurchaseOrderCommand {
   org_id String
@@ -1099,4 +1115,208 @@ model FeatureConfigCommand {
   @@id([org_id,actor_id,operation,idem_key])
   @@unique([event_id],map:"fc_cmd_event_uk")
   @@map("feature_config_command")
+}
+
+model ReceiptArrival {
+  id String
+  org_id String
+  project_id String
+  doc_type String
+  maker_id String
+  initial_header_version Int
+  po_id String
+  po_content_version Int
+  po_approval_version Int
+  po_approval_operation String
+  supplier_id String
+  warehouse_id String
+  capture_day String
+  captured_ms BigInt
+  rda_project_fk ProjectProfile @relation("rda_project_fk",fields:[org_id,project_id],references:[org_id,project_id],onDelete:Restrict,onUpdate:Restrict)
+  rda_maker_fk AppUser @relation("rda_maker_fk",fields:[org_id,maker_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  rda_head_fk DocHeader @relation("rda_head_fk",fields:[org_id,project_id,id,doc_type,maker_id],references:[org_id,project_id,id,doc_type,maker_id],onDelete:NoAction,onUpdate:NoAction)
+  rda_src_plan_fk PurchaseOrderRevision @relation("rda_src_plan_fk",fields:[org_id,project_id,po_id,po_content_version,supplier_id,warehouse_id],references:[org_id,project_id,header_id,content_version,supplier_id,warehouse_id],onDelete:Restrict,onUpdate:Restrict)
+  rda_src_approve_fk PurchaseOrderEvent @relation("rda_src_approve_fk",fields:[org_id,project_id,po_id,po_approval_version,po_content_version,po_approval_operation],references:[org_id,project_id,header_id,header_version,content_version,operation],onDelete:Restrict,onUpdate:Restrict)
+  rda_initial_fk ReceiptArrivalEvent @relation("rda_initial_fk",fields:[org_id,project_id,id,initial_header_version],references:[org_id,project_id,header_id,header_version],onDelete:NoAction,onUpdate:NoAction)
+  rda_rev_head_fk_back ReceiptArrivalRevision[] @relation("rda_rev_head_fk")
+  rda_line_src_head_fk_back ReceiptArrivalRevisionLine[] @relation("rda_line_src_head_fk")
+  @@id([id])
+  @@unique([org_id,project_id,id],map:"rda_id_scope_uk")
+  @@unique([org_id,project_id,id,po_id,po_content_version,supplier_id],map:"rda_po_scope_uk")
+  @@index([org_id,project_id,warehouse_id,id],map:"rda_project_warehouse_idx")
+  @@map("receipt_arrival")
+}
+
+model ReceiptArrivalRevision {
+  org_id String
+  project_id String
+  header_id String
+  content_version Int
+  created_header_version Int
+  creation_operation String
+  revision_day String
+  correction_reason String?
+  line_count Int
+  rda_rev_head_fk ReceiptArrival @relation("rda_rev_head_fk",fields:[org_id,project_id,header_id],references:[org_id,project_id,id],onDelete:Restrict,onUpdate:Restrict)
+  rda_rev_event_fk ReceiptArrivalEvent @relation("rda_rev_event_fk",fields:[org_id,project_id,header_id,created_header_version,content_version,creation_operation],references:[org_id,project_id,header_id,header_version,content_version,operation],onDelete:NoAction,onUpdate:NoAction)
+  rda_line_rev_fk_back ReceiptArrivalRevisionLine[] @relation("rda_line_rev_fk")
+  rda_event_rev_fk_back ReceiptArrivalEvent[] @relation("rda_event_rev_fk")
+  @@id([org_id,project_id,header_id,content_version])
+  @@unique([org_id,project_id,header_id,created_header_version],map:"rda_rev_created_uk")
+  @@map("receipt_arrival_revision")
+}
+
+model ReceiptArrivalRevisionLine {
+  org_id String
+  project_id String
+  header_id String
+  content_version Int
+  line_id String
+  line_no Int
+  position Int
+  po_id String
+  po_content_version Int
+  source_line_id String
+  supplier_id String
+  sku_id String
+  base_unit_id String
+  base_unit_version BigInt
+  arrived_base_qty_e3 BigInt
+  rejected_base_qty_e3 BigInt
+  custody_base_qty_e3 BigInt
+  rejection_reason String?
+  actual_manufacturer_id String?
+  batch_no String?
+  production_date String?
+  label_end_date String?
+  label_end_boundary String?
+  expiry_exclusive String?
+  rda_line_rev_fk ReceiptArrivalRevision @relation("rda_line_rev_fk",fields:[org_id,project_id,header_id,content_version],references:[org_id,project_id,header_id,content_version],onDelete:NoAction,onUpdate:NoAction)
+  rda_line_src_head_fk ReceiptArrival @relation("rda_line_src_head_fk",fields:[org_id,project_id,header_id,po_id,po_content_version,supplier_id],references:[org_id,project_id,id,po_id,po_content_version,supplier_id],onDelete:Restrict,onUpdate:Restrict)
+  rda_line_src_fk PurchaseOrderRevisionLine @relation("rda_line_src_fk",fields:[org_id,project_id,po_id,po_content_version,source_line_id,supplier_id,sku_id,base_unit_id,base_unit_version],references:[org_id,project_id,header_id,content_version,line_id,supplier_id,sku_id,base_unit_id,base_unit_version],onDelete:Restrict,onUpdate:Restrict)
+  rda_line_anchor_fk DocLine @relation("rda_line_anchor_fk",fields:[org_id,project_id,header_id,line_id,line_no],references:[org_id,project_id,header_id,id,line_no],onDelete:NoAction,onUpdate:NoAction)
+  rda_line_mfr_fk Manufacturer? @relation("rda_line_mfr_fk",fields:[org_id,actual_manufacturer_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  rda_ref_line_fk_back ReceiptArrivalReportRef[] @relation("rda_ref_line_fk")
+  rda_fact_line_fk_back ReceiptArrivalFact? @relation("rda_fact_line_fk")
+  @@id([org_id,project_id,header_id,content_version,line_id])
+  @@unique([org_id,project_id,header_id,content_version,position],map:"rda_line_position_uk")
+  @@index([org_id,project_id,po_id,po_content_version,source_line_id],map:"rda_line_source_idx")
+  @@map("receipt_arrival_revision_line")
+}
+
+model ReceiptArrivalEvent {
+  org_id String
+  project_id String
+  header_id String
+  header_version Int
+  content_version Int
+  actor_id String
+  operation String
+  before_state String
+  after_state String
+  reason String?
+  recorder_eligibility_changed Int
+  request_id String
+  occurred_ms BigInt
+  rda_event_rev_fk ReceiptArrivalRevision @relation("rda_event_rev_fk",fields:[org_id,project_id,header_id,content_version],references:[org_id,project_id,header_id,content_version],onDelete:Restrict,onUpdate:Restrict)
+  rda_event_actor_fk AppUser @relation("rda_event_actor_fk",fields:[org_id,actor_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  rda_event_cmd_fk ReceiptArrivalCommand @relation("rda_event_cmd_fk",fields:[org_id,project_id,header_id,header_version],references:[org_id,project_id,header_id,header_version],onDelete:NoAction,onUpdate:NoAction)
+  rda_initial_fk_back ReceiptArrival[] @relation("rda_initial_fk")
+  rda_rev_event_fk_back ReceiptArrivalRevision[] @relation("rda_rev_event_fk")
+  rda_cmd_event_fk_back ReceiptArrivalCommand[] @relation("rda_cmd_event_fk")
+  rda_fact_approve_fk_back ReceiptArrivalFact[] @relation("rda_fact_approve_fk")
+  @@id([org_id,project_id,header_id,header_version])
+  @@unique([request_id],map:"rda_event_req_uk")
+  @@unique([org_id,project_id,header_id,header_version,content_version,operation],map:"rda_event_content_uk")
+  @@unique([org_id,project_id,header_id,header_version,actor_id,operation],map:"rda_event_actor_uk")
+  @@map("receipt_arrival_event")
+}
+
+model ReceiptArrivalCommand {
+  org_id String
+  project_id String
+  header_id String
+  header_version Int
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  rda_cmd_event_fk ReceiptArrivalEvent @relation("rda_cmd_event_fk",fields:[org_id,project_id,header_id,header_version,actor_id,operation],references:[org_id,project_id,header_id,header_version,actor_id,operation],onDelete:Restrict,onUpdate:Restrict)
+  rda_event_cmd_fk_back ReceiptArrivalEvent? @relation("rda_event_cmd_fk")
+  @@id([org_id,project_id,actor_id,operation,idem_key])
+  @@unique([org_id,project_id,header_id,header_version],map:"rda_cmd_event_uk")
+  @@map("receipt_arrival_command")
+}
+
+model ReceiptArrivalReportRef {
+  org_id String
+  project_id String
+  header_id String
+  content_version Int
+  line_id String
+  type String
+  record_id String
+  evidence_version BigInt
+  recorded_revision BigInt
+  recorded_review_state String
+  rda_ref_line_fk ReceiptArrivalRevisionLine @relation("rda_ref_line_fk",fields:[org_id,project_id,header_id,content_version,line_id],references:[org_id,project_id,header_id,content_version,line_id],onDelete:Restrict,onUpdate:Restrict)
+  rda_ref_version_fk EvidenceVersion @relation("rda_ref_version_fk",fields:[org_id,project_id,record_id,evidence_version],references:[org_id,project_id,record_id,version],onDelete:Restrict,onUpdate:Restrict)
+  rda_ref_event_fk EvidenceEvent @relation("rda_ref_event_fk",fields:[org_id,project_id,record_id,evidence_version,recorded_revision],references:[org_id,project_id,record_id,version,revision],onDelete:Restrict,onUpdate:Restrict)
+  @@id([org_id,project_id,header_id,content_version,line_id,type])
+  @@index([org_id,project_id,record_id,evidence_version],map:"rda_refs_record_idx")
+  @@map("receipt_arrival_report_ref")
+}
+
+model ReceiptSourceGuard {
+  org_id String
+  project_id String
+  po_id String
+  po_content_version Int
+  source_line_id String
+  generation BigInt
+  rda_guard_src_fk PurchaseOrderRevisionLine @relation("rda_guard_src_fk",fields:[org_id,project_id,po_id,po_content_version,source_line_id],references:[org_id,project_id,header_id,content_version,line_id],onDelete:Restrict,onUpdate:Restrict)
+  @@id([org_id,project_id,po_id,po_content_version,source_line_id])
+  @@map("receipt_source_guard")
+}
+
+model ProductionLot {
+  id String
+  org_id String
+  manufacturer_id String
+  sku_id String
+  batch_no String
+  production_date String
+  expiry_exclusive String
+  origin_project_id String
+  origin_header_id String
+  origin_content_version Int
+  origin_line_id String
+  rda_lot_mfr_fk Manufacturer @relation("rda_lot_mfr_fk",fields:[org_id,manufacturer_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  rda_lot_sku_fk Sku @relation("rda_lot_sku_fk",fields:[org_id,sku_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  rda_lot_origin_fk ReceiptArrivalFact @relation("rda_lot_origin_fk",fields:[org_id,origin_project_id,origin_header_id,origin_content_version,origin_line_id,id],references:[org_id,project_id,header_id,content_version,line_id,lot_id],onDelete:NoAction,onUpdate:NoAction)
+  rda_fact_lot_fk_back ReceiptArrivalFact[] @relation("rda_fact_lot_fk")
+  @@id([id])
+  @@unique([org_id,id],map:"rda_lot_org_id_uk")
+  @@unique([org_id,manufacturer_id,sku_id,batch_no],map:"rda_lot_identity_uk")
+  @@map("production_lot")
+}
+
+model ReceiptArrivalFact {
+  org_id String
+  project_id String
+  header_id String
+  content_version Int
+  line_id String
+  approval_header_version Int
+  approval_operation String
+  lot_id String?
+  lot_identity_state String
+  expiry_at_arrival String
+  rda_fact_line_fk ReceiptArrivalRevisionLine @relation("rda_fact_line_fk",fields:[org_id,project_id,header_id,content_version,line_id],references:[org_id,project_id,header_id,content_version,line_id],onDelete:Restrict,onUpdate:Restrict)
+  rda_fact_approve_fk ReceiptArrivalEvent @relation("rda_fact_approve_fk",fields:[org_id,project_id,header_id,approval_header_version,content_version,approval_operation],references:[org_id,project_id,header_id,header_version,content_version,operation],onDelete:NoAction,onUpdate:NoAction)
+  rda_fact_lot_fk ProductionLot? @relation("rda_fact_lot_fk",fields:[org_id,lot_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  rda_lot_origin_fk_back ProductionLot[] @relation("rda_lot_origin_fk")
+  @@id([org_id,project_id,header_id,content_version,line_id])
+  @@unique([org_id,project_id,header_id,content_version,line_id,lot_id],map:"rda_fact_lot_origin_uk")
+  @@map("receipt_arrival_fact")
 }

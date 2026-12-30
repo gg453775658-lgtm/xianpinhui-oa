@@ -46,3 +46,7 @@ test('PostgreSQL real populated 00900 to 01000 purchase migration, historic evid
 import {runFeatureSuite,runFeatureUpgrade} from './core/feature-configuration-suite.mjs';
 test('PostgreSQL actual 01100 disabled-only feature catalogue and independent current OWNER approvals',async t=>runFeatureSuite(t,await createPostgresFixture(),createPostgresFixture));
 test('PostgreSQL actual populated 01000 to 01100 migration, precise OWNER session revocation and evidence recovery',async t=>runFeatureUpgrade(t,await createPostgresFixture({throughPurchase:true}),createPostgresFixture));
+
+import {runArrivalSuite,runArrivalUpgrade} from './core/receipt-arrival-suite.mjs';
+test('PostgreSQL actual 01200 physical receipt, independently confirmed facts and nonprice scoped reads',async t=>runArrivalSuite(t,await createPostgresFixture()));
+test('PostgreSQL actual populated 011→012 upgrade, true evidence-reference preservation and scoped session',async t=>runArrivalUpgrade(t,await createPostgresFixture({throughPurchase:true}),createPostgresFixture));
