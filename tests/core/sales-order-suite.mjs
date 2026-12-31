@@ -1,3 +1,4 @@
+import {runS1GuardSuite} from './sales-order-r2-suite.mjs';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID as u} from 'node:crypto';
 import {AuthSessions,SalesOrders,ROLE_CODES,sql} from '../../packages/db/dist/index.js';
@@ -10,7 +11,7 @@ const tables=['goods_receipt','cost_layer','stock_move','posting_event','outbox'
 const rows=async(db,names)=>Promise.all(names.map(async n=>(await db.read(jt('SELECT * FROM '+n))).map(r=>JSON.stringify(r,(_,x)=>typeof x==='bigint'?x.toString():x)).sort()));
 const history=db=>db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);
 const ci=(p,x={})=>({skuId:p.sku.k1,unitId:p.unit.case1,expectedUnitVersion:'1',qtyE3:'2500',salesPriceE4:'22500',taxRateBps:'1300',...x});
-const value=(p,c,lines=[ci(p)])=>({customerId:c,basisReference:'EX-DEMO-TERMS-01',plannedWarehouseId:p.warehouse.w1,plannedDeliveryDate:D.day(5),lines});
+const value=(p,c,lines=[ci(p)])=>({customerId:c,basisReference:'SO-MAN-2026-000001',plannedWarehouseId:p.warehouse.w1,plannedDeliveryDate:D.day(5),lines});
 async function seed(db,p){
  await H.seed(db,p);const c=u();
  await db.transaction(async tx=>{
@@ -45,7 +46,7 @@ export async function runSalesSuite(t,fx){
  await t.test('[示例] independent arithmetic, stable same-SKU line identities, no anonymous IDs or stock guarantees',async()=>{
   r=H.ok(await C.post(seller,base,original,key));id=r.id;assert.equal(r.status,'DRAFT');const d=H.ok(await C.get('FINANCE',uri(),'MINI'));assert.equal(d.source,'MANUAL');assert.equal(d.channel,'WEB');assert.equal(d.basisType,'MANUAL_ORDER_TERMS');assert.equal(d.basisReference,original.basisReference);assert.equal(d.lines[0].baseQtyE3,'30000');assert.deepEqual([d.grossCents,d.netCents,d.taxCents],['6750','5973','777']);assert.equal(d.notReserved,true);assert.equal(d.notDispatched,true);assert.equal(d.notPosted,true);assert(!('costCents' in d.lines[0]));assert.equal(d.lines[0].unitEffectiveFrom,'2000-01-01');
   const x=H.ok(await C.post(seller,base,original,key,'MINI'));assert.equal(x.id,id);assert.equal(x.replayed,true);
-  await H.expect(C.post(seller,base,{...original,basisReference:'EX-CHANGED'},key),409);await H.expect(C.get('OWNER',path(p.project.p2)+'/'+id),404);
+  await H.expect(C.post(seller,base,{...original,basisReference:'SO-MAN-2026-000002'},key),409);await H.expect(C.get('OWNER',path(p.project.p2)+'/'+id),404);
   const use=ci(p,{lineId:d.lines[0].lineId});await H.expect(C.post(seller,uri()+'/revisions',{...original,lines:[use],expectedVersion:'1'}),409);
   const line2=ci(p,{unitId:p.unit.kg1,qtyE3:'12000',salesPriceE4:'50000',taxRateBps:'0'});rev={...original,expectedVersion:'1',lines:[use,line2]};assert.equal(H.ok(await C.post(seller,uri()+'/revisions',rev)).contentVersion,'2');
   const now=H.ok(await C.get('OWNER',uri()));assert.equal(now.lines.length,2);assert.equal(now.lines[1].grossCents,'6000');assert.equal(now.lines[1].taxCents,'0');assert.equal(now.lines[0].lineId,use.lineId);assert.notEqual(now.lines[1].lineId,use.lineId);assert.equal(H.ok(await C.get('FINANCE',uri()+'/revisions/1')).grossCents,'6750');
@@ -56,7 +57,7 @@ export async function runSalesSuite(t,fx){
   assert.equal(H.ok(await C.post('OWNER',uri()+'/reject',{expectedVersion:'3',reason:'PRICE_OR_TAX'})).status,'DRAFT');
   await H.expect(C.post(seller,uri()+'/submit',{expectedVersion:'4'}),409);
   const old=H.ok(await C.get(seller,uri()));assert.equal(old.lastRejectReason,'PRICE_OR_TAX');
-  rev={...original,basisReference:'EX-ADJUSTED',lines:[{...ci(p),lineId:old.lines[0].lineId}],expectedVersion:'4'};
+  rev={...original,basisReference:'SO-MAN-2026-000003',lines:[{...ci(p),lineId:old.lines[0].lineId}],expectedVersion:'4'};
   assert.equal(H.ok(await C.post(seller,uri()+'/revisions',rev)).contentVersion,'3');
   H.ok(await C.post(seller,uri()+'/submit',{expectedVersion:'5'}));const akey=u();const ok=H.ok(await C.post('OWNER',uri()+'/approve',{expectedVersion:'6'},akey,'MINI'));assert.equal(ok.status,'APPROVED');assert.equal(ok.headerVersion,'7');
   const twice=H.ok(await C.post('OWNER',uri()+'/approve',{expectedVersion:'6'},akey));assert.equal(twice.replayed,true);
@@ -97,4 +98,5 @@ export async function runSalesSuite(t,fx){
   await db.transaction(tx=>tx.execute(sql`DELETE FROM warehouse_member WHERE org_id=${p.org} AND user_id=${p.user.DUAL} AND role_code='SALESPERSON' AND warehouse_id=${p.warehouse.w1}`));
   await H.expect(C.post('OWNER',o+'/approve',{expectedVersion:'2'}),422);H.ok(await C.post('OWNER',o+'/reject',{expectedVersion:'2',reason:'OTHER_REVIEW'}));assert.deepEqual(await rows(db,tables),priorMoney);
  });
+ await runS1GuardSuite(t,{db,p,C,c,base,original,ci,value,rows,tables,priorMoney});
 }

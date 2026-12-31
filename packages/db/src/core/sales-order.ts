@@ -22,7 +22,9 @@ function fail(status:400|404|409|422|503):never{throw new SalesError(status);}
 function id(v:unknown):string{if(typeof v!=='string'||!UUID.test(v))fail(400);return v;}
 function key(v:unknown):string{if(typeof v!=='string'||!IDEM.test(v))fail(400);return v;}
 function asString(v:unknown):string{if(typeof v!=='string')fail(503);return v;}
-function basis(v:unknown):string{if(typeof v!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/.test(v))fail(400);return v;}
+export const SALES_BASIS_PATTERN='^SO-MAN-20[0-9]{2}-(?!000000$)[0-9]{6}$';
+const BASIS=new RegExp(SALES_BASIS_PATTERN);
+function basis(v:unknown):string{if(typeof v!=='string'||v.length!==18||!BASIS.test(v))fail(400);return v;}
 function n(row:Row,k:string):bigint{return fieldBigInt(row[k]);}
 function decoded<T>(read:()=>T):T{try{return read();}catch{fail(503);}}
 function positive(v:unknown,allowZero=false,maximum=MAX):bigint{
@@ -94,7 +96,7 @@ function order(row:Row):Order{
   const lastRejectReason=lastEvent==='REJECT'&&status==='DRAFT'?reason(row.last_reason):null;
   return {orgId:id(row.org_id),projectId:id(row.project_id),id:id(row.id),makerId:id(row.maker_id),source:asString(row.source),channel:asString(row.channel),docNo:asString(row.doc_no),status,headerVersion:n(row,'version'),lastEvent,lastRejectReason,approvedBy,lastContentVersion:n(row,'last_content_version')};
 }
-function snapshotHeader(r:Row):FrozenHeader{return {basisReference:asString(r.basis_reference),projectKind:asString(r.project_kind),projectName:asString(r.project_name),projectVersion:n(r,'project_version'),
+function snapshotHeader(r:Row):FrozenHeader{return {basisReference:decoded(()=>basis(r.basis_reference)),projectKind:asString(r.project_kind),projectName:asString(r.project_name),projectVersion:n(r,'project_version'),
   customerId:id(r.customer_id),customerName:asString(r.customer_name),customerVersion:n(r,'customer_version'),customerLinkVersion:n(r,'customer_link_version'),
   plannedWarehouseId:id(r.warehouse_id),warehouseName:asString(r.warehouse_name),warehouseVersion:n(r,'warehouse_version'),warehouseLinkVersion:n(r,'warehouse_link_version'),plannedDeliveryDate:asString(r.planned_delivery_date)};}
 function snapshot(r:Row):Snapshot{return {...snapshotHeader(r),contentVersion:n(r,'content_version'),createdHeaderVersion:n(r,'created_header_version'),lineCount:n(r,'line_count'),grossCents:n(r,'gross_cents'),netCents:n(r,'net_cents'),taxCents:n(r,'tax_cents')};}
@@ -261,7 +263,7 @@ async function appendEvent(tx:Transaction,s:AuthenticatedSubject,c:Command,o:Ord
 }
 async function command(tx:Transaction,s:AuthenticatedSubject,c:Command,requestId:string,channel:SessionChannel,moment:TrustedD2Moment,replayError?:unknown):Promise<Receipt>{
   await grant(tx,s,c.projectId,'sales.read');
-  const hash=requestHash(s,c),day=moment.day;
+  if(moment.ms<946656000000n)fail(422);const hash=requestHash(s,c),day=moment.day;
   if(c.op==='CREATE'){
     const content=c.content!;await makerWarehouse(tx,s,c.projectId,[content.plannedWarehouseId]);
     const replay=await prior(tx,s,c,hash);if(replay)return replay;if(replayError!==undefined)throw replayError;
@@ -337,12 +339,12 @@ export class SalesOrders{
     return this.#sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
       const g=await grant(tx,s,pid,'sales.read');
       const total=n((await tx.query(sql`SELECT COUNT(*) AS n FROM sales_order WHERE org_id=${s.orgId} AND project_id=${pid}`))[0]??{},'n');
-      const rows=await tx.query(sql`SELECT h.*,p.source,p.channel,e.operation AS last_operation,e.reason AS last_reason,e.actor_id AS last_actor,e.after_state AS last_state,e.content_version AS last_content_version
+      const rows=await tx.query(sql`SELECT r.*,h.*,p.source,p.channel,e.operation AS last_operation,e.reason AS last_reason,e.actor_id AS last_actor,e.after_state AS last_state,e.content_version AS last_content_version
     FROM sales_order p LEFT JOIN doc_header h ON h.org_id=p.org_id AND h.project_id=p.project_id AND h.id=p.id AND h.doc_type=p.doc_type AND h.maker_id=p.maker_id
     LEFT JOIN sales_order_event e ON e.org_id=h.org_id AND e.project_id=h.project_id AND e.header_id=h.id AND e.header_version=h.version
+    LEFT JOIN sales_order_revision r ON r.org_id=p.org_id AND r.project_id=p.project_id AND r.header_id=p.id AND r.content_version=(SELECT MAX(t.content_version) FROM sales_order_revision t WHERE t.org_id=p.org_id AND t.project_id=p.project_id AND t.header_id=p.id)
         WHERE p.org_id=${s.orgId} AND p.project_id=${pid} AND p.id>${after} ORDER BY p.id LIMIT ${rawLimit}`);
-      const items=[];
-      for(const row of rows){const o=decoded(()=>order(row));const v=(await tx.query(sql`SELECT * FROM sales_order_revision WHERE org_id=${o.orgId} AND project_id=${o.projectId} AND header_id=${o.id} ORDER BY content_version DESC LIMIT 1`))[0];if(!v)fail(503);const snap=decoded(()=>snapshot(v));items.push(headerDto(tx,g,o,snap,snap.contentVersion));}
+      const items=rows.map(row=>{if(row.content_version==null)fail(503);const o=decoded(()=>order(row)),snap=decoded(()=>snapshot(row));return headerDto(tx,g,o,snap,snap.contentVersion);});
       return {items,total:total.toString()};
     });
   }
