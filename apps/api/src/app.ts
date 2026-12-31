@@ -15,6 +15,7 @@ import { registerFixtureWarehouseRoutes } from './modules/core/warehouse-routes.
 import {registerFixtureEvidenceRoutes} from './modules/core/evidence-attachment-routes.js';
 import {registerFixtureEvidenceRegisterRoutes} from './modules/core/evidence-register-routes.js';
 import type {EvidenceFixtureStore} from '@xph/db';
+import {registerFixtureSalesRoutes} from './modules/core/sales-order-routes.js';
 import {registerFixturePurchaseRoutes} from './modules/core/purchase-order-routes.js';
 import {registerFixtureFeatureConfigurationRoutes} from './modules/core/feature-configuration-routes.js';
 import {registerFixtureReceiptArrivalRoutes} from './modules/core/receipt-arrival-routes.js';
@@ -44,6 +45,7 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtur
     registerFixtureSkuRoutes(app,options.fixtureAuth);
     registerFixturePartyRoutes(app,options.fixtureAuth);
     registerFixtureWarehouseRoutes(app,options.fixtureAuth);
+    registerFixtureSalesRoutes(app,options.fixtureAuth);
     registerFixturePurchaseRoutes(app,options.fixtureAuth);
     registerFixtureFeatureConfigurationRoutes(app,options.fixtureAuth);
     registerFixtureReceiptArrivalRoutes(app,options.fixtureAuth);

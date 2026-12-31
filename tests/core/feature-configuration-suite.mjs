@@ -37,7 +37,7 @@ export async function runFeatureSuite(t,fixture){
   let C;
   await t.test('[示例] exact fresh 12 history, fixed catalogue and original actions, no configuration/user seed; pure public exports',async()=>{
     const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-    assert.equal(h.length,15);assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');assert.equal(h[13].migration_name,'20261230001400_core_goods_receipt_posting');assert.equal(h[12].migration_name,'20261230001300_core_receipt_disposition');assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');assert.equal(h[9].migration_name,'20261230001000_core_purchase_order');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');
+    assert.equal(h.length,16);assert.equal(h[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');assert.equal(h[13].migration_name,'20261230001400_core_goods_receipt_posting');assert.equal(h[12].migration_name,'20261230001300_core_receipt_disposition');assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');assert.equal(h[9].migration_name,'20261230001000_core_purchase_order');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');
     assert.deepEqual(await counts(db),Array(7).fill(0n));
     assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM app_user`))[0].n),0n);
     assert.deepEqual((await db.read(sql`SELECT key,zone,status,prerequisites_json FROM feature_catalog ORDER BY key`)).map(x=>({...x})),

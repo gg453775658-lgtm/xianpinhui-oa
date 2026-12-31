@@ -51,6 +51,7 @@ model DocHeader {
   @@map("doc_header")
   rda_head_fk_back ReceiptArrival[] @relation("rda_head_fk")
   gr_head_fk_back GoodsReceipt? @relation("gr_head_fk")
+  salesOrders SalesOrder[]
 }
 model DocLine {
   id String @id
@@ -67,6 +68,7 @@ model DocLine {
   @@map("doc_line")
   rda_line_anchor_fk_back ReceiptArrivalRevisionLine[] @relation("rda_line_anchor_fk")
   gr_line_fk_back GoodsReceipt[] @relation("gr_line_fk")
+  salesPlanLines SalesOrderRevisionLine[]
 }
 model PostingEvent {
   id String @id
@@ -208,6 +210,8 @@ model AppUser {
   gr_actor_fk_back GoodsReceipt[] @relation("gr_actor_fk")
   gr_maker_fk_back GoodsReceipt[] @relation("gr_maker_fk")
   gr_owner_fk_back GoodsReceipt[] @relation("gr_owner_fk")
+  salesOrders SalesOrder[]
+  salesOrderEvents SalesOrderEvent[]
 }
 model Role {
   fc_rr_role_fk_back FeatureFlagRequestRole[] @relation("fc_rr_role_fk")
@@ -345,6 +349,7 @@ model ProjectProfile {
   attachments Attachment[]
   evidenceRecords EvidenceRecord[]
   rda_project_fk_back ReceiptArrival[] @relation("rda_project_fk")
+  salesOrders SalesOrder[]
 }
 model Customer {
   id String @id
@@ -377,6 +382,7 @@ model ProjectCustomer {
   @@index([org_id,customer_id], map: "project_customer_customer_idx")
   @@index([org_id,project_id,status,valid_from,valid_until_exclusive,customer_id], map: "project_customer_effective_idx")
   @@map("project_customer")
+  salesRevisions SalesOrderRevision[]
 }
 model MasterAuditEvent {
   id String @id
@@ -470,6 +476,8 @@ model SkuUnitVersion {
   @@unique([org_id,sku_id,unit_id,effective_from])
   @@index([org_id,sku_id,unit_id,effective_from,version],map: "sku_unit_version_effective_idx")
   @@map("sku_unit_version")
+  salesSelectedLines SalesOrderRevisionLine[] @relation("SOSelectedUnit")
+  salesBaseLines SalesOrderRevisionLine[] @relation("SOBaseUnit")
 }
 model ProjectSku {
   org_id String
@@ -489,6 +497,7 @@ model ProjectSku {
   @@map("project_sku")
   evidenceRecords EvidenceRecord[]
   cr_req_sku_fk_back ComplianceRuleRequest[] @relation("cr_req_sku_fk")
+  salesPlanLines SalesOrderRevisionLine[]
 }
 model SkuMasterAuditEvent {
   id String @id
@@ -669,6 +678,7 @@ model ProjectWarehouse {
   @@index([org_id,warehouse_id],map: "project_warehouse_target_idx")
   @@index([org_id,project_id,status,valid_from,valid_until_exclusive,warehouse_id],map: "project_warehouse_effective_idx")
   @@map("project_warehouse")
+  salesPlanRevisions SalesOrderRevision[]
 }
 model WarehouseMasterAuditEvent {
   id String @id
@@ -2004,4 +2014,139 @@ model CustomerGradeCommand {
   @@id([org_id,actor_id,operation,idem_key])
   @@unique([event_id],map:"cg_cmd_event_uk")
   @@map("customer_grade_command")
+}
+
+
+model SalesOrder {
+  id String @id
+  org_id String
+  project_id String
+  doc_type String
+  maker_id String
+  source String
+  channel String
+  initial_header_version Int
+  project ProjectProfile @relation(fields:[org_id,project_id],references:[org_id,project_id],onDelete:Restrict,onUpdate:Restrict)
+  maker AppUser @relation(fields:[org_id,maker_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  header DocHeader @relation(fields:[org_id,project_id,id,doc_type,maker_id],references:[org_id,project_id,id,doc_type,maker_id],onDelete:NoAction,onUpdate:NoAction)
+  initialEvent SalesOrderEvent @relation("SOInitialEvent",fields:[org_id,project_id,id,initial_header_version],references:[org_id,project_id,header_id,header_version],onDelete:NoAction,onUpdate:NoAction)
+  revisions SalesOrderRevision[]
+  @@unique([org_id,project_id,id])
+  @@index([org_id,project_id,id],map:"so_company_project_idx")
+  @@map("sales_order")
+}
+model SalesOrderRevision {
+  org_id String
+  project_id String
+  header_id String
+  content_version Int
+  created_header_version Int
+  creation_operation String
+  project_kind String
+  project_name String
+  project_version BigInt
+  customer_id String
+  customer_name String
+  customer_version BigInt
+  customer_link_version BigInt
+  warehouse_id String
+  warehouse_name String
+  warehouse_version BigInt
+  warehouse_link_version BigInt
+  basis_reference String
+  planned_delivery_date String
+  line_count Int
+  gross_cents BigInt
+  net_cents BigInt
+  tax_cents BigInt
+  order SalesOrder @relation(fields:[org_id,project_id,header_id],references:[org_id,project_id,id],onDelete:Restrict,onUpdate:Restrict)
+  customer ProjectCustomer @relation(fields:[org_id,project_id,customer_id],references:[org_id,project_id,customer_id],onDelete:Restrict,onUpdate:Restrict)
+  warehouse ProjectWarehouse @relation(fields:[org_id,project_id,warehouse_id],references:[org_id,project_id,warehouse_id],onDelete:Restrict,onUpdate:Restrict)
+  creationEvent SalesOrderEvent @relation("SORevisionCreation",fields:[org_id,project_id,header_id,created_header_version,content_version,creation_operation],references:[org_id,project_id,header_id,header_version,content_version,operation],onDelete:NoAction,onUpdate:NoAction)
+  lines SalesOrderRevisionLine[]
+  events SalesOrderEvent[] @relation("SORevisionEvents")
+  @@id([org_id,project_id,header_id,content_version])
+  @@unique([org_id,project_id,header_id,content_version,customer_id])
+  @@unique([org_id,project_id,header_id,created_header_version])
+  @@map("sales_order_revision")
+}
+model SalesOrderRevisionLine {
+  org_id String
+  project_id String
+  header_id String
+  content_version Int
+  line_id String
+  line_no Int
+  position Int
+  customer_id String
+  sku_id String
+  sku_name String
+  sku_version BigInt
+  sku_link_version BigInt
+  unit_id String
+  unit_name String
+  unit_identity_version BigInt
+  unit_version BigInt
+  base_unit_id String
+  base_unit_name String
+  base_unit_version BigInt
+  numerator BigInt
+  denominator BigInt
+  unit_effective_from String
+  qty_e3 BigInt
+  base_qty_e3 BigInt
+  sales_price_e4 BigInt
+  tax_rate_bps BigInt
+  gross_cents BigInt
+  net_cents BigInt
+  tax_cents BigInt
+  revision SalesOrderRevision @relation(fields:[org_id,project_id,header_id,content_version,customer_id],references:[org_id,project_id,header_id,content_version,customer_id],onDelete:NoAction,onUpdate:NoAction)
+  anchor DocLine @relation(fields:[org_id,project_id,header_id,line_id,line_no],references:[org_id,project_id,header_id,id,line_no],onDelete:NoAction,onUpdate:NoAction)
+  sku ProjectSku @relation(fields:[org_id,project_id,sku_id],references:[org_id,project_id,sku_id],onDelete:Restrict,onUpdate:Restrict)
+  unitVersion SkuUnitVersion @relation("SOSelectedUnit",fields:[org_id,sku_id,unit_id,unit_version],references:[org_id,sku_id,unit_id,version],onDelete:Restrict,onUpdate:Restrict)
+  baseVersion SkuUnitVersion @relation("SOBaseUnit",fields:[org_id,sku_id,base_unit_id,base_unit_version],references:[org_id,sku_id,unit_id,version],onDelete:Restrict,onUpdate:Restrict)
+  @@id([org_id,project_id,header_id,content_version,line_id])
+  @@unique([org_id,project_id,header_id,content_version,position])
+  @@index([org_id,project_id,header_id,line_id,content_version],map:"so_revision_line_anchor_idx")
+  @@map("sales_order_revision_line")
+}
+model SalesOrderEvent {
+  org_id String
+  project_id String
+  header_id String
+  header_version Int
+  content_version Int
+  actor_id String
+  operation String
+  before_state String
+  after_state String
+  reason String?
+  request_id String @unique
+  occurred_ms BigInt
+  revision SalesOrderRevision @relation("SORevisionEvents",fields:[org_id,project_id,header_id,content_version],references:[org_id,project_id,header_id,content_version],onDelete:Restrict,onUpdate:Restrict)
+  actor AppUser @relation(fields:[org_id,actor_id],references:[org_id,id],onDelete:Restrict,onUpdate:Restrict)
+  initialFor SalesOrder[] @relation("SOInitialEvent")
+  createdRevisions SalesOrderRevision[] @relation("SORevisionCreation")
+  command SalesOrderCommand @relation("SOEventRequiredCommand",fields:[org_id,project_id,header_id,header_version],references:[org_id,project_id,header_id,header_version],onDelete:NoAction,onUpdate:NoAction)
+  commandEvents SalesOrderCommand[] @relation("SOCommandEvent")
+  @@id([org_id,project_id,header_id,header_version])
+  @@unique([org_id,project_id,header_id,header_version,content_version,operation],map:"so_event_content_uk")
+  @@unique([org_id,project_id,header_id,header_version,actor_id,operation],map:"so_event_actor_uk")
+  @@index([org_id,project_id,actor_id,occurred_ms],map:"so_event_actor_idx")
+  @@map("sales_order_event")
+}
+model SalesOrderCommand {
+  org_id String
+  project_id String
+  header_id String
+  header_version Int
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  event SalesOrderEvent @relation("SOCommandEvent",fields:[org_id,project_id,header_id,header_version,actor_id,operation],references:[org_id,project_id,header_id,header_version,actor_id,operation],onDelete:Restrict,onUpdate:Restrict)
+  requiredBy SalesOrderEvent? @relation("SOEventRequiredCommand")
+  @@id([org_id,project_id,actor_id,operation,idem_key])
+  @@unique([org_id,project_id,header_id,header_version])
+  @@map("sales_order_command")
 }

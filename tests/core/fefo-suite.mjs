@@ -86,7 +86,7 @@ export async function runFefoSuite(t,fixture){
   const mini=r=>({channel:'MINI',token:tokens[r+':MINI']});
   t.after(async()=>{try{if(ep)await ep.app.close();if(other)await other.app.close();}finally{await fixture.close();}});
   await t.test('[示例] schema15 exact fresh, real six-role/two-channel login, default health-only, actual posted batches',async()=>{
-    const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);assert.equal(h.length,15);assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');
+    const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);assert.equal(h.length,16);assert.equal(h[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');
     assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(x=>x.code),[...ACTION_CODES].sort());
     assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(x=>x.role_code+':'+x.permission_code),ACTION_CODES.flatMap(x=>definition(x).roles.map(r=>r+':'+x)).sort());
     const plain=buildApp();try{assert.equal((await plain.inject({method:'GET',url:plan(1)})).statusCode,404);}finally{await plain.close();}
@@ -394,7 +394,7 @@ export async function runFefoUpgrade(t,fixture,createFixture){
   await t.test('[示例] exact same-schema 15 V3 original restoration, unchanged after new authorized read; no raw attachment returned',async()=>{
     const m=await buildEvidenceManifest(db,store,CONFIRM);
     assert.equal(m.format,'XPH_EVIDENCE_V3');assert.equal(m.titleProofBindings.length,1);
-    target=await createFixture();await H.seed(target.db,p);await H.credentials(target.db,p,['OWNER','DUAL','PURCHASER','WAREHOUSE']);await D.cloneEvidenceReferences(db,target.db);
+    target=await createFixture({throughGrade:true});await H.seed(target.db,p);await H.credentials(target.db,p,['OWNER','DUAL','PURCHASER','WAREHOUSE']);await D.cloneEvidenceReferences(db,target.db);
     te=await H.endpoint(AuthSessions.fixture(target.db,CONFIRM,randomBytes(32)),target.evidenceStore);
     const tt={};await D.login(te,p,tt,['OWNER','DUAL','PURCHASER','WAREHOUSE']);const T=D.clients(te,tt);
     await D.approvePolicy(T,p);const targetPo=await D.approvedPo(T,p,proj,wid,'10000'),targetArrival=await D.arrival(T,p,targetPo,'10000','10000','0',{batchNo:upgradeBatch});

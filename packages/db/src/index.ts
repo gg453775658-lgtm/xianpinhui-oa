@@ -28,3 +28,4 @@ export {GoodsReceiptPosting} from './core/goods-receipt-posting.js';
 export {CustomerGrades,CustomerGradeError,GRADE_REJECT_REASONS,type GradeOperation,type GradeSession} from './core/customer-grade.js';
 
 export {FefoCandidates} from './core/fefo-candidate.js';
+export {SalesOrders,SalesError,SALES_BASIS_PATTERN,SALES_REJECT_REASONS,type SalesOperation,type SalesSession} from "./core/sales-order.js";
