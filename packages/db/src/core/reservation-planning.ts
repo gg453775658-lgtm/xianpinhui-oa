@@ -53,7 +53,11 @@ export function planWholeHold(x:HoldPlanInput):{readonly allocations:FefoCandida
   if(x.requested<=0n||x.requested>MAX||x.requested>remaining)d2fail(422);
   const layers=x.layers.map(({onHand,held,...layer})=>{
     const amount=unreserved(onHand,held);
-    const end=layer.expiryExclusive===null?null:midnightShanghai(layer.expiryExclusive);
+    // Historical expiry dates may predate the modern operational clock.
+    // Validate the stored date, but don't convert an already excluded old layer
+    // to a modern policy timestamp. Its identity/history was still inspected.
+    const date=layer.expiryExclusive===null?null:d2date(layer.expiryExclusive);
+    const end=date===null||date<=x.plannedDeliveryDate||layer.historicalBucket!=='QUALIFIED'||layer.evaluation!=='VERIFIED_ELIGIBLE'?null:midnightShanghai(date);
     const enough=end!==null&&end>delivery&&end-delivery>=BigInt(min)*DAY;
     return {...layer,candidateBaseQtyE3:amount,evaluation:enough?layer.evaluation:'NOT_ELIGIBLE' as const};
   });

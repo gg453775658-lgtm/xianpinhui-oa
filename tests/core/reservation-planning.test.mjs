@@ -11,3 +11,9 @@ test('[示例] complete FEFO and explicit customer terms, clip at Shanghai next 
 test('[示例] declared minimum shelf and claimed same-line quantity both constrain',()=>{assert.throws(()=>planWholeHold({...x,terms:{...x.terms,minimumRemainingDays:2}}),err(422));assert.throws(()=>planWholeHold({...x,heldOnLine:4n}),err(422));assert.throws(()=>planWholeHold({...x,terms:{...x.terms,minimumRemainingDays:undefined}}),err(503));});
 test('[示例] expired-but-not-closed quantities still held; do not use isolated C',()=>{const a=x.layers.map(l=>({...l,held:l.layerId===uid(11)?10n:0n}));assert.throws(()=>planWholeHold({...x,layers:a}),err(422));assert.throws(()=>planWholeHold({...x,complete:false}),err(409));assert.throws(()=>planWholeHold({...x,layers:Array(201).fill(a[0])}),err(409));});
 test('[示例] conservative dates, on-hand invariants, explicit minute bound',()=>{assert.throws(()=>unreserved(2n,3n),err(503));assert.throws(()=>planWholeHold({...x,scope:{...scope,projectKind:'COMMON_POOL'}}),err(404));assert.throws(()=>planWholeHold({...x,plannedDeliveryDate:'2028-02-27'}),err(422));assert.throws(()=>planWholeHold({...x,terms:{...x.terms,validUntilExclusive:'2028-02-29'}}),err(422));assert.equal(planWholeHold({...x,terms:{...x.terms,maxHoldMinutes:1}}).expiresMs,now.ms+60000n);});
+
+test('[示例] valid pre-2000 history does not block present eligible stock; malformed dates still fail',()=>{
+ const old=[{...layer(99,10n,0n,'0099-01-01',false),evaluation:'NOT_ELIGIBLE'},layer(91,5n,0n,'1999-12-31')];
+ assert.deepEqual(planWholeHold({...x,layers:[...x.layers,...old]}),planWholeHold(x));
+ assert.throws(()=>planWholeHold({...x,layers:[...x.layers,{...old[0],expiryExclusive:'0099-02-31'}]}));
+});

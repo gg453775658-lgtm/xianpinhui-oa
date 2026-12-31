@@ -1,3 +1,6 @@
+import {heldLedger} from './reservation-ledger.js';
+import {hasHoldSchema} from './reservation-policy.js';
+import {unreserved} from './reservation-planning.js';
 import {planFefoCandidate,FEFO_MAX_LAYERS,type FefoCandidateScope,type FefoCandidateLayer} from '@xph/domain';
 import {authorize,projectAuthorizedRecord,type AccessGrant,type AuthenticatedSubject} from '../authorization.js';
 import type {Transaction} from '../connection.js';
@@ -15,8 +18,8 @@ type WarehouseScope=Scope&{readonly projectKind:'BUSINESS'|'COMMON_POOL';readonl
 type SkuScope=FefoCandidateScope&{readonly active:boolean;readonly scopeFingerprint:string};
 type Reason='QUARANTINE'|'EXPIRED'|'REVIEW_REQUIRED';
 type Layer=PostedInventoryQualitySource&{readonly id:string;readonly postedAt:string};
-type Checked={readonly historyComplete:boolean;readonly layer:Layer;readonly eligible:boolean;readonly reason:Reason|null;readonly fingerprint:string;readonly files:readonly Attachment[]};
-type Plan={readonly request:Request;readonly scope:SkuScope;readonly layers:readonly Checked[];readonly complete:boolean;readonly sampledIds:readonly string[];readonly files:readonly Attachment[];readonly moment:TrustedD2Moment};
+type Checked={readonly reserved:bigint;readonly available:bigint;readonly historyComplete:boolean;readonly layer:Layer;readonly eligible:boolean;readonly reason:Reason|null;readonly fingerprint:string;readonly files:readonly Attachment[]};
+type Plan={readonly ledgerGeneration:bigint|null;readonly ledgerTime:bigint;readonly heldOnLines:readonly (readonly [string,bigint])[];readonly request:Request;readonly scope:SkuScope;readonly layers:readonly Checked[];readonly complete:boolean;readonly sampledIds:readonly string[];readonly files:readonly Attachment[];readonly moment:TrustedD2Moment};
 const labels={snapshotOnly:true,notReservation:true,notDispatch:true,noNewPosting:true,customerShelfLifeNotEvaluated:true,notFoodSafetyCertification:true} as const;
 const id=d2id,n=d2n;
 function storedId(v:unknown){try{return id(v);}catch{d2fail(503);}}
@@ -106,29 +109,34 @@ function uniqueFiles(checked:readonly Checked[]){
   for(const row of checked)for(const file of row.files){const old=all.get(file.id);if(old&&d2json(old)!==d2json(file))d2fail(503);all.set(file.id,file);}
   return [...all.values()].sort((a,b)=>a.id===b.id?0:a.id<b.id?-1:1);
 }
-async function inspect(tx:Transaction,w:Scope,req:Request,now:TrustedD2Moment):Promise<Plan>{
+export async function inspectStock(tx:Transaction,w:Scope,req:Request,now:TrustedD2Moment):Promise<Plan>{
   const warehouse=await warehouseScope(tx,w,now),skuId=req.kind==='DETAIL'?await findDetail(tx,w,req.id):req.id,scope=await skuScope(tx,warehouse,skuId,now);
+  const ledger=await hasHoldSchema(tx)?await heldLedger(tx,{...w,skuId}):null;
+  // Immutable terminals are never undone. When the trusted clock predates a
+  // recorded quantity event there is no valid present-time availability to show.
+  if(req.kind==='DETAIL'&&ledger&&ledger.lastEventMs>now.ms)d2fail(409);
+  const seal={ledgerGeneration:ledger?.generation??null,ledgerTime:ledger?.lastEventMs??0n,heldOnLines:[...(ledger?.lines??[])]};
   const ids=req.kind==='DETAIL'?[req.id]:await scopeLayers(tx,w,skuId);
-  if(ids.length>FEFO_MAX_LAYERS)return {request:req,scope,layers:[],complete:false,sampledIds:ids,files:[],moment:now};
+  if(ids.length>FEFO_MAX_LAYERS)return {...seal,request:req,scope,layers:[],complete:false,sampledIds:ids,files:[],moment:now};
   const layers:Checked[]=[];
   for(const k of ids){
     const layer=await loadLayer(tx,scope,k),current=await revalidatePostedInventoryQuality(tx,w,layer,now,scope.active);
-    layers.push({layer,historyComplete:current.historyComplete,eligible:current.eligible,reason:current.reason,fingerprint:d2json([current.history,current.check]),files:current.files});
+    const reserved=ledger?.layers.get(k)??0n;layers.push({layer,reserved,available:unreserved(layer.qty,reserved),historyComplete:current.historyComplete,eligible:current.eligible,reason:current.reason,fingerprint:d2json([current.history,current.check]),files:current.files});
   }
-  const complete=req.kind==='DETAIL'||layers.every(l=>l.historyComplete);
-  return {request:req,scope,layers,complete,sampledIds:ids,files:complete?uniqueFiles(layers):[],moment:now};
+  const complete=req.kind==='DETAIL'||(seal.ledgerTime<=now.ms&&layers.every(l=>l.historyComplete));
+  return {...seal,request:req,scope,layers,complete,sampledIds:ids,files:complete?uniqueFiles(layers):[],moment:now};
 }
-function comparable(p:Plan){return d2json({...p,moment:{day:p.moment.day}});}
+export function stockPlanFingerprint(p:Plan){return d2json({...p,moment:{day:p.moment.day}});}
 function shape(tx:Transaction,g:AccessGrant,p:Plan):Readonly<Record<string,unknown>>{
   const {scope:s,moment:m}=p,common={profile:'INVENTORY',orgId:s.orgId,projectId:s.projectId,warehouseId:s.warehouseId,projectKind:s.projectKind,skuId:s.skuId,baseUnitId:s.baseUnitId,baseUnitVersion:s.baseUnitVersion,
     checkedAtUTC:new Date(Number(m.ms)).toISOString(),businessDay:m.day,...labels};
   if(p.request.kind==='DETAIL'){
     const c=p.layers[0];if(!p.complete||!c||p.layers.length!==1)d2fail(503);const l=c.layer;
-    return projectAuthorizedRecord(tx,g,{...common,id:l.id,lotId:l.lotId,historicalBucket:l.bucket,quantityE3:l.qty,productionDate:l.productionDate,expiryExclusive:l.expiryExclusive,captureDay:l.captureDay,
+    return projectAuthorizedRecord(tx,g,{...common,id:l.id,lotId:l.lotId,historicalBucket:l.bucket,quantityE3:l.qty,...(p.ledgerGeneration===null?{}:{reservedBaseQtyE3:c.reserved,availableBaseQtyE3:c.available}),productionDate:l.productionDate,expiryExclusive:l.expiryExclusive,captureDay:l.captureDay,
       eligibility:c.eligible?'ELIGIBLE_FOR_CANDIDATE':'INELIGIBLE',reason:c.reason});
   }
   const requested=p.request.requested!;
-  const layers:FefoCandidateLayer[]=p.layers.map(c=>({...s,stockProjectId:s.projectId,layerId:c.layer.id,lotId:c.layer.lotId,candidateBaseQtyE3:c.layer.qty,captureDay:c.layer.captureDay,expiryExclusive:c.layer.expiryExclusive,
+  const layers:FefoCandidateLayer[]=p.layers.map(c=>({...s,stockProjectId:s.projectId,layerId:c.layer.id,lotId:c.layer.lotId,candidateBaseQtyE3:c.available,captureDay:c.layer.captureDay,expiryExclusive:c.layer.expiryExclusive,
     historicalBucket:c.layer.bucket,evaluation:c.eligible?'VERIFIED_ELIGIBLE':'NOT_ELIGIBLE',evaluatedDay:m.day}));
   const value=planFefoCandidate({scope:s,trustedDay:m.day,requestedBaseQtyE3:requested,completeAuthorizedScan:p.complete,layers});
   const summary=projectAuthorizedRecord(tx,g,{...common,status:value.status,reason:s.active?null:'REVIEW_REQUIRED',requestedBaseQtyE3:requested,allocatedBaseQtyE3:value.plannedBaseQtyE3,shortageBaseQtyE3:value.unplannedBaseQtyE3});
@@ -144,15 +152,15 @@ export class FefoCandidates {
   candidates(session:D2Session,pid:string,wid:string,sku:string,qty:unknown){return this.#read(session,id(pid),id(wid),{kind:'FEFO',id:id(sku),requested:d2int(qty)});}
   async #read(session:D2Session,pid:string,wid:string,req:Request){
     const first=await this.#sessions.withReadSession(session.channel,session.token,async(tx,subject)=>{
-      const w={orgId:subject.orgId,projectId:pid,warehouseId:wid};await grant(tx,subject,w);return inspect(tx,w,req,d2moment(this.#clock));
+      const w={orgId:subject.orgId,projectId:pid,warehouseId:wid};await grant(tx,subject,w);return inspectStock(tx,w,req,d2moment(this.#clock));
     });
     // No write-capable business command or storage mutation. Real original
     // verification is sequential, globally deduplicated; bytes never retained.
     for(const file of first.files)await this.#store.readVerified(file);
     return this.#sessions.withReadSession(session.channel,session.token,async(tx,subject)=>{
       const w={orgId:subject.orgId,projectId:pid,warehouseId:wid},g=await grant(tx,subject,w);
-      const final=await inspect(tx,w,req,d2moment(this.#clock));
-      if(final.moment.ms<first.moment.ms||comparable(final)!==comparable(first))d2fail(409);
+      const final=await inspectStock(tx,w,req,d2moment(this.#clock));
+      if(final.moment.ms<first.moment.ms||stockPlanFingerprint(final)!==stockPlanFingerprint(first))d2fail(409);
       return shape(tx,g,final);
     });
   }

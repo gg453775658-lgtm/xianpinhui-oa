@@ -70,3 +70,5 @@ test('PostgreSQL actual populated 14→15 read eligibility and unchanged V3 rest
 
 import {runSalesSuite} from './core/sales-order-suite.mjs';
 test('PostgreSQL 016 manual sales source, independent approvals and zero fulfillment/financial side effects',async t=>runSalesSuite(t,await createPostgresFixture()));
+import {runReservations} from './core/reservation-suite.mjs';
+test('PostgreSQL 01700 real customer policy, reservations, explicit terminal, nonempty upgrade and conservation',async t=>runReservations(t,await createPostgresFixture({throughManualSalesOrder:true}),createPostgresFixture));

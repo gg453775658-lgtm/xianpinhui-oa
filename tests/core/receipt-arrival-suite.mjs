@@ -75,7 +75,7 @@ export async function runArrivalSuite(t,fixture){
   t.after(async()=>{try{if(one)await one.app.close();if(two)await two.app.close();}finally{await fixture.close();}});
   await t.test('[示例] exact fresh 12 migration, no seed/permissions change, six authentic roles in both channels, default health-only',async()=>{
     const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-    assert.equal(h.length,16);assert.equal(h[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');assert.equal(h[13].migration_name,'20261230001400_core_goods_receipt_posting');assert.equal(h[12].migration_name,'20261230001300_core_receipt_disposition');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');
+    assert.equal(h.length,17);assert.equal(h[16].migration_name,'20261230001700_core_stock_reservation');assert.equal(h[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');assert.equal(h[13].migration_name,'20261230001400_core_goods_receipt_posting');assert.equal(h[12].migration_name,'20261230001300_core_receipt_disposition');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');
     assert.deepEqual(await counts(db),Array(9).fill(0n));
     assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(r=>r.code),[...ACTION_CODES].sort());
     assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(x=>x.role_code+':'+x.permission_code),ACTION_CODES.flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());
@@ -338,7 +338,7 @@ export async function runArrivalSuite(t,fixture){
     await assert.rejects(recordFoundationPosting(db,{orgId:p.org,projectId:po.project,sourceLineId:line.splitId,expectedVersion:6,actorId:p.user.FINANCE,eventKind:'FOUNDATION_TEST',occurrence:u(),idempotencyKey:u(),businessDay:day(),lines:[
       {accountCode:'EX_DEBIT',debitCents:'1',creditCents:'0'},{accountCode:'EX_CREDIT',debitCents:'0',creditCents:'1'}]}));
     assert.deepEqual(await counts(db),before);assert.deepEqual(await H.counts(db,H.balanceQueries),balance);assert.deepEqual(balance,[1n,1n,2n,1n,1n]);
-    const m=await buildEvidenceManifest(db,evidenceStore,CONFIRM);assert.equal(m.schema.length,16);assert.equal(m.schema[15].name,'20261230001600_core_manual_sales_order');assert.equal(m.format,'XPH_EVIDENCE_V3');assert.deepEqual(m.titleProofBindings,[]);assert(m.bindings.some(x=>x.recordId===proof.doc.recordId));
+    const m=await buildEvidenceManifest(db,evidenceStore,CONFIRM);assert.equal(m.schema.length,17);assert.equal(m.schema[16].name,'20261230001700_core_stock_reservation');assert.equal(m.schema[15].name,'20261230001600_core_manual_sales_order');assert.equal(m.format,'XPH_EVIDENCE_V3');assert.deepEqual(m.titleProofBindings,[]);assert(m.bindings.some(x=>x.recordId===proof.doc.recordId));
     assert.deepEqual(await readFile(join(evidenceStore.fixtureRootForTests(),m.objects.find(x=>x.id===proof.raw.id).objectKey)),proof.pdf);
   });
   await t.test('[示例] R2 nonempty nine tables reject batch maintenance clearing and preserve exact original history, report, lot, quota and ledger',async()=>{
