@@ -1,3 +1,4 @@
+import {holdAction} from './reservation-permissions.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {AuthSessions,CustomerGrades,ACTION_CODES,ROLE_CODES,definition,sql,fieldBigInt,buildEvidenceManifest,restoreEvidenceFixture} from '../../packages/db/dist/index.js';
@@ -42,7 +43,7 @@ export async function runGradeSuite(t,fixture){
  t.after(async()=>{try{if(ep)await ep.app.close();}finally{await fixture.close();}});
  await t.test('[示例] 015 fresh exact history, no grade defaults, six actions and six real roles Web/Mini',async()=>{
   const history=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-  assert.equal(history.length,16);assert.equal(history[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(history[14].migration_name,'20261230001500_core_customer_grade');assert.equal(history[13].migration_name,'20261230001400_core_goods_receipt_posting');
+  assert.equal(history.length,17);assert.equal(history[16].migration_name,'20261230001700_core_stock_reservation');assert.equal(history[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(history[14].migration_name,'20261230001500_core_customer_grade');assert.equal(history[13].migration_name,'20261230001400_core_goods_receipt_posting');
   assert.deepEqual(await counts(db),Array(8).fill(0n));
   assert.deepEqual(ACTION_CODES.filter(gradeAction).sort(),['customer.grade.assignment.read','customer.grade.assignment.request','customer.grade.assignment.review','customer.grade.catalog.read','customer.grade.catalog.request','customer.grade.catalog.review']);
   assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(r=>r.code),[...ACTION_CODES].sort());
@@ -367,7 +368,7 @@ export async function runGradeUpgrade(t,fixture,createFixture){
   const securityTables=['employee_credential','auth_session','login_rate_bucket','auth_audit_event'],securityBefore=await snapshot(db,securityTables);
   const before=await snapshot(db,retained),users=await db.read(sql`SELECT * FROM app_user ORDER BY id`),history=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);
   const affected=new Set((await db.read(sql`SELECT DISTINCT user_id FROM user_role WHERE role_code IN ('OWNER','FINANCE','SALESPERSON')`)).map(r=>r.user_id));
-  const oldActions=ACTION_CODES.filter(a=>!gradeAction(a));
+  const oldActions=ACTION_CODES.filter(a=>!gradeAction(a)&&!holdAction(a));
   assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(r=>r.code),oldActions.sort());
   assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(r=>r.role_code+':'+r.permission_code),oldActions.flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());
   await fixture.migrate();
@@ -376,8 +377,8 @@ export async function runGradeUpgrade(t,fixture,createFixture){
   const expected=users.map(x=>({...x,auth_version:db.dialect==='sqlite'?n(x.auth_version)+(affected.has(x.id)?1n:0n):String(n(x.auth_version)+(affected.has(x.id)?1n:0n))}));
   assert.deepEqual((await db.read(sql`SELECT * FROM app_user ORDER BY id`)).map(x=>({...x})),expected);
   assert.deepEqual(await snapshot(db,retained),before);assert.deepEqual(await snapshot(db,securityTables),securityBefore);assert.deepEqual(await counts(db),Array(8).fill(0n));
-  assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(r=>r.code),[...ACTION_CODES].sort());
-  assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(r=>r.role_code+':'+r.permission_code),ACTION_CODES.flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());
+  assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(r=>r.code),ACTION_CODES.filter(a=>!holdAction(a)).sort());
+  assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(r=>r.role_code+':'+r.permission_code),ACTION_CODES.filter(a=>!holdAction(a)).flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());
   await fixture.migrate();assert.deepEqual(await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`),next);
   assert.deepEqual(await snapshot(db,retained),before);assert.deepEqual(await snapshot(db,securityTables),securityBefore);assert.deepEqual((await db.read(sql`SELECT * FROM app_user ORDER BY id`)).map(x=>({...x})),expected);
   for(const r of roles)for(const ch of ['WEB','MINI']){
@@ -424,14 +425,14 @@ export async function runGradeUpgrade(t,fixture,createFixture){
   H.ok(await review(C,'DUAL',path(p.project.p1,ids.c)+'/grade-requests',cr,'0'));
   const legacyId=u();await db.transaction(tx=>tx.execute(sql`INSERT INTO doc_header(id,org_id,project_id,doc_type,doc_no,status,version,maker_id,approver_id) VALUES(${legacyId},${p.org},${p.project.p1},'SALES_ORDER','EX-LEGACY-S1','DRAFT',1,${p.user.SALESPERSON},NULL)`));
   const h=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`),all=[...new Set([...retained,...NEW,'app_user','employee_credential','auth_session','auth_audit_event','login_rate_bucket'])],before=await snapshot(db,all);
-  await fixture.migrate({});const after=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);
+  await fixture.migrate({throughManualSalesOrder:true});const after=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);
   assert.equal(after.length,16);assert.deepEqual(after.slice(0,15),h);assert.equal(after[15].migration_name,'20261230001600_core_manual_sales_order');
   assert.deepEqual(await snapshot(db,all),before);
   assert.deepEqual(await snapshot(db,['sales_order','sales_order_event','sales_order_command']),[[],[],[]]);assert.equal(H.ok(await C.get('OWNER',so)).total,'0');await H.expect(C.get('OWNER',so+'/'+legacyId),404);
   for(const role of ROLE_CODES)for(const channel of ['WEB','MINI'])assert.equal(H.ok(await C.get(role,'/api/v1/auth/'+channel.toLowerCase()+'/me',channel)).userId,p.user[role]);
   const m=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(m.format,'XPH_EVIDENCE_V3');assert.equal(m.schema.length,16);assert.deepEqual(m.objects,newManifest.objects);assert.deepEqual(m.titleProofBindings,newManifest.titleProofBindings);
   await assert.rejects(restoreEvidenceFixture(db,store,target.db,target.evidenceStore,m,CONFIRM));await assert.rejects(restoreEvidenceFixture(target.db,target.evidenceStore,db,store,newManifest,CONFIRM));
-  const dst=await createFixture();let dep;
+  const dst=await createFixture({throughManualSalesOrder:true});let dep;
   try{
    await H.seed(dst.db,p);await H.credentials(dst.db,p,['OWNER','DUAL','PURCHASER','WAREHOUSE']);await D.cloneEvidenceReferences(db,dst.db);
    dep=await H.endpoint(AuthSessions.fixture(dst.db,CONFIRM,randomBytes(32)),dst.evidenceStore);const tt={};await D.login(dep,p,tt,['OWNER','DUAL','PURCHASER','WAREHOUSE']);const T=D.clients(dep,tt);

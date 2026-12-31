@@ -1,17 +1,121 @@
 name: Verify OA engineering foundation
 on:
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
-    branches: [main, 'feat/**']
+    branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('oa-verify-pr-{0}', github.event.pull_request.number) || format('oa-verify-main-{0}', github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  verify:
+  plan-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      identity: ${{ steps.seal.outputs.identity }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan PR
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_plan.py plan
+      - name: Record actual checkout
+        env:
+          OA_INITIAL_MODE: ${{ steps.plan.outputs.mode }}
+          OA_MODE: ${{ steps.plan.outputs.mode }}
+        run: python3 scripts/ci_plan.py start
+      - name: Architecture document gate (retained)
+        run: python3 scripts/check_architecture_docs.py
+      - name: Approved design v1 gate (retained)
+        run: python3 scripts/check_design_v1.py
+      - name: Approved design v2 gate including self-test
+        run: python3 scripts/check_design_v2_partial.py --self-test
+      - name: CI decision regression tests
+        run: python3 scripts/test_ci_plan.py
+      - name: Seal actual checkout
+        id: seal
+        env:
+          OA_INITIAL_MODE: ${{ steps.plan.outputs.mode }}
+          OA_MODE: ${{ steps.plan.outputs.mode }}
+        run: python3 scripts/ci_plan.py end
+  plan-main:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      proof: ${{ steps.plan.outputs.proof }}
+      identity: ${{ steps.seal.outputs.identity }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan main
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_plan.py plan
+      - name: Record actual checkout
+        env:
+          OA_INITIAL_MODE: ${{ steps.plan.outputs.mode }}
+          OA_MODE: ${{ steps.plan.outputs.mode }}
+        run: python3 scripts/ci_plan.py start
+      - name: Architecture document gate (retained)
+        run: python3 scripts/check_architecture_docs.py
+      - name: Approved design v1 gate (retained)
+        run: python3 scripts/check_design_v1.py
+      - name: Approved design v2 gate including self-test
+        run: python3 scripts/check_design_v2_partial.py --self-test
+      - name: CI decision regression tests
+        run: python3 scripts/test_ci_plan.py
+      - name: Seal actual checkout
+        id: seal
+        env:
+          OA_INITIAL_MODE: ${{ steps.plan.outputs.mode }}
+          OA_MODE: ${{ steps.plan.outputs.mode }}
+        run: python3 scripts/ci_plan.py end
+  post-smoke:
+    needs: [plan-pr, plan-main]
+    if: >-
+      ${{ always() && !cancelled() && needs.plan-main.result == 'success' &&
+          needs.plan-pr.result == 'skipped' && needs.plan-main.outputs.mode == 'MAIN_PROOF_CODE' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      identity: ${{ steps.seal.outputs.identity }}
+    env:
+      OA_PLAN_IDENTITY: ${{ needs.plan-pr.outputs.identity || needs.plan-main.outputs.identity }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record actual checkout
+        env:
+          OA_INITIAL_MODE: ${{ needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+        run: python3 scripts/ci_plan.py start
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
       - name: Install pinned pnpm
@@ -24,10 +128,100 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Prepare pinned Prisma migration engine only
         run: pnpm run db:prepare
-      - name: Architecture document gate (retained)
-        run: python3 scripts/check_architecture_docs.py
-      - name: Approved design v1 gate (retained)
-        run: python3 scripts/check_design_v1.py
+      - name: Build
+        run: pnpm run build
+      - name: Existing health tests
+        run: node --test tests/health.test.mjs
+      - name: Seal actual checkout
+        id: seal
+        env:
+          OA_INITIAL_MODE: ${{ needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+        run: python3 scripts/ci_plan.py end
+  post-proof:
+    needs: [plan-pr, plan-main, post-smoke]
+    if: >-
+      ${{ always() && !cancelled() && github.event_name == 'push' &&
+          needs.plan-main.result == 'success' && needs.plan-pr.result == 'skipped' &&
+          ((needs.plan-main.outputs.mode == 'MAIN_PROOF_DOCS' && needs.post-smoke.result == 'skipped') ||
+          (needs.plan-main.outputs.mode == 'MAIN_PROOF_CODE' && needs.post-smoke.result == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      mode: ${{ steps.refresh.outputs.mode }}
+      identity: ${{ steps.seal.outputs.identity }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refresh main proof
+        id: refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OA_PLAN_PROOF: ${{ needs.plan-main.outputs.proof }}
+          OA_PLAN_IDENTITY: ${{ needs.plan-main.outputs.identity }}
+          OA_INITIAL_MODE: ${{ needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ needs.plan-main.outputs.mode }}
+        run: python3 scripts/ci_plan.py refresh
+      - name: Record actual checkout
+        env:
+          OA_INITIAL_MODE: ${{ needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ steps.refresh.outputs.mode }}
+        run: python3 scripts/ci_plan.py start
+      - name: Seal actual checkout
+        id: seal
+        env:
+          OA_INITIAL_MODE: ${{ needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ steps.refresh.outputs.mode }}
+        run: python3 scripts/ci_plan.py end
+  verify:
+    needs: [plan-pr, plan-main, post-smoke, post-proof]
+    if: >-
+      ${{ always() && !cancelled() &&
+          ((needs.plan-pr.result == 'success' && needs.plan-main.result == 'skipped' && needs.plan-pr.outputs.mode == 'FULL' &&
+            needs.post-smoke.result == 'skipped' && needs.post-proof.result == 'skipped') ||
+           (needs.plan-main.result == 'success' && needs.plan-pr.result == 'skipped' && needs.plan-main.outputs.mode == 'FULL_POST' &&
+            needs.post-smoke.result == 'skipped' && needs.post-proof.result == 'skipped') ||
+           (needs.plan-main.result == 'success' && needs.plan-pr.result == 'skipped' && needs.post-proof.result == 'success' &&
+            needs.post-proof.outputs.mode == 'FULL_POST' &&
+            ((needs.plan-main.outputs.mode == 'MAIN_PROOF_DOCS' && needs.post-smoke.result == 'skipped') ||
+             (needs.plan-main.outputs.mode == 'MAIN_PROOF_CODE' && needs.post-smoke.result == 'success')))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      identity: ${{ steps.seal.outputs.identity }}
+    env:
+      OA_PLAN_IDENTITY: ${{ needs.post-proof.outputs.identity || needs.plan-pr.outputs.identity || needs.plan-main.outputs.identity }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record actual checkout
+        env:
+          OA_INITIAL_MODE: ${{ needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ needs.post-proof.outputs.mode || needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+        run: python3 scripts/ci_plan.py start
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: npm install --global --ignore-scripts pnpm@11.25.0
+      - name: Check toolchain
+        run: |
+          test "$(node --version)" = "v$(cat .node-version)"
+          test "$(pnpm --version)" = "11.25.0"
+      - name: Frozen install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Prepare pinned Prisma migration engine only
+        run: pnpm run db:prepare
       - name: Typecheck
         run: pnpm run typecheck
       - name: Lint
@@ -36,9 +230,30 @@ jobs:
         run: pnpm run test
       - name: Build
         run: pnpm run build
+      - name: Seal actual checkout
+        id: seal
+        env:
+          OA_INITIAL_MODE: ${{ needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ needs.post-proof.outputs.mode || needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+        run: python3 scripts/ci_plan.py end
   postgres-equivalence:
+    needs: [plan-pr, plan-main, post-smoke, post-proof]
+    if: >-
+      ${{ always() && !cancelled() &&
+          ((needs.plan-pr.result == 'success' && needs.plan-main.result == 'skipped' && needs.plan-pr.outputs.mode == 'FULL' &&
+            needs.post-smoke.result == 'skipped' && needs.post-proof.result == 'skipped') ||
+           (needs.plan-main.result == 'success' && needs.plan-pr.result == 'skipped' && needs.plan-main.outputs.mode == 'FULL_POST' &&
+            needs.post-smoke.result == 'skipped' && needs.post-proof.result == 'skipped') ||
+           (needs.plan-main.result == 'success' && needs.plan-pr.result == 'skipped' && needs.post-proof.result == 'success' &&
+            needs.post-proof.outputs.mode == 'FULL_POST' &&
+            ((needs.plan-main.outputs.mode == 'MAIN_PROOF_DOCS' && needs.post-smoke.result == 'skipped') ||
+             (needs.plan-main.outputs.mode == 'MAIN_PROOF_CODE' && needs.post-smoke.result == 'success')))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      identity: ${{ steps.seal.outputs.identity }}
+    env:
+      OA_PLAN_IDENTITY: ${{ needs.post-proof.outputs.identity || needs.plan-pr.outputs.identity || needs.plan-main.outputs.identity }}
     services:
       postgres:
         image: postgres:17.9
@@ -53,8 +268,17 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record actual checkout
+        env:
+          OA_INITIAL_MODE: ${{ needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ needs.post-proof.outputs.mode || needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+        run: python3 scripts/ci_plan.py start
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
       - name: Install pinned pnpm
@@ -72,3 +296,42 @@ jobs:
           XPH_ALLOW_PG_FIXTURE: ISOLATED_TEST_ONLY
           XPH_PG_FIXTURE_URL: postgresql://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/xph_oa_ci
         run: pnpm run test:db:postgres
+      - name: Seal actual checkout
+        id: seal
+        env:
+          OA_INITIAL_MODE: ${{ needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ needs.post-proof.outputs.mode || needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+        run: python3 scripts/ci_plan.py end
+  gate:
+    name: OA CI Gate
+    needs: [plan-pr, plan-main, verify, postgres-equivalence, post-smoke, post-proof]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check exact results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OA_NEEDS: ${{ toJSON(needs) }}
+          OA_INITIAL_MODE: ${{ needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ needs.post-proof.outputs.mode || needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+        run: python3 scripts/ci_plan.py gate
+      - name: Record actual checkout
+        env:
+          OA_INITIAL_MODE: ${{ needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ needs.post-proof.outputs.mode || needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+        run: python3 scripts/ci_plan.py start
+      - name: Seal actual checkout
+        id: seal
+        env:
+          OA_INITIAL_MODE: ${{ needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+          OA_MODE: ${{ needs.post-proof.outputs.mode || needs.plan-pr.outputs.mode || needs.plan-main.outputs.mode }}
+        run: python3 scripts/ci_plan.py end

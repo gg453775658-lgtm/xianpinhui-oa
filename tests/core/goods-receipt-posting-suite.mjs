@@ -85,7 +85,7 @@ export async function runGoodsSuite(t,fixture,createFixture){
   t.after(async()=>{try{if(ep)await ep.app.close();if(other)await other.app.close();for(const x of peers)await x.close();}finally{await fixture.close();}});
   await t.test('[示例] actual fresh14, exact catalog, six role two-channel sessions, genuine independent poster and no default policy',async()=>{
     const history=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-    assert.equal(history.length,16);assert.equal(history[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(history[14].migration_name,'20261230001500_core_customer_grade');assert.equal(history[13].migration_name,'20261230001400_core_goods_receipt_posting');
+    assert.equal(history.length,17);assert.equal(history[16].migration_name,'20261230001700_core_stock_reservation');assert.equal(history[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(history[14].migration_name,'20261230001500_core_customer_grade');assert.equal(history[13].migration_name,'20261230001400_core_goods_receipt_posting');
     assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(r=>r.code),[...ACTION_CODES].sort());
     assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(r=>r.role_code+':'+r.permission_code),ACTION_CODES.flatMap(a=>definition(a).roles.map(r=>r+':'+a)).sort());
     await H.seed(db,p);await addPoster(db,p,'DUAL');await addPoster(db,p,'BUYER2');await H.credentials(db,p);await H.seedPosting(db,p);old=await snapshot(db,OLD);
@@ -308,7 +308,7 @@ export async function runGoodsSuite(t,fixture,createFixture){
     assert.deepEqual(await snapshot(db,BOTH),before);
   });
   await t.test('[示例] exact 15 V3 title+report references retained; cross-schema mismatch fail closed',async()=>{
-    const m=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(m.format,'XPH_EVIDENCE_V3');assert.equal(m.schema.length,16);assert.equal(m.schema[15].name,'20261230001600_core_manual_sales_order');assert(m.titleProofBindings.some(x=>x.dispositionId===A.id&&x.attachmentId===title.id));assert(m.bindings.length>=5);
+    const m=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(m.format,'XPH_EVIDENCE_V3');assert.equal(m.schema.length,17);assert.equal(m.schema[16].name,'20261230001700_core_stock_reservation');assert.equal(m.schema[15].name,'20261230001600_core_manual_sales_order');assert(m.titleProofBindings.some(x=>x.dispositionId===A.id&&x.attachmentId===title.id));assert(m.bindings.length>=5);
     const dst=await createFixture({throughReceiptDisposition:true});peers.push(dst);await H.seed(dst.db,p);
     await assert.rejects(restoreEvidenceFixture(db,store,dst.db,dst.evidenceStore,m,CONFIRM));
     assert.deepEqual(await buildEvidenceManifest(db,store,CONFIRM),m);

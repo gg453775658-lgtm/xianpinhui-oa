@@ -3,11 +3,19 @@ export const ROLE_CODES = Object.freeze(["OWNER","FINANCE","ADMIN","WAREHOUSE","
 export type RoleCode = typeof ROLE_CODES[number];
 type Scope = 'ORG' | 'PROJECT' | 'PROJECT_WAREHOUSE';
 type Separation = 'NONE' | 'REVIEW' | 'POST';
-type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD' | 'FEATURE_CONFIG' | 'COMPLIANCE_RULE' | 'RECEIPT_DISPOSITION' | 'GRADE_CATALOG' | 'GRADE_ASSIGNMENT';
+type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD' | 'FEATURE_CONFIG' | 'COMPLIANCE_RULE' | 'RECEIPT_DISPOSITION' | 'GRADE_CATALOG' | 'GRADE_ASSIGNMENT' | 'SHELF_POLICY' | 'RESERVATION';
 type ActionDefinition = Readonly<{
   scope: Scope; roles: readonly RoleCode[]; separation: Separation; own: boolean; profile: Profile;
 }>;
 const catalog = {
+  'stock.reservation.policy.read': {scope:'PROJECT',roles:['OWNER'],separation:'NONE',own:false,profile:'SHELF_POLICY'},
+  'stock.reservation.policy.request': {scope:'PROJECT',roles:['OWNER'],separation:'NONE',own:false,profile:'NONE'},
+  'stock.reservation.policy.review': {scope:'PROJECT',roles:['OWNER'],separation:'REVIEW',own:false,profile:'NONE'},
+  'stock.reservation.read': {scope:'PROJECT_WAREHOUSE',roles:['OWNER', 'FINANCE', 'WAREHOUSE', 'SALESPERSON'],separation:'NONE',own:false,profile:'RESERVATION'},
+  'stock.reservation.request': {scope:'PROJECT_WAREHOUSE',roles:['SALESPERSON'],separation:'NONE',own:false,profile:'NONE'},
+  'stock.reservation.cancel': {scope:'PROJECT_WAREHOUSE',roles:['SALESPERSON'],separation:'NONE',own:true,profile:'NONE'},
+  'stock.reservation.confirm': {scope:'PROJECT_WAREHOUSE',roles:['WAREHOUSE'],separation:'REVIEW',own:false,profile:'NONE'},
+  'stock.reservation.release': {scope:'PROJECT_WAREHOUSE',roles:['WAREHOUSE'],separation:'NONE',own:false,profile:'NONE'},
   'customer.grade.catalog.read': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'GRADE_CATALOG' },
   'customer.grade.catalog.request': { scope: 'ORG', roles: ["OWNER"], separation: 'NONE', own: false, profile: 'NONE' },
   'customer.grade.catalog.review': { scope: 'ORG', roles: ["OWNER"], separation: 'REVIEW', own: false, profile: 'NONE' },

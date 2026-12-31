@@ -1,3 +1,4 @@
+import {lockAt200,lockAt201} from './reservation-probes.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {Buffer} from 'node:buffer';
@@ -86,7 +87,7 @@ export async function runFefoSuite(t,fixture){
   const mini=r=>({channel:'MINI',token:tokens[r+':MINI']});
   t.after(async()=>{try{if(ep)await ep.app.close();if(other)await other.app.close();}finally{await fixture.close();}});
   await t.test('[示例] schema15 exact fresh, real six-role/two-channel login, default health-only, actual posted batches',async()=>{
-    const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);assert.equal(h.length,16);assert.equal(h[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');
+    const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);assert.equal(h.length,17);assert.equal(h[16].migration_name,'20261230001700_core_stock_reservation');assert.equal(h[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');
     assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(x=>x.code),[...ACTION_CODES].sort());
     assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(x=>x.role_code+':'+x.permission_code),ACTION_CODES.flatMap(x=>definition(x).roles.map(r=>r+':'+x)).sort());
     const plain=buildApp();try{assert.equal((await plain.inject({method:'GET',url:plan(1)})).statusCode,404);}finally{await plain.close();}
@@ -269,8 +270,10 @@ export async function runFefoSuite(t,fixture){
     for(let i=0;i<199;i++)await post.post(mini('DUAL'),proj,wid,cmd(cap.d,1000n,BigInt(i)*1000n),u(),u());
     assert.equal(n((await db.read(sql`SELECT COUNT(*) AS n FROM cost_layer WHERE sku_id=${secondSku}`))[0].n),200n);
     const before=await snapshot(db),at200=H.ok(await C.get('WAREHOUSE',planPath(proj,wid,secondSku,MAX),'MINI'));assert.equal(at200.status,'CANDIDATE_ONLY');assert.equal(at200.allocatedBaseQtyE3,String(MAX));assert.equal(at200.shortageBaseQtyE3,'0');assert.equal(at200.allocations.length,200);assert.deepEqual(await snapshot(db),before);
+    const reservedAtCap=await lockAt200(db,C,p,at200,h);
     await post.post(mini('DUAL'),proj,wid,cmd(cap.d,1000n,199000n),u(),u());
     const after=await snapshot(db),over=H.ok(await C.get('WAREHOUSE',planPath(proj,wid,secondSku,MAX),'MINI'));assert.equal(over.status,'INCOMPLETE');assert.equal(over.allocatedBaseQtyE3,null);assert.equal(over.shortageBaseQtyE3,null);assert.deepEqual(over.allocations,[]);marks(over);assert.deepEqual(await snapshot(db),after);
+    await lockAt201(db,C,p,reservedAtCap);
   });
   await t.test('[示例] current 009 draft/revocation and policy replacement never promote old or quarantined stock; no private reference returned',async()=>{
     const raw=await D.upload(C,ep,p);

@@ -2150,3 +2150,149 @@ model SalesOrderCommand {
   @@unique([org_id,project_id,header_id,header_version])
   @@map("sales_order_command")
 }
+
+// OA-014-C: SQL is authoritative for deferred seals, immutable rows and permissions.
+model StockReservationPolicyRequest {
+  id String
+  org_id String
+  project_id String
+  customer_id String
+  sku_id String
+  maker_id String
+  state String
+  expected_version BigInt
+  project_version BigInt
+  customer_version BigInt
+  customer_link_version BigInt
+  sku_version BigInt
+  sku_link_version BigInt
+  minimum_remaining_days Int?
+  max_hold_minutes Int?
+  valid_until_exclusive String?
+  basis_reference String?
+  created_ms BigInt
+  trace String
+  @@id([id])
+  @@unique([org_id,project_id,customer_id,sku_id,id],map:"r17_0_1_uk")
+  @@unique([id,maker_id,trace],map:"r17_0_2_uk")
+  @@map("stock_reservation_policy_request")
+}
+
+model StockReservationPolicyDecision {
+  id String
+  org_id String
+  project_id String
+  customer_id String
+  sku_id String
+  request_id String
+  reviewer_id String
+  operation String
+  result_version BigInt?
+  reason String?
+  decided_ms BigInt
+  trace String
+  @@id([id])
+  @@unique([request_id],map:"r17_1_1_uk")
+  @@unique([org_id,project_id,customer_id,sku_id,result_version],map:"r17_1_2_uk")
+  @@unique([org_id,project_id,customer_id,sku_id,id,result_version],map:"r17_1_3_uk")
+  @@map("stock_reservation_policy_decision")
+}
+
+model StockReservationPolicyCommand {
+  org_id String
+  project_id String
+  request_id String
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  trace String
+  @@id([org_id,project_id,actor_id,operation,idem_key])
+  @@unique([trace],map:"r17_2_1_uk")
+  @@unique([request_id,actor_id,trace],map:"r17_2_2_uk")
+  @@unique([request_id,operation],map:"r17_2_3_uk")
+  @@map("stock_reservation_policy_command")
+}
+
+model StockReservationRequest {
+  id String
+  org_id String
+  project_id String
+  customer_id String
+  sku_id String
+  warehouse_id String
+  sale_id String
+  sale_approval_version Int
+  sale_content_version Int
+  sale_line_id String
+  source_operation String
+  base_unit_id String
+  requested_qty_e3 BigInt
+  policy_decision_id String
+  policy_version BigInt
+  requester_id String
+  created_ms BigInt
+  request_trace String
+  @@id([id])
+  @@unique([org_id,project_id,warehouse_id,id],map:"r17_3_1_uk")
+  @@map("stock_reservation_request")
+}
+
+model StockReservationEvent {
+  reservation_id String
+  version Int
+  actor_id String
+  operation String
+  occurred_ms BigInt
+  expires_ms BigInt?
+  reason String?
+  trace String
+  @@id([reservation_id,version])
+  @@unique([trace],map:"r17_4_1_uk")
+  @@unique([reservation_id,actor_id,trace],map:"r17_4_2_uk")
+  @@unique([reservation_id,version,operation],map:"r17_4_3_uk")
+  @@map("stock_reservation_event")
+}
+
+model StockReservationCommand {
+  org_id String
+  project_id String
+  warehouse_id String
+  reservation_id String
+  version Int
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  trace String
+  @@id([org_id,project_id,warehouse_id,actor_id,operation,idem_key])
+  @@unique([reservation_id,version],map:"r17_5_1_uk")
+  @@unique([reservation_id,version,actor_id,operation,trace],map:"r17_5_2_uk")
+  @@map("stock_reservation_command")
+}
+
+model StockReservationAllocation {
+  reservation_id String
+  position Int
+  layer_id String
+  lot_id String
+  qty_e3 BigInt
+  event_version Int
+  event_operation String
+  @@id([reservation_id,position])
+  @@unique([reservation_id,layer_id],map:"r17_6_1_uk")
+  @@map("stock_reservation_allocation")
+}
+
+model StockReservationGuard {
+  org_id String
+  project_id String
+  warehouse_id String
+  sku_id String
+  generation BigInt
+  last_event_ms BigInt
+  last_trace String
+  @@id([org_id,project_id,warehouse_id,sku_id])
+  @@unique([last_trace],map:"r17_7_1_uk")
+  @@map("stock_reservation_guard")
+}

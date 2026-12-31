@@ -8,6 +8,8 @@
 | [03-workflows.md](03-workflows.md) | 过账事件和追溯、观麦导入、异常分录 |
 | [04-security-operations.md](04-security-operations.md) | 六角色权限、隔离、日志与备份 |
 | [05-delivery-acceptance.md](05-delivery-acceptance.md) | 分期 PR、真实验收脚本与证据 |
+| [review-thermos.md](review-thermos.md) | Thermos：PR安全与代码质量双量表、问题分级及审查证据 |
+| [contract-change-OA-CI-EFFICIENCY.md](contract-change-OA-CI-EFFICIENCY.md) | CI免费额度去重、真实版本证明、稳定汇总门禁 |
 | [06-muse-handoff.md](06-muse-handoff.md) | 视觉包/资料一次性交接、红线 |
 | [07-engineering-foundation.md](07-engineering-foundation.md) | 工程骨架、API 存活与工具链 |
 | [08-database-foundation.md](08-database-foundation.md) | 双方言迁移、隔离夹具及过账基础 |
@@ -40,3 +42,5 @@
 - [OA-012-G1｜客户分级唯一主档与真实独立审批](contract-change-OA-012-G1.md)：01500 Core客户分级；配送价格/真实启用仍独立未实现。
 
 - [core｜人工销售单与独立审批（S1）](contract-change-OA-015-core-S1.md)：人工条款、价税快照、无库存/应收副作用。
+
+- [core｜客户余效政策与正式库存预占/释放](contract-change-OA-014-C.md)：01700 独立审批，显式终态才解锁；不动实存或财务。

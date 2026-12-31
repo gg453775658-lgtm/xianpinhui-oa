@@ -26,8 +26,8 @@ export async function runSalesSuite(t,fx){
  const c=await seed(db,p);await H.credentials(db,p,roles);await H.seedPosting(db,p);
  let ep,second,C,r,id,rev,priorMoney,concurrent;const original=value(p,c),key=u(),uri=()=>base+'/'+id;
  t.after(async()=>{try{if(second)await second.app.close();if(ep)await ep.app.close();}finally{await fx.close();}});
- await t.test('[示例] fresh 16, distinct authenticated Web/Mini roles, explicit fixture only, unchanged books',async()=>{
-  assert.equal((await history(db))[15].migration_name,'20261230001600_core_manual_sales_order');
+ await t.test('[示例] fresh 17 retains 16, distinct authenticated Web/Mini roles, explicit fixture only, unchanged books',async()=>{
+  assert.equal((await history(db))[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal((await history(db))[16].migration_name,'20261230001700_core_stock_reservation');
   ep=await H.endpoint(AuthSessions.fixture(db,CONFIRM,rate),store);C=D.clients(ep,tokens);await D.login(ep,p,tokens,roles);
   const app=buildApp();try{assert.equal((await app.inject({method:'GET',url:base})).statusCode,404);}finally{await app.close();}
   priorMoney=await rows(db,tables);
