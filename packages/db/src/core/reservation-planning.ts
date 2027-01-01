@@ -8,7 +8,7 @@ const DAY = 86400000n;
 // The project admits modern operational dates only; UTC+08 civil midnight has
 // no DST transitions in that range. UTC day numbers handle leap years and do
 // not depend on the OS timezone. No device-supplied epoch or midnight.
-function midnightShanghai(day:string):bigint {
+export function midnightShanghai(day:string):bigint {
   const canonical = d2date(day);
   if (canonical < '2000-01-01') d2fail(422);
   return BigInt(Date.parse(canonical+'T00:00:00+08:00'));

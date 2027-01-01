@@ -1,4 +1,5 @@
 import {randomUUID,createHash} from 'node:crypto';
+import {verifiedProof,type DispatchProofBinding} from './dispatch-proof.js';
 import {readFileSync} from 'node:fs';
 import {authorize,projectAuthorizedRecord,type AuthenticatedSubject,type AccessGrant} from '../authorization.js';
 import {fieldBigInt,isUniqueViolation,type Transaction,type Database} from '../connection.js';
@@ -154,12 +155,13 @@ interface EvidenceBinding {readonly orgId:string;readonly projectId:string;reado
 interface TitleProofBinding {readonly orgId:string;readonly projectId:string;readonly dispositionId:string;readonly financeReviewEventVersion:string;readonly attachmentId:string;readonly uploaderId:string}
 export type EvidenceManifest=(AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V1'})|
   (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V2';readonly bindings:readonly EvidenceBinding[]})|
-  (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V3';readonly bindings:readonly EvidenceBinding[];readonly titleProofBindings:readonly TitleProofBinding[]});
+  (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V3';readonly bindings:readonly EvidenceBinding[];readonly titleProofBindings:readonly TitleProofBinding[]})|
+  (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V4';readonly bindings:readonly EvidenceBinding[];readonly titleProofBindings:readonly TitleProofBinding[];readonly dispatchProofBindings:readonly DispatchProofBinding[]});
 interface EvidenceReconciliation {readonly missingIds:readonly string[];readonly corruptIds:readonly string[];readonly orphanKeys:readonly string[]}
 const SUPPORTED_HISTORY=[
   '20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer',
   '20261230000500_core_sku_unit','20261230000600_core_supplier_manufacturer','20261230000700_core_warehouse_master',
-  '20261230000800_core_evidence_attachment','20261230000900_core_evidence_register_review','20261230001000_core_purchase_order','20261230001100_core_feature_configuration','20261230001200_core_receipt_arrival','20261230001300_core_receipt_disposition','20261230001400_core_goods_receipt_posting','20261230001500_core_customer_grade','20261230001600_core_manual_sales_order','20261230001700_core_stock_reservation',
+  '20261230000800_core_evidence_attachment','20261230000900_core_evidence_register_review','20261230001000_core_purchase_order','20261230001100_core_feature_configuration','20261230001200_core_receipt_arrival','20261230001300_core_receipt_disposition','20261230001400_core_goods_receipt_posting','20261230001500_core_customer_grade','20261230001600_core_manual_sales_order','20261230001700_core_stock_reservation','20261230001800_core_stock_dispatch_transit',
 ] as const;
 async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
   // Read known local immutable migration SQL outside the DB transaction; no manifest-supplied paths.
@@ -171,7 +173,7 @@ async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
       if(checksum.length!==64||!HEX.test(checksum)||r.finished_at==null||r.rolled_back_at!==null)throw new EvidenceError(503);
       return {name,checksum};
     });
-    if(![8,9,10,11,12,13,14,15,16,17].includes(schema.length)||schema.some((m,i)=>m.name!==supported[i]?.name||m.checksum!==supported[i]?.checksum))throw new EvidenceError(503);
+    if(![8,9,10,11,12,13,14,15,16,17,18].includes(schema.length)||schema.some((m,i)=>m.name!==supported[i]?.name||m.checksum!==supported[i]?.checksum))throw new EvidenceError(503);
     const rows=await tx.query(sql`SELECT * FROM attachment ORDER BY id LIMIT 129`);
     if(rows.length>128)throw new EvidenceError(503);
     const objects=rows.map(fromRow);
@@ -206,6 +208,16 @@ async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
         if(BigInt(b.financeReviewEventVersion)<1n||r.actual_event_version===null||fieldBigInt(r.actual_event_version).toString()!==b.financeReviewEventVersion||r.actual_disposition_id!==b.dispositionId||r.actual_attachment_id!==b.attachmentId||!a||a.orgId!==b.orgId||a.projectId!==b.projectId||a.uploaderId!==b.uploaderId)throw new EvidenceError(503);
         return b;
       });
+      if(schema.length===18){
+        const dispatchProofBindings:DispatchProofBinding[]=[];let move='',slot='';
+        // One database snapshot for every page. References can grow while the
+        // original objects remain constant. Never silently truncate that history.
+        for(;;){const page=await tx.query(sql`SELECT * FROM s18_proof_manifest WHERE (move_id,slot)>(${move},${slot}) ORDER BY move_id,slot LIMIT 512`);
+          if(!page.length)break;for(const row of page){const proof=verifiedProof(row);dispatchProofBindings.push(proof);move=proof.moveId;slot=proof.slot;}
+          if(page.length<512)break;}
+        const data={schema,objects,bindings,titleProofBindings,dispatchProofBindings};
+        return {format:'XPH_EVIDENCE_V4',...data,waterpoint:createHash('sha256').update(JSON.stringify(data)).digest('hex')};
+      }
       return {format:'XPH_EVIDENCE_V3',schema,objects,bindings,titleProofBindings,waterpoint:createHash('sha256').update(JSON.stringify({schema,objects,bindings,titleProofBindings})).digest('hex')};
     }
     return {format:'XPH_EVIDENCE_V2',schema,waterpoint:createHash('sha256').update(JSON.stringify({schema,objects,bindings})).digest('hex'),objects,bindings};

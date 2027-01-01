@@ -216,6 +216,7 @@ export async function revalidateGoodsReceiptSource(tx:Transaction,w:Scope,did:st
  * inventory.read in the same transaction. Historical approval identities are
  * immutable facts, not current employee assignments or a new ownership decision.
  * The existing OA014-A write revalidation above remains unchanged. */
+export interface DispatchProofRef {slot:PolicySlot|'TITLE';recordId:string|null;version:bigint|null;revision:bigint|null;attachment:Attachment}
 export interface PostedInventoryQualitySource {
   readonly dispositionId:string;readonly approvalVersion:bigint;readonly makerId:string;readonly approverId:string;
   readonly receiptId:string;readonly contentVersion:bigint;readonly splitId:string;
@@ -383,7 +384,7 @@ export async function revalidatePostedInventoryQuality(tx:Transaction,w:Scope,x:
     // verification failure, never a client 400/404 or normal stock shortfall.
     d2fail(503);
   }
-  const waiting=(reason:'QUARANTINE'|'EXPIRED'|'REVIEW_REQUIRED')=>({eligible:false as const,reason,history,historyComplete,files:[] as Attachment[],check:null});
+  const waiting=(reason:'QUARANTINE'|'EXPIRED'|'REVIEW_REQUIRED')=>({eligible:false as const,reason,history,historyComplete,files:[] as Attachment[],proofRefs:[] as DispatchProofRef[],check:null});
   if(x.bucket==='QUARANTINE')return waiting('QUARANTINE');
   if(x.expiryExclusive<=now.day)return waiting('EXPIRED');
   if(!historyComplete||!scopeCurrent||!noLaterThan(x.posted.ms,now)||s.identity!=='IDENTIFIED'||s.manufacturerId===null||s.batchNo===null||s.productionDate===null||s.expiry===null)return waiting('REVIEW_REQUIRED');
@@ -397,7 +398,9 @@ export async function revalidatePostedInventoryQuality(tx:Transaction,w:Scope,x:
   try{
     const q=await quality(tx,d,s,p,now);await previousQuality(tx,d,q);await previousQuality(tx,d,q,'APPROVED');
     const proof=await title(tx,d,p,null,now);
-    return {eligible:true as const,reason:null,history,historyComplete,files:[...q.checks.flatMap(c=>c.attachment?[c.attachment]:[]),proof.attachment],check:d2json([p,q,proof])};
+    const proofRefs:DispatchProofRef[]=q.checks.map(c=>{if(!c.attachment||!c.recordId||!c.version||!c.revision)d2fail(503);return {slot:c.slot,recordId:c.recordId,version:c.version,revision:c.revision,attachment:c.attachment};});
+    proofRefs.push({slot:'TITLE',recordId:null,version:null,revision:null,attachment:proof.attachment});
+    return {eligible:true as const,reason:null,history,historyComplete,proofRefs,files:[...q.checks.flatMap(c=>c.attachment?[c.attachment]:[]),proof.attachment],check:d2json([p,q,proof])};
   }catch(e){if(e instanceof D2Error&&[404,409,422].includes(e.statusCode))return waiting('REVIEW_REQUIRED');throw e;}
 }
 

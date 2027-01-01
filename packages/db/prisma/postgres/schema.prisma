@@ -2296,3 +2296,71 @@ model StockReservationGuard {
   @@unique([last_trace],map:"r17_7_1_uk")
   @@map("stock_reservation_guard")
 }
+
+model StockDispatch {
+  id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  reservation_id String
+  sku_id String
+  version BigInt
+  source_line_id String
+  posting_id String
+  actor_id String
+  qty_e3 BigInt
+  cost_cents BigInt
+  planned_day String
+  business_day String
+  occurred_ms BigInt
+  trace String
+  request_hash String
+  @@unique([posting_id], map:"s18_stock_dispatch_1")
+  @@unique([source_line_id], map:"s18_stock_dispatch_2")
+  @@unique([trace], map:"s18_stock_dispatch_3")
+  @@unique([reservation_id,version], map:"s18_stock_dispatch_4")
+  @@map("stock_dispatch")
+}
+
+model StockOutMove {
+  id String @id
+  dispatch_id String
+  reservation_id String
+  position Int
+  layer_id String
+  lot_id String
+  in_move_id String
+  layer_seq BigInt
+  qty_e3 BigInt
+  before_qty BigInt
+  after_qty BigInt
+  before_cost BigInt
+  after_cost BigInt
+  cost_cents BigInt
+  @@unique([dispatch_id,position], map:"s18_stock_out_move_1")
+  @@unique([layer_id,layer_seq], map:"s18_stock_out_move_2")
+  @@map("stock_out_move")
+}
+
+model TransitLine {
+  id String @id
+  move_id String
+  @@unique([move_id], map:"s18_transit_line_1")
+  @@map("transit_line")
+}
+
+model StockDispatchProof {
+  move_id String
+  slot String
+  org_id String
+  project_id String
+  attachment_id String
+  uploader_id String
+  content_hash String
+  byte_length BigInt
+  record_id String?
+  evidence_version BigInt?
+  revision BigInt?
+  @@id([move_id,slot])
+  @@map("stock_dispatch_proof")
+}

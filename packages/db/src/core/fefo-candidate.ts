@@ -1,4 +1,5 @@
-import {heldLedger} from './reservation-ledger.js';
+import type {StockBook} from './dispatch-history.js';
+import {heldLedger,sameTransactionStockBook} from './reservation-ledger.js';
 import {hasHoldSchema} from './reservation-policy.js';
 import {unreserved} from './reservation-planning.js';
 import {planFefoCandidate,FEFO_MAX_LAYERS,type FefoCandidateScope,type FefoCandidateLayer} from '@xph/domain';
@@ -7,18 +8,18 @@ import type {Transaction} from '../connection.js';
 import {AuthSessions} from '../session.js';
 import {sql} from '../sql.js';
 import {d2fail,d2id,d2date,d2n,d2int,d2enum,d2moment,d2json,type D2Session,type Row,type TrustedD2Moment} from './compliance-rule.js';
-import {revalidatePostedInventoryQuality,type PostedInventoryQualitySource} from './receipt-disposition.js';
+import {revalidatePostedInventoryQuality,type PostedInventoryQualitySource,type DispatchProofRef} from './receipt-disposition.js';
 import type {Attachment} from './evidence-attachment.js';
 import type {EvidenceFixtureStore} from './evidence-storage.js';
 
 const MIGRATION='20261230001500_core_customer_grade',MAX=9223372036854775807n;
 type Scope={readonly orgId:string;readonly projectId:string;readonly warehouseId:string};
-type Request={readonly kind:'DETAIL'|'FEFO';readonly id:string;readonly requested:bigint|null};
+type Request={readonly kind:'DETAIL'|'FEFO';readonly id:string;readonly requested:bigint|null}|{readonly kind:'PICKS';readonly id:string;readonly requested:null;readonly ids:readonly string[]};
 type WarehouseScope=Scope&{readonly projectKind:'BUSINESS'|'COMMON_POOL';readonly active:boolean;readonly scopeFingerprint:string};
 type SkuScope=FefoCandidateScope&{readonly active:boolean;readonly scopeFingerprint:string};
 type Reason='QUARANTINE'|'EXPIRED'|'REVIEW_REQUIRED';
-type Layer=PostedInventoryQualitySource&{readonly id:string;readonly postedAt:string};
-type Checked={readonly reserved:bigint;readonly available:bigint;readonly historyComplete:boolean;readonly layer:Layer;readonly eligible:boolean;readonly reason:Reason|null;readonly fingerprint:string;readonly files:readonly Attachment[]};
+type Layer=PostedInventoryQualitySource&{readonly inMoveId:string;readonly costCents:bigint;readonly id:string;readonly postedAt:string};
+type Checked={readonly proofRefs:readonly DispatchProofRef[];readonly dispatched:bigint;readonly onHand:bigint;readonly reserved:bigint;readonly available:bigint;readonly historyComplete:boolean;readonly layer:Layer;readonly eligible:boolean;readonly reason:Reason|null;readonly fingerprint:string;readonly files:readonly Attachment[]};
 type Plan={readonly ledgerGeneration:bigint|null;readonly ledgerTime:bigint;readonly heldOnLines:readonly (readonly [string,bigint])[];readonly request:Request;readonly scope:SkuScope;readonly layers:readonly Checked[];readonly complete:boolean;readonly sampledIds:readonly string[];readonly files:readonly Attachment[];readonly moment:TrustedD2Moment};
 const labels={snapshotOnly:true,notReservation:true,notDispatch:true,noNewPosting:true,customerShelfLifeNotEvaluated:true,notFoodSafetyCertification:true} as const;
 const id=d2id,n=d2n;
@@ -73,11 +74,11 @@ async function findDetail(tx:Transaction,w:Scope,lid:string){
   return storedId(r.sku_id);
 }
 async function loadLayer(tx:Transaction,w:SkuScope,lid:string):Promise<Layer>{
-  const rows=await tx.query(sql`SELECT c.id,c.receipt_id,c.posting_id,c.stock_project_id,c.disposition_id,c.po_id,c.po_content_version,c.po_line_id,c.lot_id,c.sku_id,c.base_unit_id,c.base_unit_version,c.capture_day,c.post_day,c.qty_e3,c.bucket,
+  const rows=await tx.query(sql`SELECT c.id,c.receipt_id,c.posting_id,c.stock_project_id,c.disposition_id,c.po_id,c.po_content_version,c.po_line_id,c.lot_id,c.sku_id,c.base_unit_id,c.base_unit_version,c.capture_day,c.post_day,c.qty_e3,c.cost_cents,c.bucket,
     g.id AS gr_id,g.layer_id AS gr_layer_id,g.warehouse_id AS gr_warehouse,g.posting_id AS gr_posting,g.move_id,g.disposition_id AS gr_disposition,g.approval_version,g.maker_id,g.approver_id,
     g.receipt_id AS d1_id,g.receipt_content_version,g.split_id,g.po_id AS gr_po_id,g.po_content_version AS gr_po_version,g.po_line_id AS gr_po_line,g.sku_id AS gr_sku,g.lot_id AS gr_lot,g.supplier_id,
     g.base_unit_id AS gr_unit,g.base_unit_version AS gr_unit_version,g.policy_version,g.bucket AS gr_bucket,g.capture_day AS gr_capture,g.post_day AS gr_day,g.posted_ms,g.posted_at,g.qty_e3 AS gr_qty,g.source_line_id,g.actor_id,
-    m.id AS mv_id,m.receipt_id AS mv_receipt,m.posting_id AS mv_posting,m.warehouse_id AS mv_warehouse,m.stock_project_id AS mv_project,m.layer_id AS mv_layer,m.direction,m.bucket AS mv_bucket,m.qty_e3 AS mv_qty,
+    m.id AS mv_id,m.receipt_id AS mv_receipt,m.posting_id AS mv_posting,m.warehouse_id AS mv_warehouse,m.stock_project_id AS mv_project,m.layer_id AS mv_layer,m.direction,m.bucket AS mv_bucket,m.qty_e3 AS mv_qty,m.cost_cents AS mv_cost,
     ep.id AS ep_id,ep.event_kind,ep.occurrence,ep.source_line_id AS ep_line,ep.actor_id AS ep_actor,ep.business_day,ep.posted_at AS ep_time,
     l.id AS company_lot,l.manufacturer_id,l.sku_id AS lot_sku,l.batch_no,l.production_date,l.expiry_exclusive
     FROM cost_layer c
@@ -94,12 +95,12 @@ async function loadLayer(tx:Transaction,w:SkuScope,lid:string):Promise<Layer>{
       r.mv_id===null||r.mv_id!==r.move_id||r.mv_receipt!==r.receipt_id||r.mv_posting!==r.posting_id||r.mv_layer!==r.id||r.mv_warehouse!==w.warehouseId||r.mv_project!==w.projectId||r.direction!=='IN'||r.mv_bucket!==r.bucket||
       r.ep_id===null||r.ep_id!==r.posting_id||r.event_kind!=='GOODS_RECEIPT_POSTED'||r.occurrence!==r.gr_id||r.ep_line!==r.source_line_id||r.ep_actor!==r.actor_id||r.business_day!==r.post_day||r.ep_time!==r.posted_at||
       r.company_lot===null||r.company_lot!==r.lot_id||r.lot_sku!==w.skuId)d2fail(503);
-  const qty=storedQty(r,'qty_e3');if(qty!==storedQty(r,'gr_qty')||qty!==storedQty(r,'mv_qty'))d2fail(503);
+  const qty=storedQty(r,'qty_e3');if(storedQty(r,'cost_cents')!==storedQty(r,'mv_cost')||qty!==storedQty(r,'gr_qty')||qty!==storedQty(r,'mv_qty'))d2fail(503);
   const postedMs=storedQty(r,'posted_ms',true);
   if(postedMs>253402185599999n)d2fail(503);
   const posted=d2moment(()=>Number(postedMs)),postedAt=new Date(Number(postedMs)).toISOString(),captureDay=storedDay(r.capture_day),productionDate=storedDay(r.production_date),expiryExclusive=storedDay(r.expiry_exclusive);
   if(posted.day!==r.post_day||postedAt!==r.posted_at||captureDay>posted.day||productionDate>captureDay||productionDate>=expiryExclusive)d2fail(503);
-  return {id:lid,dispositionId:storedId(r.disposition_id),approvalVersion:storedQty(r,'approval_version'),makerId:storedId(r.maker_id),approverId:storedId(r.approver_id),
+  return {id:lid,inMoveId:storedId(r.mv_id),costCents:storedQty(r,'cost_cents'),dispositionId:storedId(r.disposition_id),approvalVersion:storedQty(r,'approval_version'),makerId:storedId(r.maker_id),approverId:storedId(r.approver_id),
     receiptId:storedId(r.d1_id),contentVersion:storedQty(r,'receipt_content_version'),splitId:storedId(r.split_id),poId:storedId(r.po_id),poVersion:storedQty(r,'po_content_version'),poLineId:storedId(r.po_line_id),
     skuId:w.skuId,lotId:storedId(r.lot_id),manufacturerId:storedId(r.manufacturer_id),batchNo:storedText(r.batch_no),supplierId:storedId(r.supplier_id),baseUnitId:w.baseUnitId,baseUnitVersion:1n,
     policyVersion:storedQty(r,'policy_version'),bucket:storedBucket(r.bucket),qty,captureDay,productionDate,expiryExclusive,posted,postedAt};
@@ -109,19 +110,19 @@ function uniqueFiles(checked:readonly Checked[]){
   for(const row of checked)for(const file of row.files){const old=all.get(file.id);if(old&&d2json(old)!==d2json(file))d2fail(503);all.set(file.id,file);}
   return [...all.values()].sort((a,b)=>a.id===b.id?0:a.id<b.id?-1:1);
 }
-export async function inspectStock(tx:Transaction,w:Scope,req:Request,now:TrustedD2Moment):Promise<Plan>{
+export async function inspectStock(tx:Transaction,w:Scope,req:Request,now:TrustedD2Moment,verified?:StockBook):Promise<Plan>{
   const warehouse=await warehouseScope(tx,w,now),skuId=req.kind==='DETAIL'?await findDetail(tx,w,req.id):req.id,scope=await skuScope(tx,warehouse,skuId,now);
-  const ledger=await hasHoldSchema(tx)?await heldLedger(tx,{...w,skuId}):null;
+  const ledger=verified?sameTransactionStockBook(tx,{...w,skuId},verified):await hasHoldSchema(tx)?await heldLedger(tx,{...w,skuId}):null;
   // Immutable terminals are never undone. When the trusted clock predates a
   // recorded quantity event there is no valid present-time availability to show.
   if(req.kind==='DETAIL'&&ledger&&ledger.lastEventMs>now.ms)d2fail(409);
-  const seal={ledgerGeneration:ledger?.generation??null,ledgerTime:ledger?.lastEventMs??0n,heldOnLines:[...(ledger?.lines??[])]};
-  const ids=req.kind==='DETAIL'?[req.id]:await scopeLayers(tx,w,skuId);
+  const seal={ledgerGeneration:ledger?.generation??null,ledgerTime:ledger?.lastEventMs??0n,heldOnLines:[...new Set([...(ledger?.lines.keys()??[]),...(ledger?.sentLines.keys()??[])])].map(k=>[k,(ledger?.lines.get(k)??0n)+(ledger?.sentLines.get(k)??0n)] as const)};
+  const ids=req.kind==='DETAIL'?[req.id]:req.kind==='PICKS'?[...req.ids]:await scopeLayers(tx,w,skuId);
   if(ids.length>FEFO_MAX_LAYERS)return {...seal,request:req,scope,layers:[],complete:false,sampledIds:ids,files:[],moment:now};
   const layers:Checked[]=[];
   for(const k of ids){
     const layer=await loadLayer(tx,scope,k),current=await revalidatePostedInventoryQuality(tx,w,layer,now,scope.active);
-    const reserved=ledger?.layers.get(k)??0n;layers.push({layer,reserved,available:unreserved(layer.qty,reserved),historyComplete:current.historyComplete,eligible:current.eligible,reason:current.reason,fingerprint:d2json([current.history,current.check]),files:current.files});
+    const dispatched=ledger?.out.get(k)?.qty??0n,onHand=unreserved(layer.qty,dispatched),reserved=ledger?.layers.get(k)??0n;layers.push({layer,proofRefs:current.proofRefs,dispatched,onHand,reserved,available:unreserved(onHand,reserved),historyComplete:current.historyComplete,eligible:current.eligible,reason:current.reason,fingerprint:d2json([current.history,current.check]),files:current.files});
   }
   const complete=req.kind==='DETAIL'||(seal.ledgerTime<=now.ms&&layers.every(l=>l.historyComplete));
   return {...seal,request:req,scope,layers,complete,sampledIds:ids,files:complete?uniqueFiles(layers):[],moment:now};
@@ -132,7 +133,7 @@ function shape(tx:Transaction,g:AccessGrant,p:Plan):Readonly<Record<string,unkno
     checkedAtUTC:new Date(Number(m.ms)).toISOString(),businessDay:m.day,...labels};
   if(p.request.kind==='DETAIL'){
     const c=p.layers[0];if(!p.complete||!c||p.layers.length!==1)d2fail(503);const l=c.layer;
-    return projectAuthorizedRecord(tx,g,{...common,id:l.id,lotId:l.lotId,historicalBucket:l.bucket,quantityE3:l.qty,...(p.ledgerGeneration===null?{}:{reservedBaseQtyE3:c.reserved,availableBaseQtyE3:c.available}),productionDate:l.productionDate,expiryExclusive:l.expiryExclusive,captureDay:l.captureDay,
+    return projectAuthorizedRecord(tx,g,{...common,id:l.id,lotId:l.lotId,historicalBucket:l.bucket,quantityE3:l.qty,...(p.ledgerGeneration===null?{}:{reservedBaseQtyE3:c.reserved,availableBaseQtyE3:c.available,onHandBaseQtyE3:c.onHand,dispatchedBaseQtyE3:c.dispatched}),productionDate:l.productionDate,expiryExclusive:l.expiryExclusive,captureDay:l.captureDay,
       eligibility:c.eligible?'ELIGIBLE_FOR_CANDIDATE':'INELIGIBLE',reason:c.reason});
   }
   const requested=p.request.requested!;

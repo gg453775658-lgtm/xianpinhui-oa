@@ -44,3 +44,5 @@
 - [core｜人工销售单与独立审批（S1）](contract-change-OA-015-core-S1.md)：人工条款、价税快照、无库存/应收副作用。
 
 - [core｜客户余效政策与正式库存预占/释放](contract-change-OA-014-C.md)：01700 独立审批，显式终态才解锁；不动实存或财务。
+
+- [core｜正式出库与在途库存](contract-change-OA-015-core-S3.md)：01800 按实际批次部分或全量出库；签收前不确认应收、收入或销售成本。[隔离验收与恢复边界](qa-OA-015-core-S3-fixture.md)。

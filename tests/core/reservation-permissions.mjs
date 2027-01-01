@@ -5,3 +5,5 @@ export const roles17=Object.freeze({
  'stock.reservation.cancel':['SALESPERSON'], 'stock.reservation.confirm':['WAREHOUSE'], 'stock.reservation.release':['WAREHOUSE']
 });
 export const holdAction=code=>Object.hasOwn(roles17,code);
+// Single new read capability in 018; keep the exact 017 historical action list.
+export const afterGradeAction=code=>holdAction(code)||code==='stock.dispatch.read';
