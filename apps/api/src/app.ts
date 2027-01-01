@@ -1,3 +1,4 @@
+import {registerFixtureSignatureRoutes} from './modules/core/delivery-signature-routes.js';
 import {registerFixtureReservationRoutes} from './modules/core/stock-reservation-routes.js';
 import {registerFixtureFefoRoutes} from './modules/core/fefo-routes.js';
 import {registerFixtureCustomerGradeRoutes} from './modules/core/customer-grade-routes.js';
@@ -57,6 +58,7 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtur
       registerFixtureReceiptDispositionRoutes(app,options.fixtureAuth,options.fixtureEvidence);
       registerFixtureGoodsReceiptPostingRoutes(app,options.fixtureAuth,options.fixtureEvidence);
       registerFixtureReservationRoutes(app,options.fixtureAuth,options.fixtureEvidence);
+      registerFixtureSignatureRoutes(app,options.fixtureAuth,options.fixtureEvidence);
       registerFixtureFefoRoutes(app,options.fixtureAuth,options.fixtureEvidence);
     }
   }

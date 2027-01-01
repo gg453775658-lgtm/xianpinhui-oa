@@ -3,7 +3,7 @@ export const ROLE_CODES = Object.freeze(["OWNER","FINANCE","ADMIN","WAREHOUSE","
 export type RoleCode = typeof ROLE_CODES[number];
 type Scope = 'ORG' | 'PROJECT' | 'PROJECT_WAREHOUSE';
 type Separation = 'NONE' | 'REVIEW' | 'POST';
-type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD' | 'FEATURE_CONFIG' | 'COMPLIANCE_RULE' | 'RECEIPT_DISPOSITION' | 'GRADE_CATALOG' | 'GRADE_ASSIGNMENT' | 'SHELF_POLICY' | 'RESERVATION' | 'STOCK_DISPATCH';
+type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD' | 'FEATURE_CONFIG' | 'COMPLIANCE_RULE' | 'RECEIPT_DISPOSITION' | 'GRADE_CATALOG' | 'GRADE_ASSIGNMENT' | 'SHELF_POLICY' | 'RESERVATION' | 'STOCK_DISPATCH' | 'DELIVERY_SIGNATURE';
 type ActionDefinition = Readonly<{
   scope: Scope; roles: readonly RoleCode[]; separation: Separation; own: boolean; profile: Profile;
 }>;
@@ -70,6 +70,9 @@ const catalog = {
   'delivery.read': { scope: 'PROJECT_WAREHOUSE', roles: ["OWNER","FINANCE","WAREHOUSE","SALESPERSON"], separation: 'NONE', own: false, profile: 'DELIVERY' },
   'delivery.draft': { scope: 'PROJECT', roles: ["SALESPERSON"], separation: 'NONE', own: false, profile: 'NONE' },
   'delivery.print': { scope: 'PROJECT_WAREHOUSE', roles: ["OWNER","WAREHOUSE","SALESPERSON"], separation: 'NONE', own: false, profile: 'DELIVERY' },
+  'delivery.signature.read': {scope:'PROJECT_WAREHOUSE',roles:['OWNER','FINANCE','WAREHOUSE','SALESPERSON'],separation:'NONE',own:false,profile:'DELIVERY_SIGNATURE'},
+  'delivery.signature.review': {scope:'PROJECT_WAREHOUSE',roles:['OWNER'],separation:'REVIEW',own:false,profile:'NONE'},
+  'delivery.signature.post': {scope:'PROJECT_WAREHOUSE',roles:['FINANCE'],separation:'POST',own:false,profile:'NONE'},
   'delivery.sign': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE","SALESPERSON"], separation: 'NONE', own: false, profile: 'NONE' },
   'receivable.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE","SALESPERSON"], separation: 'NONE', own: false, profile: 'RECEIVABLE' },
   'payable.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE"], separation: 'NONE', own: false, profile: 'PAYABLE' },

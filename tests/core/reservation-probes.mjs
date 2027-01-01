@@ -39,6 +39,14 @@ export async function lockAt201(db,C,p,x){
  const dispatched=H.ok(await C.post('DUAL',x.url+'/'+x.saved.id+'/dispatch',cmd));
  const sent=H.ok(await C.get('WAREHOUSE',base(p)+'/dispatches/'+dispatched.dispatchId)).item;
  assert.equal(sent.dispatchedBaseQtyE3,'200000');assert.deepEqual(sent.allocations.map(({position,layerId,lotId,baseQtyE3})=>({position,layerId,lotId,baseQtyE3})),picks);assert.equal(new Set(sent.allocations.map(a=>a.transitLineId)).size,200);
+ // Fresh schema19 accepts the complete authorized physical delivery without
+ // narrowing the original 200-layer constraint or changing the 201st layer.
+ const current=H.ok(await C.get('WAREHOUSE',base(p)+'/signature-sources/'+dispatched.dispatchId)).item;
+ const body={expectedSettlementVersion:'0',actualReceiptDate:current.dispatchBusinessDay,proofKind:'MANUAL_CUSTOMER_ACK',proofReference:'POD-MAN-2026-000099',acceptedAllocations:current.allocations.map(a=>({transitLineId:a.transitLineId,acceptedBaseQtyE3:a.dispatchedBaseQtyE3})).reverse()};
+ assert(Buffer.byteLength(JSON.stringify(body))>16*1024&&Buffer.byteLength(JSON.stringify(body))<64*1024);
+ const q=H.ok(await C.post('WAREHOUSE',base(p)+'/dispatches/'+dispatched.dispatchId+'/signatures',body)),url=base(p)+'/signatures/'+q.id;
+ H.ok(await C.post('OWNER',url+'/approve',{expectedVersion:'1',manualProofReviewed:true}));const finished=H.ok(await C.post('FINANCE',url+'/post',{expectedVersion:'2',expectedSettlementVersion:'0',expectedSaleRecognitionVersion:'0',manualProofReviewed:true}));
+ assert.equal(finished.acceptedBaseQtyE3,'200000');assert(finished.receivableCreated);const detail=H.ok(await C.get('WAREHOUSE',url)).item;assert.deepEqual(detail.allocations.map(a=>a.transitLineId),sent.allocations.map(a=>a.transitLineId));assert.equal(H.ok(await C.get('WAREHOUSE',base(p)+'/dispatches/'+dispatched.dispatchId)).item.status,'FULLY_SIGNED');
 }
 /** Real HTTP calls and real same-transaction SQL; instrumentation delegates to
  * the actual driver and counts calls/result records, never supplies synthetic rows. */

@@ -134,4 +134,19 @@ export async function runDispatches(t,fixture,create){
   const term=H.ok(await C.post('OWNER',pol,{expectedVersion:'2',state:'ACTIVE',minimumRemainingDays:0,maxHoldMinutes:120,validUntilExclusive:D.day(30),basisReference:'RSV-POL-2026-000003'}));H.ok(await C.post('DUAL',pol+'/'+term.id+'/approve',{expectedVersion:'2'}));
   const [so,ln]=await newOrder(25,5),h=await held(so,ln,5,'3');await expiryRace({db,C,store,pid,w,wh,res,peerSession:AuthSessions.fixture(fixture.fork(),CONFIRM,rate,clk),tokens,rid:h,pick,req});
  });
+ await t.test('[示例] existing zero-cost dispatch and >2048 physical evidence references survive exact 18→19 without automatic recognition; actual source pages',async()=>{
+  const before=await buildEvidenceManifest(db,store,CONFIRM),zero=await db.read(sql`SELECT id FROM stock_dispatch WHERE cost_cents=0 ORDER BY id`);assert(zero.length>=2);assert(before.dispatchProofBindings.length>2048);
+  const oldIds=(await db.read(sql`SELECT id FROM stock_dispatch ORDER BY id`)).map(r=>r.id);
+  await fixture.migrate({});phase++;await D.login(ep,p,tokens,roles);
+  const after=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(after.schema.length,19);assert.deepEqual(after.schema.slice(0,18),before.schema);
+  for(const k of ['objects','bindings','titleProofBindings','dispatchProofBindings'])assert.deepEqual(after[k],before[k]);
+  assert.deepEqual((await db.read(sql`SELECT id FROM stock_dispatch ORDER BY id`)).map(r=>r.id),oldIds);
+  assert.equal((await db.read(sql`SELECT COUNT(*) AS n FROM receivable_open_item`))[0].n.toString(),'0');
+  for(const r of zero){const source=H.ok(await C.get('WAREHOUSE',wh+'/signature-sources/'+r.id)).item;assert.equal(source.signedBaseQtyE3,'0');assert.equal(source.status,'IN_TRANSIT');}
+  const sample=H.ok(await C.get('WAREHOUSE',wh+'/signature-sources/'+zero[0].id)).item;
+  const request=H.ok(await C.post('WAREHOUSE',wh+'/dispatches/'+sample.id+'/signatures',{expectedSettlementVersion:'0',actualReceiptDate:sample.dispatchBusinessDay,proofKind:'MANUAL_CUSTOMER_ACK',proofReference:'POD-MAN-2026-000098',acceptedAllocations:[{transitLineId:sample.allocations[0].transitLineId,acceptedBaseQtyE3:'1'}]}));assert.equal(request.status,'PENDING');
+  const actual=H.ok(await C.get('WAREHOUSE',wh+'/signature-sources/'+sample.id)).item;assert.equal(actual.pendingRequests,1);
+  const metrics={};for(const limit of [1,50,200]){const p=await measure(db,()=>C.get('WAREHOUSE',wh+'/signature-sources?limit='+limit));const page=H.ok(p.response);assert.equal(page.total,String(oldIds.length));assert.equal(page.items.length,limit);assert.equal(p.metrics.writes,0);assert(p.metrics.queries<=40);metrics[limit]=p.metrics;if(limit===200){const next=H.ok(await C.get('WAREHOUSE',wh+'/signature-sources?limit=200&after='+page.items.at(-1).id));assert.equal(next.items.length,200);assert.equal(new Set([...page.items,...next.items].map(x=>x.id)).size,400);}}
+  assert(metrics[200].queries<=metrics[1].queries+8);t.diagnostic('[示例] '+db.dialect+' real source pages 513+ with pending event '+JSON.stringify(metrics));
+ });
 }

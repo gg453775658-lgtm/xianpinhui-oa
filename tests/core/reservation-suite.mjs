@@ -21,14 +21,14 @@ async function names16(db){
  const rows=await db.read({sqlite:"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",postgres:"SELECT table_name AS name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name",values:[]});
  return rows.map(x=>x.name).filter(x=>!['app_user','permission','role_permission','_prisma_migrations'].includes(x));
 }
-export async function reservationStockFixture(C,ep,p,m,tag,qty,days,price,quarantine=false){
- const pid=p.project.p1,w=p.warehouse.w1,root='/api/v1/core/projects/'+pid+'/warehouses/'+w;
- const path=H.base(pid),b=H.po(p,{warehouseId:w,lines:[{skuId:p.sku.k1,unitId:p.unit.kg1,expectedUnitVersion:'1',qtyE3:String(qty),purchasePriceE4:price,taxRateBps:'0',expectedManufacturerId:p.manufacturer.m1}]});
+export async function reservationStockFixture(C,ep,p,m,tag,qty,days,price,quarantine=false,{warehouseId=p.warehouse.w1,skuId=p.sku.k1,unitId=p.unit.kg1}={}){
+ const pid=p.project.p1,w=warehouseId,root='/api/v1/core/projects/'+pid+'/warehouses/'+w;
+ const path=H.base(pid),b=H.po(p,{warehouseId:w,lines:[{skuId,unitId,expectedUnitVersion:'1',qtyE3:String(qty),purchasePriceE4:price,taxRateBps:'0',expectedManufacturerId:p.manufacturer.m1}]});
  const po=H.receive(await C.post('PURCHASER',path,b),1,1,'CREATED','DRAFT');
  H.ok(await C.post('PURCHASER',path+'/'+po.id+'/submit',{expectedVersion:'1'}));H.ok(await C.post('OWNER',path+'/'+po.id+'/approve',{expectedVersion:'2'}));
  const v=H.ok(await C.get('WAREHOUSE',root+'/receipt-sources/'+po.id));
  const batchNo='[示例]预占-'+tag,arr=await D.arrival(C,p,{id:po.id,project:pid,warehouse:w,source:v.lines[0],supplierId:b.supplierId,cv:v.approvedContentVersion},String(qty),String(qty),'0',{batchNo,endDate:D.day(days)});
- const rpt=quarantine?null:await D.evidence(C,ep,p,'BATCH_INSPECTION_REPORT',{project:pid,extra:{batchNo,skuId:p.sku.k1}});
+ const rpt=quarantine?null:await D.evidence(C,ep,p,'BATCH_INSPECTION_REPORT',{project:pid,extra:{batchNo,skuId}});
  const d=D.receive(await D.begin(C,arr,D.input(arr,BigInt(qty),quarantine?'READY_OWNED_QUARANTINE':'READY_OWNED_QUALIFIED',[...m.refs,...(rpt?[rpt.ref]:[])])),1,'SUBMITTED');
  D.receive(await D.decide(C,arr,d,'quality-review','ADMIN',D.qualityBody(1)),2,'QUALITY_REVIEWED');D.receive(await D.decide(C,arr,d,'finance-review','FINANCE',D.financeBody(2,m.title)),3,'FINANCE_REVIEWED');D.receive(await D.decide(C,arr,d,'approve','OWNER',{expectedVersion:'3'}),4,'APPROVED');
  return H.ok(await C.post('DUAL',root+'/goods-receipts',{dispositionId:d.id,expectedApprovalVersion:'4',qtyE3:String(qty),expectedPostedQtyE3:'0'},u(),'MINI'));

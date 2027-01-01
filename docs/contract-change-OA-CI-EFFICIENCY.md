@@ -39,3 +39,7 @@
 真实固定取证step必须有唯一官方成功名称与编号，日志含精确受信命令group、命令头结束及实际唯一JSON收据。其官方时间戳必须严格位于该实际step的安全内部、未与其他真实step时间窗重合，无歧义才采信。整job日志不等于独立step日志，不能以在其它步骤出现相同JSON或缺时间戳代替。取证步有限真实等待用于形成可判别窗口，等待不构成成功证据；未获得可核官方记录仍完整验证。可信工作流/判定脚本Git摘要、合并对象与真实测试checkout完整tree照旧核实。
 
 当首次计划合法MAIN_PROOF_*时才增加短main-only复核job，代码模式先完成真实health冒烟；最终复查同一整套证明摘要和当前最新run/attempt/真实job身份。若证据变化或缺失，复核明确转为FULL_POST，本次实际同一run随后并行执行原两重型完整作业，25分钟各自上限不改。初始计划和实际有效模式在每个作业收据与最终OA CI Gate中明确区分，复核崩溃、烟雾失败、缺失或模式矛盾不得通过。PR及初始FULL_POST不启动该复核job（无需其main-only Actions只读权限）；不另外创建专用演示CI，不以最终回退重型的成功冒充轻量，也不宣布新的官方节省已实现。
+
+## 01900 S4A 外层预算兼容注记（总框架师批准）
+
+上文保留25分钟是当时原契约。依据 #32 真实官方 PostgreSQL 作业约20分31秒与18分04秒及01900新增实际全量压力，现仅 PG 原完整作业外层上限45分钟，verify/post-smoke 仍25分钟，plan-pr/plan-main/post-proof/gate 仍10分钟。详见 [OA-CI-BUDGET 01900 同包追加](contract-change-OA-CI-BUDGET.md)。本次不修改 `ci_plan.py` / `ci_proof.py`、真实latest-run/attempt/同树/step/log证明、FULL/FULL_POST/fallback、等待/重试/取消、runner/服务健康、原完整命令或任何测试覆盖；超时取消不得当成成功。本包官方用时须待最终 SHA 的真实运行，不能以本地或旧SHA耗时宣称通过。不新增付费服务或试验CI。

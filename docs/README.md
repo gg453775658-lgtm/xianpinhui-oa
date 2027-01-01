@@ -46,3 +46,5 @@
 - [core｜客户余效政策与正式库存预占/释放](contract-change-OA-014-C.md)：01700 独立审批，显式终态才解锁；不动实存或财务。
 
 - [core｜正式出库与在途库存](contract-change-OA-015-core-S3.md)：01800 按实际批次部分或全量出库；签收前不确认应收、收入或销售成本。[隔离验收与恢复边界](qa-OA-015-core-S3-fixture.md)。
+
+- [core｜正向签收、在途核销及项目应收（S4A）](contract-change-OA-015-core-S4A.md)：01900 独立登记/审核/财务确认，拒收、返仓、红冲和现金核销另包。[验收与旧幂等兼容](qa-OA-015-core-S4A.md)。

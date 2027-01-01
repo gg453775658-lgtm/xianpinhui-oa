@@ -38,3 +38,5 @@ PM 同时接 A/B/C 日常任务、PR、阻塞情况，只设一个架构师、�
 - [core] 预约并冻结 20261230001700_core_stock_reservation，基于 main cf56902b（最新01600），分支 core/oa-014-c-stock-reservation；预占/释放与客户余效政策同一 PR，另包另号办理物理出库。见[契约](contract-change-OA-014-C.md)。
 
 - [core] 预约并冻结 20261230001800_core_stock_dispatch_transit（OA-015-core-S3），基线 main ea67ce3f，两方言追加，core/oa-015-s3-stock-dispatch。见[正式出库与在途库存](contract-change-OA-015-core-S3.md)。
+
+- [core] 冻结 20261230001900_core_delivery_signature_receivable，基线 5a25b408，分支 core/oa-015-s4a-signature-receivable；见 [S4A](contract-change-OA-015-core-S4A.md)。
