@@ -1,3 +1,8 @@
+import {registerFixturePaperInvoiceRoutes,registerFixtureInvoiceMatchingRoutes} from './modules/core/invoice-reconcile/routes.js';
+import {invoiceFinanceSources} from '@xph/db';
+import {registerFixtureCashRoutes} from './modules/core/cash-allocation-routes.js';
+import {registerFixtureSignedReturnRoutes} from './modules/core/signed-return-routes.js';
+import {registerFixtureDeliveryOutcomeRoutes} from './modules/core/delivery-outcome-routes.js';
 import {registerFixtureSignatureRoutes} from './modules/core/delivery-signature-routes.js';
 import {registerFixtureReservationRoutes} from './modules/core/stock-reservation-routes.js';
 import {registerFixtureFefoRoutes} from './modules/core/fefo-routes.js';
@@ -20,6 +25,7 @@ import type {EvidenceFixtureStore} from '@xph/db';
 import {registerFixtureSalesRoutes} from './modules/core/sales-order-routes.js';
 import {registerFixturePurchaseRoutes} from './modules/core/purchase-order-routes.js';
 import {registerFixtureFeatureConfigurationRoutes} from './modules/core/feature-configuration-routes.js';
+import {registerDraftServices} from './modules/delivery/order-draft-routes.js';
 import {registerFixtureReceiptArrivalRoutes} from './modules/core/receipt-arrival-routes.js';
 
 export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtureEvidence?:EvidenceFixtureStore}>={}): FastifyInstance {
@@ -42,6 +48,9 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtur
   }, async (request) => createHealthResponse(request.id));
   if(options.fixtureAuth) {
     registerFixtureAuthRoutes(app,options.fixtureAuth);
+    registerFixtureCashRoutes(app,options.fixtureAuth);
+    registerFixturePaperInvoiceRoutes(app,options.fixtureAuth);
+    registerFixtureInvoiceMatchingRoutes(app,options.fixtureAuth,invoiceFinanceSources);
     registerFixtureMasterRoutes(app,options.fixtureAuth);
     registerFixtureCustomerGradeRoutes(app,options.fixtureAuth);
     registerFixtureSkuRoutes(app,options.fixtureAuth);
@@ -50,6 +59,7 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtur
     registerFixtureSalesRoutes(app,options.fixtureAuth);
     registerFixturePurchaseRoutes(app,options.fixtureAuth);
     registerFixtureFeatureConfigurationRoutes(app,options.fixtureAuth);
+    registerDraftServices(app,options.fixtureAuth);
     registerFixtureReceiptArrivalRoutes(app,options.fixtureAuth);
     if(options.fixtureEvidence){
       registerFixtureEvidenceRoutes(app,options.fixtureAuth,options.fixtureEvidence);
@@ -59,6 +69,8 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtur
       registerFixtureGoodsReceiptPostingRoutes(app,options.fixtureAuth,options.fixtureEvidence);
       registerFixtureReservationRoutes(app,options.fixtureAuth,options.fixtureEvidence);
       registerFixtureSignatureRoutes(app,options.fixtureAuth,options.fixtureEvidence);
+      registerFixtureDeliveryOutcomeRoutes(app,options.fixtureAuth,options.fixtureEvidence);
+      registerFixtureSignedReturnRoutes(app,options.fixtureAuth,options.fixtureEvidence);
       registerFixtureFefoRoutes(app,options.fixtureAuth,options.fixtureEvidence);
     }
   }

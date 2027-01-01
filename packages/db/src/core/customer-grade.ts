@@ -103,8 +103,8 @@ function clockOkay(r:Row,at:Clock,ms='approved_ms',date='approved_day'):boolean{
 function projection(tx:Transaction,s:AuthenticatedSubject,g:AccessGrant,scope:Scope,row:Row){
  return projectAuthorizedRecord(tx,g,{...row,profile:scope.kind==='CATALOG'?'GRADE_CATALOG':'GRADE_ASSIGNMENT',orgId:s.orgId,...(scope.kind==='ASSIGNMENT'?{projectId:scope.projectId,customerId:scope.customerId}:{})});
 }
-async function resolve(tx:Transaction,s:AuthenticatedSubject,scope:Scope,g:AccessGrant){
- const r=await parent(tx,s,scope),at=clock();if(!effective(r,at.day))fail(404);
+async function resolve(tx:Transaction,s:AuthenticatedSubject,scope:Scope,g:AccessGrant,at=clock()){
+ const r=await parent(tx,s,scope);if(!effective(r,at.day))fail(404);
  const meta={projectVersion:num(r.project_version),customerVersion:num(r.customer_version),linkVersion:num(r.link_version),businessDate:at.day};
  const review=(reason:string)=>projection(tx,s,g,scope,{...meta,state:'REVIEW_REQUIRED',reason});
  if(await futureParent(tx,s,scope,r,at))return review('PARENT_TIME_UNAVAILABLE');
@@ -271,4 +271,13 @@ export class CustomerGrades{
  }
  static catalogScope(gradeId?:unknown){return catalog(gradeId);}
  static assignmentScope(projectId:unknown,customerId:unknown){return assignment(projectId,customerId);}
+}
+
+/** Internal 024 projection uses the very same live scope and trusted instant as the ordinary order. */
+export async function gradeForDraft(tx:Transaction,subject:AuthenticatedSubject,projectId:string,customerId:string,at:Clock){
+ const scope=assignment(projectId,customerId),g=await ordinaryGrant(tx,subject,scope);
+ const result=await resolve(tx,subject,scope,g,at);
+ if(result.state==='NONE')return {gradeId:null,gradeVersion:null};
+ if(result.state!=='VALID'||typeof result.gradeId!=='string'||typeof result.gradeVersion!=='string')return fail(409);
+ return {gradeId:result.gradeId,gradeVersion:result.gradeVersion};
 }

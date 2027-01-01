@@ -1,0 +1,96 @@
+import {currentPriceApproval} from './current-price-approval.mjs';
+import assert from 'node:assert/strict';
+import {randomUUID as u,randomBytes} from 'node:crypto';
+import {buildApp} from '../../apps/api/dist/app.js';
+import {AuthSessions,FeatureConfiguration,fieldBigInt,sql} from '../../packages/db/dist/index.js';
+import {DeliveryTerms} from '../../packages/db/dist/delivery/order-draft/price-store.js';
+import {ApprovedAliases} from '../../packages/db/dist/smart/intake-confirm/alias-store.js';
+import {DeliveryPriceLifecycle} from '../../packages/db/dist/delivery/order-draft/price-lifecycle.js';
+import {ProxyDrafts} from '../../packages/db/dist/delivery/order-draft/proxy-store.js';
+import {TextOrderConfirmation} from '../../packages/db/dist/smart/intake-confirm/text-confirm.js';
+import {TextIntakeCapture} from '../../packages/db/dist/smart/intake-confirm/text-store.js';
+import {featureFixtureHelpers as H} from '../core/purchase-order-suite.mjs';
+
+export async function runDraftServicesSuite(t,f){
+ t.after(()=>f.close());
+ const {db}=f,p=H.plan(),project=p.project.p1,wh=p.warehouse.w1,customer=u();await H.seed(db,p);
+ await db.transaction(async tx=>{
+  await tx.execute(sql`INSERT INTO customer(id,org_id,code,name,status,version) VALUES(${customer},${p.org},'EX_DS','[示例] 配送客户','ACTIVE',1)`);
+  await tx.execute(sql`INSERT INTO project_customer(org_id,project_id,customer_id,status,valid_from,valid_until_exclusive,version) VALUES(${p.org},${project},${customer},'ACTIVE','2000-01-01',NULL,1)`);
+ });
+ await H.credentials(db,p,['OWNER','DUAL','SALESPERSON']);
+ const sessions=AuthSessions.fixture(db,'ISOLATED_TEST_ONLY',randomBytes(32)), cfg=new FeatureConfiguration(sessions),
+   terms=new DeliveryTerms(sessions),intake=new TextIntakeCapture(sessions);
+ async function login(r,ch){const x=await sessions.login(ch,{orgCode:'EX_PO_ORG',login:'ex_po_'+r.toLowerCase(),password:p.password[r]},{requestId:u(),ip:'127.0.0.1'});assert.equal(x.kind,'ok');return {channel:ch,token:x.token,csrfToken:x.csrf};}
+ const owner=await login('OWNER','WEB'),reviewer=await login('DUAL','WEB'),seller=await login('SALESPERSON','MINI');
+ const request=(k,v,state,roles)=>cfg.mutate(owner,'REQUESTED',k,null,{expectedVersion:String(v),state,allowedRoles:roles},u(),u());
+ const accept=(a,k,id,v)=>cfg.mutate(a,'APPROVED',k,id,{expectedVersion:String(v)},u(),u());
+ const reqId=u(),txt='[示例] 土豆2kg';
+ await assert.rejects(()=>intake.capture(seller,project,customer,wh,txt,reqId));
+ await assert.rejects(()=>request('smart.aiCloudFree',0,'ENABLED',['OWNER']));
+ const early=await request('smart.aiIntake',0,'ENABLED',['OWNER','SALESPERSON']);
+ await assert.rejects(()=>accept(reviewer,'smart.aiIntake',early.id,0));
+ for(const k of ['delivery.prices','delivery.orders','smart.aiIntake']){
+  const r=k==='smart.aiIntake'?early:await request(k,0,'ENABLED',['OWNER','SALESPERSON']);
+  await assert.rejects(()=>accept(owner,k,r.id,0));assert.equal((await accept(reviewer,k,r.id,0)).status,'APPROVED');
+  assert.equal((await cfg.list(owner,k)).state,'ENABLED');
+ }
+ const proposal={skuId:p.sku.k1,baseUnitId:p.unit.kg1,baseUnitVersion:'1',tier:'PROJECT_BASE',version:'1',customerId:null,gradeId:null,validFrom:'2026-01-01',validUntilExclusive:null,taxRateBps:'1300',basis:{kind:'FIXED',priceE4:'40000'}};
+ await assert.rejects(()=>terms.propose(seller,project,null,proposal,u()));
+ const pi=u(),proposed=await terms.propose(owner,project,null,proposal,pi);assert.equal((await terms.propose(owner,project,null,proposal,pi)).ruleId,proposed.ruleId);
+ await assert.rejects(()=>terms.decide(owner,project,proposed.ruleId,'1','APPROVED',u()));
+ const di=u();assert.equal((await terms.decide(reviewer,project,proposed.ruleId,'1','APPROVED',di)).event,'APPROVED');
+ assert.equal((await terms.decide(reviewer,project,proposed.ruleId,'1','APPROVED',di)).replayed,true);
+ const j=await intake.capture(seller,project,customer,wh,txt,reqId);assert.equal(j.orderCreated,false);assert.equal((await intake.capture(seller,project,customer,wh,txt,reqId)).taskId,j.taskId);
+ await assert.rejects(()=>intake.capture(seller,project,customer,wh,'[示例] 改单',reqId));
+ assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM sales_order`))[0].n),0n);
+ const ds=new ProxyDrafts(sessions),ss=new TextOrderConfirmation(sessions),target={projectId:project,customerId:customer,warehouseId:wh,deliveryDate:'2099-01-01'};
+ const picks=[{lineRef:u(),skuId:p.sku.k1,unitId:p.unit.kg1,qtyE3:'2000'}];
+ const draft=await ds.preview(seller,target,picks,u()),oid=await ds.confirm(seller,project,draft.intentId,draft.fingerprint,u());assert.equal(oid.status,'DRAFT');
+ assert.equal((await ds.confirm(seller,project,draft.intentId,draft.fingerprint,u())).id,oid.id);
+ const alias=new ApprovedAliases(sessions);const ac={aliasId:null,expectedVersion:'0',kind:'CUSTOMER',customerId:customer,alias:'示例甲',skuId:null,unitId:null,unitVersion:null,unitLabel:null,status:'ACTIVE'};
+ const ax={...ac,kind:'SKU_UNIT',alias:'土豆',skuId:p.sku.k1,unitId:p.unit.kg1,unitVersion:'1',unitLabel:'kg'};
+ const a1=await alias.request(owner,project,ac,u()),a2=await alias.request(owner,project,ax,u());
+ await assert.rejects(()=>alias.decide(owner,project,a1.requestId,'APPROVED',u()));
+ await alias.decide(reviewer,project,a1.requestId,'APPROVED',u());await alias.decide(reviewer,project,a2.requestId,'APPROVED',u());
+ const textId=(await intake.capture(seller,project,customer,wh,'客户：示例甲\n土豆2kg 单价8.00元 小计16.00元',u())).taskId;
+ const q={taskId:textId,version:'1',projectId:project,deliveryDate:target.deliveryDate,picks,decisions:[{line:1,action:'NOTE',aliasId:a1.aliasId,aliasVersion:'1',lineRef:null,reason:'[示例] 核对客户'}, {line:2,action:'KEEP',aliasId:a2.aliasId,aliasVersion:'1',lineRef:picks[0].lineRef,reason:'[示例] 核对正式商品和单位'}]};
+ assert.match((await ss.read(seller,project,textId,'1')).rawText,/土豆/);const preview=await ss.review(seller,q);
+ assert.equal(preview.plan.grossCents,'800');assert.equal(preview.deltas[0].differenceCents,'800');
+ const confirmation={reviewFingerprint:preview.reviewFingerprint,taskVersion:'1',reviewedLineRefs:[picks[0].lineRef],totalsChecked:true};
+ const eo=await ss.submit(seller,q,confirmation,u());assert.equal(eo.status,'DRAFT');assert.notEqual(eo.id,oid.id);
+ assert.equal((await ss.submit(seller,q,confirmation,u())).id,eo.id);
+ await assert.rejects(()=>ss.submit(seller,{...q,picks:[{...picks[0],qtyE3:'3000'}]},confirmation,u()));
+ const entries=await db.read(sql`SELECT source,COUNT(*) AS n FROM sales_order GROUP BY source ORDER BY source`);assert.deepEqual(entries.map(x=>[x.source,fieldBigInt(x.n)]),[['INTERNAL_PROXY',1n],['SMART_TEXT',1n]]);
+ assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM delivery_order_line_price`))[0].n),2n);
+ assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM posting_event`))[0].n),0n);
+ const app=buildApp({fixtureAuth:{sessions,confirm:'ISOLATED_TEST_ONLY',webOrigin:'http://127.0.0.1:31239'}});t.after(()=>app.close());
+ const url='/api/v1/smart/projects/'+project+'/text-intake',auth={authorization:'Bearer '+seller.token,'idempotency-key':u()};
+ const read=await app.inject({method:'GET',url:url+'/'+textId+'/1',headers:auth});assert.equal(read.statusCode,200,read.body);assert.equal(read.json().taskId,textId);
+ const invalid=await app.inject({method:'POST',url,headers:auth,payload:{warehouseId:wh,customerId:customer,sourceText:'[示例]',orgId:p.org}});
+ assert.equal(invalid.statusCode,400,invalid.body);
+ const durl='/api/v1/delivery/projects/'+project+'/draft-intents';
+ const dres=await app.inject({method:'POST',url:durl,headers:auth,payload:{warehouseId:wh,customerId:customer,deliveryDate:target.deliveryDate,picks}});
+ assert.equal(dres.statusCode,200,dres.body);const view=dres.json();assert.equal(view.orderCreated,false);
+ const created=await app.inject({method:'POST',url:durl+'/'+view.intentId+'/confirm',headers:{...auth,'idempotency-key':u()},payload:{fingerprint:view.fingerprint}});
+ assert.equal(created.statusCode,200,created.body);assert.equal(created.json().status,'DRAFT');
+ const life=new DeliveryPriceLifecycle(sessions);
+ const until='2098-01-01';await assert.rejects(()=>life.requestEnd(owner,project,proposed.ruleId,'1','2020-01-01',u()));
+ const er=await life.requestEnd(owner,project,proposed.ruleId,'1',until,u());await assert.rejects(()=>life.decideEnd(owner,project,er.requestId,'APPROVED',u()));
+ await life.decideEnd(reviewer,project,er.requestId,'APPROVED',u());
+ const oldRule=(await life.list(owner,project,p.sku.k1,null,null,1)).items[0];
+ assert.equal(oldRule.originalValidUntilExclusive,null);assert.equal(oldRule.validUntilExclusive,until);
+ const nextPrice=await terms.propose(owner,project,proposed.ruleId,{...proposal,version:'2',validFrom:until,basis:{kind:'FIXED',priceE4:'50000'}},u());
+ await terms.decide(reviewer,project,nextPrice.ruleId,'2','APPROVED',u());
+ const first=await life.list(owner,project,p.sku.k1,null,null,1);assert.ok(first.next);
+ const next=await life.list(owner,project,p.sku.k1,first.next.afterId,first.next.afterVersion,1);assert.equal(next.items[0].version,'2');
+ const realCaps=await app.inject({method:'GET',url:'/api/v1/delivery/projects/'+project+'/capabilities?warehouseId='+wh,headers:auth});
+ assert.equal(realCaps.statusCode,200,realCaps.body);assert.deepEqual(realCaps.json(),{managePrices:false,proxyDraft:true,manageAliases:false,textDraft:true,imageIntake:false,cloudIntake:false});
+ const revoked=await alias.request(owner,project,{...ax,aliasId:a2.aliasId,expectedVersion:'1',status:'INACTIVE'},u());await alias.decide(reviewer,project,revoked.requestId,'APPROVED',u());
+ await assert.rejects(()=>ss.review(seller,q));
+ await currentPriceApproval({db,app,login,seller,owner,reviewer,project,target,picks,ds,terms,proposal,staleSmart:eo});
+ const off=await request('delivery.prices',1,'DISABLED',['OWNER','SALESPERSON']);await accept(reviewer,'delivery.prices',off.id,1);
+ const historical=await app.inject({method:'GET',url:'/api/v1/core/projects/'+project+'/sales-orders/'+eo.id,headers:auth});
+ assert.equal(historical.statusCode,200,historical.body);assert.equal(historical.json().source,'SMART_TEXT');assert.equal(historical.json().basisType,'APPROVED_PRICE_RULES');
+ await assert.rejects(()=>intake.capture(seller,project,customer,wh,txt,u()));assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM ai_intake_job`))[0].n),2n);
+}

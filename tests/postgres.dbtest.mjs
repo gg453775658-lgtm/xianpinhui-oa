@@ -44,7 +44,7 @@ test('PostgreSQL actual 01000 purchase order immutable plan, exact price/tax and
 test('PostgreSQL real populated 00900 to 01000 purchase migration, historic evidence/ledger and old six-role sessions',async t=>runPurchaseUpgrade(t,await createPostgresFixture({throughRegister:true}),createPostgresFixture));
 
 import {runFeatureSuite,runFeatureUpgrade} from './core/feature-configuration-suite.mjs';
-test('PostgreSQL actual 01100 disabled-only feature catalogue and independent current OWNER approvals',async t=>runFeatureSuite(t,await createPostgresFixture(),createPostgresFixture));
+test('PostgreSQL actual 01100 disabled-only feature catalogue and independent current OWNER approvals',async t=>runFeatureSuite(t,await createPostgresFixture({throughInvoiceMatching:true}),createPostgresFixture));
 test('PostgreSQL actual populated 01000 to 01100 migration, precise OWNER session revocation and evidence recovery',async t=>runFeatureUpgrade(t,await createPostgresFixture({throughPurchase:true}),createPostgresFixture));
 
 import {runArrivalSuite,runArrivalUpgrade} from './core/receipt-arrival-suite.mjs';
@@ -78,3 +78,28 @@ import {runDispatches} from './core/dispatch-suite.mjs';
 test('PostgreSQL 01800 formal dispatch and in-transit inventory',async t=>runDispatches(t,await createPostgresFixture({throughStockReservation:true}),createPostgresFixture));
 import {runReservations} from './core/reservation-suite.mjs';
 test('PostgreSQL 01700 real customer policy, reservations, explicit terminal, nonempty upgrade and conservation',async t=>runReservations(t,await createPostgresFixture({throughManualSalesOrder:true}),createPostgresFixture));
+import {runRejectedReturns} from './core/rejected-return-suite.mjs';
+test('PostgreSQL 02000 actual refusal, return and quarantine',async t=>runRejectedReturns(t,await createPostgresFixture({throughDeliverySignature:true}),createPostgresFixture));
+import {runReturnPressure,runReturnExtremes} from './core/rejected-return-pressure.mjs';
+test('PostgreSQL 02000 real wide return and more than 200 source pages',async t=>runReturnPressure(t,await createPostgresFixture()));
+test('PostgreSQL 02000 actual int64 return cost',async t=>runReturnExtremes(t,await createPostgresFixture()));
+
+import {signedReturnHttp} from './core/signed-return/http-suite.mjs';
+test('PostgreSQL 02100 signed physical return and evidenced value correction',async()=>signedReturnHttp(await createPostgresFixture()));
+
+import {cashHttp} from './core/cash-allocation/http-suite.mjs';
+test('[示例] PostgreSQL022 real internal cash registration/partial and reversal approvals/actual journal',async t=>cashHttp(t,await createPostgresFixture()));
+
+import {runInvoiceReconciliation} from './core/invoice-reconcile/http-suite.mjs';
+test('[示例] PostgreSQL 02300 actual independent paper invoice matching and project ledger',async t=>runInvoiceReconciliation(t,await createPostgresFixture()));
+
+import {runDraftServicesSuite as runDelivery024Suite} from './delivery/draft-services-024-suite.mjs';
+test('024 [示例] actual PostgreSQL role-scoped delivery draft, no posting',async t=>runDelivery024Suite(t,await createPostgresFixture({throughDeliveryDraft:true})));
+import {runDraftServicesSuite} from './delivery/draft-services-suite.mjs';
+test('024/025 [示例] actual PostgreSQL role-scoped delivery and text drafts, no posting',async t=>runDraftServicesSuite(t,await createPostgresFixture()));
+
+import {runHistoricalDraftUpgrade} from './delivery/historical-draft-upgrade-suite.mjs';
+test('[示例] PostgreSQL populated 023→024→025 retains manual sale and prior feature decision',async t=>runHistoricalDraftUpgrade(t,await createPostgresFixture({throughInvoiceMatching:true})));
+
+import {runQualityTasks} from './core/receipt-disposition-quality-tasks-suite.mjs';
+test('PostgreSQL actual ADMIN quality task discovery and original independent review',async()=>runQualityTasks(await createPostgresFixture()));

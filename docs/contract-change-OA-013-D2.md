@@ -26,3 +26,9 @@
 
 ## R2 定点时序闭环（独立审查P1）
 在 R1 f257fa4c3b212d9e2a536c1f5942e6ec121d9c46 双工程275/275、双真实PG185/185基础上，独审实际发现可信时钟回拨可能使审批先于策略和D1事实。只补未合并013两个方言触发器、两服务与专项。每次新命令同一可信server时点（真实毫秒及Shanghai民用日）：当前政策真实head批准、真实D1 fact复合FK的APPROVE事件、selected材料指定版非草稿最后事件与真正所读材料上传、真实财务产权原件，都必须已发生；同日未来毫秒也不算当前。策略请求及批准顺序不早于实际现头，安全拒绝仍按原申请独立时界；历史策略读可显示未来有效起点但policyCurrent=false，不回退旧版。新D2申请含实际拒收不早于D1批准，质量/最终不得把未来证据或原件当作已验或伪缺批报告；财务/最终不接受未来title。双言event封口按真实父事件毫秒硬核，既有checked_day无重复ms列。锁外重新计划即使同日，final moment.ms<first也拒继续提交；跨日原拒保持。同scope真实鉴权的合法历史精确重放与历史只读不受新时间下界误重分类。测试只在实际隔离双方言用真实会话和受权服务内部可信fixture clock，非HTTP传入/机器时钟；实际资料完整性503原样；新增同日1ms、跨日、实际材料/上传/源/策略/中途时间回拨及历史原回执不变等回归。无新DDL编号/字段、旧001–012/08–09历史/连接/store/设计不变。
+
+### 行政本人质量待办发现接口（不扩仓主档权）
+
+GET /api/v1/core/my/receipt-quality-tasks，仅既有绑定D2真实测试会话注册；沿D2_PAGING（default 50、1..200、after UUID）；真实本人ADMIN同时拥有 read 和独立 quality.review，并覆盖该项目与仓。先按同一ADMIN角色交集、真实项目/仓、原SUBMITTED合格/隔离申请、当前未质审/未终态、非本人制单或财务先审过滤，再COUNT、游标分页；逐页返回记录重新调用原grant与真实原单/事件校验。未知已登录角色403，真实行政没有获权任务200空；会话失效401；实际已获权来源不能可靠验证503。无新增任何角色、主档权限、数据表或投影余额。
+
+响应只含 items（dispositionId, projectId, warehouseId, version, target, createdAt, taskKind=RECEIPT_QUALITY_REVIEW, status=PENDING_REVIEW, currentReadinessNotEvaluated=true）、total字符串、requestId，不显示成本、员工、原件或仓资料。不是已审核、不承诺食安/材料/余量/策略当前有效，不执行预审批或任何写入。UI使用该真实ID进入现存 /receipt-dispositions/:did 详情，现场/凭据人工确认后依旧POST /:did/quality-review 带实际expectedVersion和physicalCheck、幂等与真实会话。旧审批链不变，成功刷新；409重读，401结束会话。

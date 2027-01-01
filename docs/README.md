@@ -48,3 +48,14 @@
 - [core｜正式出库与在途库存](contract-change-OA-015-core-S3.md)：01800 按实际批次部分或全量出库；签收前不确认应收、收入或销售成本。[隔离验收与恢复边界](qa-OA-015-core-S3-fixture.md)。
 
 - [core｜正向签收、在途核销及项目应收（S4A）](contract-change-OA-015-core-S4A.md)：01900 独立登记/审核/财务确认，拒收、返仓、红冲和现金核销另包。[验收与旧幂等兼容](qa-OA-015-core-S4A.md)。
+
+- [core｜C-B1 未签拒收、实际返仓与隔离库存](contract-change-OA-CB1-reject-return-quarantine.md)：02000 已冻结，候选范围；仅实际独立过账返仓转隔离资产，原019正向已签应收保留。
+- [业务闭环大包路线](roadmap-business-bundles.md)、[两线可复用架构路线](roadmap-cross-project-reuse.md)：正式路线原件，不代表已实现跨项目互联。
+
+- [三日核心并行冲刺冻结](sprint-72h-parallel-freeze.md)：受控本地021–025叠加、连续真实门禁，不代表上线。
+
+- [core｜C-B3 内部资金登记与实际核销](contract-change-OA-CB3-cash-registration-allocation.md)：02200，真实隔离业务，不执行实际资金。
+
+- [delivery/smart｜真实价格与代客/智能文字普通草稿](delivery/oa-02400-02500-draft-integration.md)：024/025受控连续真实数据库和能力 gate，确认只生成普通DRAFT，不自动审批/锁货/出库/入账；云/OCR未实现。
+
+- [core｜成品正常材料选择与中性软件发运预览](contract-change-OA-core-closure-read-projections.md)：无DDL，真实原业务授权，不声称食安放行、正式票据或设备打印。

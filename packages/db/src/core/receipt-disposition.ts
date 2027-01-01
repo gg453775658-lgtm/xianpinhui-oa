@@ -1,10 +1,11 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {fieldBigInt,isUniqueViolation,type Transaction} from '../connection.js';
-import {authorize,projectAuthorizedRecord,type AccessGrant,type AuthenticatedSubject} from '../authorization.js';
+import {AuthorizationDenied,authorize,projectAuthorizedRecord,type AccessGrant,type AuthenticatedSubject} from '../authorization.js';
 import {AuthSessions} from '../session.js';
 import {sql} from '../sql.js';
 import {fromRow,type Attachment} from './evidence-attachment.js';
 import {type EvidenceFixtureStore} from './evidence-storage.js';
+import {currentReceiptEvidenceOptions} from './receipt-report-options.js';
 import {D2Error,d2fail,d2id,d2text,d2n,d2int,d2enum,d2object,d2key,d2moment,d2json,d2page,requireD2Schema,
   POLICY_SLOTS,requiredSlots,policyCurrent,noLaterThan,readCurrentPolicy,readApprovedPolicyVersion,type TrustedD2Moment,type CurrentPolicy,type PolicySlot,type CostBasis,type D2Session,type Row} from './compliance-rule.js';
 
@@ -528,6 +529,70 @@ export class ReceiptDispositions{
       const total=n((await tx.query(sql`SELECT COUNT(*) AS n FROM receipt_disposition WHERE org_id=${w.orgId} AND project_id=${pid} AND warehouse_id=${wid}`))[0]??{},'n');
       const rows=await tx.query(sql`SELECT id FROM receipt_disposition WHERE org_id=${w.orgId} AND project_id=${pid} AND warehouse_id=${wid} AND id>${after} ORDER BY id LIMIT ${limit}`);
       const items=[];for(const r of rows)items.push(await dto(tx,s,g,await disposition(tx,w,id(r.id))));return {items,total:total.toString()};
+    });
+  }
+  /** Discover current ADMIN quality work without granting warehouse-master
+   * access. Scope/status filters define the count and cursor, never a caller-
+   * supplied role or warehouse selection. No food-safety assertion is made. */
+  async myQualityTasks(a:D2Session,limit=50,after=''){
+    d2page(limit);if(after)id(after);
+    return this.#sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
+      await requireD2Schema(tx);
+      const subject=await tx.query(sql`SELECT r.user_id FROM user_role r
+        JOIN role_permission rd ON rd.role_code=r.role_code AND rd.permission_code='receipt.disposition.read'
+        JOIN role_permission rv ON rv.role_code=r.role_code AND rv.permission_code='receipt.disposition.quality.review'
+        WHERE r.org_id=${s.orgId} AND r.user_id=${s.userId} AND r.role_code='ADMIN'`);
+      if(subject.length!==1)throw new AuthorizationDenied();
+      const pending=sql`SELECT d.id,d.project_id,d.warehouse_id FROM receipt_disposition d
+        JOIN project_profile pp ON pp.org_id=d.org_id AND pp.project_id=d.project_id AND pp.kind IN ('BUSINESS','COMMON_POOL')
+        JOIN project p ON p.org_id=d.org_id AND p.id=d.project_id
+        JOIN warehouse w ON w.org_id=d.org_id AND w.id=d.warehouse_id
+        JOIN project_member pm ON pm.org_id=d.org_id AND pm.project_id=d.project_id AND pm.user_id=${s.userId} AND pm.role_code='ADMIN'
+        JOIN warehouse_member wm ON wm.org_id=d.org_id AND wm.warehouse_id=d.warehouse_id AND wm.user_id=pm.user_id AND wm.role_code=pm.role_code
+        JOIN app_user maker ON maker.org_id=d.org_id AND maker.id=d.maker_id
+        WHERE d.org_id=${s.orgId} AND d.maker_id<>${s.userId}
+          AND d.target IN ('READY_OWNED_QUALIFIED','READY_OWNED_QUARANTINE')
+          AND EXISTS(SELECT 1 FROM receipt_disposition_event e WHERE e.org_id=d.org_id AND e.project_id=d.project_id AND e.disposition_id=d.id AND e.event_version=1 AND e.operation='SUBMITTED')
+          AND NOT EXISTS(SELECT 1 FROM receipt_disposition_event e WHERE e.org_id=d.org_id AND e.project_id=d.project_id AND e.disposition_id=d.id
+            AND (e.operation IN ('QUALITY_REVIEWED','APPROVED','REJECTED') OR (e.operation='FINANCE_REVIEWED' AND e.actor_id=${s.userId})))`;
+      const [count]=await tx.query({sqlite:'SELECT COUNT(*) AS n FROM ('+pending.sqlite+') tasks',postgres:'SELECT COUNT(*) AS n FROM ('+pending.postgres+') tasks',values:pending.values});
+      if(!count)d2fail(503);
+      const len=pending.values.length;
+      const rows=await tx.query({sqlite:'SELECT * FROM ('+pending.sqlite+') tasks WHERE id>? ORDER BY id LIMIT ?',postgres:'SELECT * FROM ('+pending.postgres+') tasks WHERE id>$'+(len+1)+' ORDER BY id LIMIT $'+(len+2),values:[...pending.values,after,limit]});
+      const items=[];
+      for(const r of rows){
+        try{
+          const w={orgId:s.orgId,projectId:id(r.project_id),warehouseId:id(r.warehouse_id)},d=await disposition(tx,w,id(r.id));
+          const read=await grant(tx,s,w,'receipt.disposition.read'),review=await grant(tx,s,w,'receipt.disposition.quality.review',d.makerId);
+          const last=d.events.at(-1)!,first=d.events[0];
+          if(!read.roles.includes('ADMIN')||!review.roles.includes('ADMIN')||d.target==='REJECTED'||
+            state(last.operation)!=='SUBMITTED'||event(d,'QUALITY_REVIEWED')||first?.actorId!==d.makerId||
+            first.ms!==d.createdMs||first.version!==1n||d.createdMs<0n||d.createdMs>253402300799999n||
+            d.events.length>2||d.events.length===2&&(last.operation!=='FINANCE_REVIEWED'||last.actorId===s.userId||
+              last.actorId===d.makerId||last.version!==2n||last.ms<first.ms))d2fail(503);
+          const origin=await source(tx,w,d.receiptId,d.contentVersion,d.splitId);
+          if(origin.skuId!==d.skuId||origin.approvalMs>d.createdMs)d2fail(503);
+          items.push({dispositionId:d.id,projectId:w.projectId,warehouseId:w.warehouseId,version:last.version.toString(),
+            target:d.target,createdAt:new Date(Number(d.createdMs)).toISOString(),taskKind:'RECEIPT_QUALITY_REVIEW',status:'PENDING_REVIEW',currentReadinessNotEvaluated:true});
+        }catch{d2fail(503);}
+      }
+      return {items,total:n(count,'n').toString()};
+    });
+  }
+  async evidenceOptions(a:D2Session,pid:string,wid:string,rid:string,splitId:string,contentVersion:unknown){
+    id(pid);id(wid);id(rid);id(splitId);const cv=d2int(contentVersion,false,2147483647n);
+    const now=d2moment(this.#clock);
+    return this.#sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
+      const w={orgId:s.orgId,projectId:pid,warehouseId:wid},read=await grant(tx,s,w,'receipt.disposition.read'),record=await grant(tx,s,w,'receipt.record');
+      if(!read.roles.some(role=>record.roles.includes(role)))d2fail(404);
+      const src=await source(tx,w,rid,cv,splitId);const remaining=await totals(tx,src);
+      if(!noLaterThan(src.approvalMs,now)||remaining.remaining<=0n)d2fail(422);
+      const policy=await readCurrentPolicy(tx,{orgId:w.orgId,projectId:pid,skuId:src.skuId});if(!policyCurrent(policy,now))d2fail(422);
+      await currentSource(tx,src,now.day);
+      if(src.manufacturerId===null||src.batchNo===null||src.productionDate===null)d2fail(422);
+      const slots=requiredSlots(policy),candidates=await currentReceiptEvidenceOptions(tx,src,src.skuId,src.manufacturerId,
+        {batchNo:src.batchNo,productionDate:src.productionDate},now.day,now.ms,false);
+      return {policyVersion:policy.version.toString(),requiredSlots:slots,items:candidates.filter(x=>slots.includes(x.slot)),currentReadinessNotEvaluated:true};
     });
   }
   async source(a:D2Session,pid:string,wid:string,rid:string){

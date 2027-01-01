@@ -24,3 +24,7 @@ export function createHealthResponse(requestId: string): HealthResponse {
 }
 
 export { parseInt64, parseNonNegativeInt64, formatInt64 } from './decimal.js';
+
+export type {CashRecordInput,CashAllocationInput,CashReversalInput,CashHistoryReceipt} from './core/cash-allocation.js';
+
+export type {InvoiceDirection,InvoicePaperKind,InvoiceMatchKind,InvoiceItemKind,InvoiceAction,InvoiceAmountDto,InvoicePaperLineInput,PaperInvoiceInput,InvoiceMatchLineInput,InvoiceMatchInput} from './core/invoice-reconcile/index.js';

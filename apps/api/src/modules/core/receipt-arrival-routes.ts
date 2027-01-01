@@ -36,6 +36,14 @@ export function registerFixtureReceiptArrivalRoutes(app:FastifyInstance,config:F
     const paging=obj({limit:LIMIT,after:UUID});
     read('/receipt-sources',{params:params('scope'),querystring:paging},(r,a,p,w)=>service.sources(a,p,w,pageLimit(r.query.limit),r.query.after??''));
     read('/receipt-sources/:poId',{params:params('po'),querystring:EMPTY},(r,a,p,w)=>service.source(a,p,w,val(r,'poId')));
+    read('/receipt-sources/:poId/lines/:sourceLineId/manufacturer-options',{
+      params:obj({...baseParams,poId:UUID,sourceLineId:UUID},['projectId','warehouseId','poId','sourceLineId']),
+      querystring:obj({approvedContentVersion:POS,limit:LIMIT,after:UUID},['approvedContentVersion'])
+    },(r,a,p,w)=>service.manufacturerOptions(a,p,w,val(r,'poId'),val(r,'sourceLineId'),r.query.approvedContentVersion,pageLimit(r.query.limit),r.query.after??''));
+    read('/receipt-sources/:poId/lines/:sourceLineId/report-options',{
+      params:obj({...baseParams,poId:UUID,sourceLineId:UUID},['projectId','warehouseId','poId','sourceLineId']),
+      querystring:obj({approvedContentVersion:POS,actualManufacturerId:UUID,batchNo:{type:'string',minLength:1,maxLength:1024},productionDate:DATE},['approvedContentVersion','actualManufacturerId','batchNo','productionDate'])
+    },(r,a,p,w)=>service.reportOptions(a,p,w,val(r,'poId'),val(r,'sourceLineId'),r.query.approvedContentVersion,r.query.actualManufacturerId,r.query.batchNo,r.query.productionDate));
     read('/receipts',{params:params('scope'),querystring:paging},(r,a,p,w)=>service.list(a,p,w,pageLimit(r.query.limit),r.query.after??''));
     read('/receipts/:receiptId',{params:params('receipt'),querystring:EMPTY},(r,a,p,w)=>service.latest(a,p,w,val(r,'receiptId')));
     read('/receipts/:receiptId/revisions',{params:params('receipt'),querystring:obj({limit:LIMIT,afterVersion:NONNEG})},(r,a,p,w)=>service.revisions(a,p,w,val(r,'receiptId'),pageLimit(r.query.limit),r.query.afterVersion??'0'));

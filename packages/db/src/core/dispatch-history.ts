@@ -1,3 +1,6 @@
+import {isDeliveryEra} from './delivery-stack-schema.js';
+import {INVOICE_MIGRATION} from './invoice-reconcile/schema.js';
+import {CASH_SCHEMA} from './cash-allocation/balances.js';
 import type {Transaction} from '../connection.js';
 import {verifiedProof} from './dispatch-proof.js';
 import {sql} from '../sql.js';
@@ -5,6 +8,8 @@ import {dispatchLayerCost,dispatchPrefix} from '@xph/domain';
 import {d2fail,d2id,d2key,d2n} from './compliance-rule.js';
 import {boundIds,type WarehouseScope,type VerifiedReservation} from './reservation-ledger.js';
 import {hashCommand,stamp} from './reservation-policy.js';
+import {SIGNED_RETURN_SCHEMA} from './signed-returns/schema.js';
+import {OUTCOME_SCHEMA,hasOutcomeSchema} from './outcome-schema.js';
 export const DISPATCH_SCHEMA='20261230001800_core_stock_dispatch_transit',KIND='STOCK_DISPATCH_POSTED';
 /** A genuinely older fixture is not a partly restored or forward-unknown fixture. */
 export async function hasDispatchSchema(tx:Transaction){
@@ -13,7 +18,7 @@ export async function hasDispatchSchema(tx:Transaction){
  const postgres="SELECT COUNT(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND ((c.relkind='r' AND c.relname IN ("+tables+")) OR (c.relkind='v' AND c.relname IN ("+views+")))";
  const base='SELECT (SELECT MAX(migration_name) FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) AS latest, (';
  const [row]=await tx.query({sqlite:base+sqlite+') AS present',postgres:base+postgres+') AS present',values:[]});if(!row||typeof row.latest!=='string')d2fail(503);
- const present=d2n(row,'present');if(row.latest<DISPATCH_SCHEMA&&present===0n)return false;if((row.latest!==DISPATCH_SCHEMA&&row.latest!=='20261230001900_core_delivery_signature_receivable')||present!==7n)d2fail(503);return true;
+ const present=d2n(row,'present');if(row.latest<DISPATCH_SCHEMA&&present===0n)return false;if((row.latest!==DISPATCH_SCHEMA&&row.latest!=='20261230001900_core_delivery_signature_receivable'&&row.latest!==OUTCOME_SCHEMA&&row.latest!==SIGNED_RETURN_SCHEMA&&row.latest!==CASH_SCHEMA&&row.latest!==INVOICE_MIGRATION&&!isDeliveryEra(row.latest))||present!==7n)d2fail(503);if((row.latest===OUTCOME_SCHEMA||row.latest===SIGNED_RETURN_SCHEMA||row.latest===CASH_SCHEMA||row.latest===INVOICE_MIGRATION||isDeliveryEra(row.latest))&&!await hasOutcomeSchema(tx))d2fail(503);return true;
 }
 type Move={id:string;transit:string;pos:number;layer:string;lot:string;qty:bigint;cost:bigint};
 export type VerifiedDispatch={id:string;reservation:string;version:bigint;ms:bigint;qty:bigint;cost:bigint;hash:string;key:string;actor:string;trace:string;day:string;moves:Move[]};

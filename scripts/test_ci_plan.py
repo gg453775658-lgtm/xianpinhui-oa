@@ -504,8 +504,8 @@ class Aggregate(TestCase):
     def test_workflow_changes_do_not_silently_weaken_full_checks(self):
         original = WORKFLOW_SOURCE
         _, original_jobs = workflow_jobs(original)
-        self.assertEqual(original.count("    timeout-minutes: 45\n"), 1)
-        self.assertIn("    timeout-minutes: 45\n", original_jobs["postgres-equivalence"][0])
+        self.assertEqual(original.count("    timeout-minutes: 65\n"), 1)
+        self.assertIn("    timeout-minutes: 65\n", original_jobs["postgres-equivalence"][0])
         mutations = [
             ("      - name: Unit and loopback integration tests\n        run: pnpm run test\n", ""),
             ("        run: pnpm run test\n", "        run: echo skipped\n"),
@@ -514,12 +514,16 @@ class Aggregate(TestCase):
             ("needs.plan-main.outputs.mode == 'FULL_POST'", "needs.plan-main.outputs.mode == 'MAIN_PROOF_DOCS'"),
             ("if: ${{ always() }}", "if: false"),
             ("timeout-minutes: 25", "timeout-minutes: 15"),
-            # PG's new approved bound is the single 45 value; the former 25
-            # and 15 do not cover this exact workflow, nor arbitrary bounds.
-            ("timeout-minutes: 45", "timeout-minutes: 25"),
-            ("timeout-minutes: 45", "timeout-minutes: 15"),
-            ("timeout-minutes: 45", "timeout-minutes: 46"),
-            ("    timeout-minutes: 45", "    timeout-minutes: 45\n    timeout-minutes: 25"),
+            # PG's approved bound is the single 65 value; former bounds
+            # and arbitrary neighbouring values are not this exact workflow.
+            ("timeout-minutes: 65", "timeout-minutes: 45"),
+            ("timeout-minutes: 65", "timeout-minutes: 25"),
+            ("timeout-minutes: 65", "timeout-minutes: 15"),
+            ("timeout-minutes: 65", "timeout-minutes: 46"),
+            ("timeout-minutes: 65", "timeout-minutes: 64"),
+            ("timeout-minutes: 65", "timeout-minutes: 66"),
+            ("    timeout-minutes: 65", "    timeout-minutes: 65\n    timeout-minutes: 25"),
+            ("    timeout-minutes: 65", "    timeout-minutes: 65\n    timeout-minutes: 45"),
             ("python3 scripts/check_design_v2_partial.py --self-test", "python3 scripts/check_design_v2_partial.py"),
             ("--health-retries 12", "--health-retries 1"),
             ("        run: pnpm run test\n", "        # run: pnpm run test\n"),
@@ -534,8 +538,9 @@ class Aggregate(TestCase):
             ("branches: [main]\npermissions", "branches: [main, feat/**]\npermissions"),
         ]
         for before, after in mutations:
-            with self.subTest(change=before):
+            with self.subTest(change=before, replacement=after):
                 self.assertIn(before, original)
+                self.assertNotEqual(before, after)
                 with self.assertRaises(AssertionError):
                     validate_workflow(original.replace(before, after, 1))
 
@@ -685,7 +690,7 @@ concurrency:
         if name=="postgres-equivalence":keys.add("services")
         assert set(h)==keys
         assert scalar(h["runs-on"])=="ubuntu-latest"
-        approved_timeout={"postgres-equivalence":45,"verify":25,"post-smoke":25,
+        approved_timeout={"postgres-equivalence":65,"verify":25,"post-smoke":25,
                           "plan-pr":10,"plan-main":10,"post-proof":10,"gate":10}[name]
         assert scalar(h["timeout-minutes"])==str(approved_timeout)
         mode="${{ steps.plan.outputs.mode }}" if plans else "${{ steps.refresh.outputs.mode }}" if name=="post-proof" else plan_mode if name=="post-smoke" else final_mode

@@ -40,3 +40,8 @@ PM 同时接 A/B/C 日常任务、PR、阻塞情况，只设一个架构师、�
 - [core] 预约并冻结 20261230001800_core_stock_dispatch_transit（OA-015-core-S3），基线 main ea67ce3f，两方言追加，core/oa-015-s3-stock-dispatch。见[正式出库与在途库存](contract-change-OA-015-core-S3.md)。
 
 - [core] 冻结 20261230001900_core_delivery_signature_receivable，基线 5a25b408，分支 core/oa-015-s4a-signature-receivable；见 [S4A](contract-change-OA-015-core-S4A.md)。
+
+## 02000 Core C-B1 正式冻结
+基准 main c2c396795b77f515f7261f2e5ef9f624e2365cf8、#33主干FULL_POST run53110415178 attempt2真实409/304/22。唯一 `20261230002000_core_delivery_reject_return_quarantine` 双方言，分支 `core/oa-cb1-reject-return-quarantine`。[C-B1冻结](contract-change-OA-CB1-reject-return-quarantine.md)、[闭环大包路线](roadmap-business-bundles.md)、[两线复用路线](roadmap-cross-project-reuse.md)；按相邻业务独立时点集成一次最终门禁，申请、审核、真实资产结转仍各自分离。禁止本包跨项目互联。架构、独立审查、独立QA Ultra；常规开发High，难点Ultra（本包Ultra）。001–019及原门禁不改；[Thermos现行规则](review-thermos.md)。
+
+- 02200 C-B3：[内部现金登记及核销](contract-change-OA-CB3-cash-registration-allocation.md)，保留021已签业务红冲依赖，与023共用原项事务协调而不合并现金及发票额度。
