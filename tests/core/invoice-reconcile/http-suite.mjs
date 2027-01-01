@@ -4,6 +4,7 @@ import {sql,ACTION_CODES,definition,AuthSessions,buildEvidenceManifest,restoreEv
 import {outcomeFixture} from '../rejected-return-suite.mjs';
 import {reservationStockFixture as stock} from '../reservation-suite.mjs';
 import {featureFixtureHelpers as H} from '../purchase-order-suite.mjs';
+import {matchedForItem,matchedForItems} from '../../../packages/db/dist/core/invoice-reconcile/facts.js';
 export async function runInvoiceReconciliation(t,fixture){
  const x=await outcomeFixture(fixture),{db,p,C,ep,pid,customer,base,wh,m}=x;
  t.after(async()=>{await ep.app.close();await fixture.close();});
@@ -208,6 +209,15 @@ export async function runInvoiceReconciliation(t,fixture){
   assert.deepEqual(after.matched,a);assert.deepEqual(after.available,val(0));assert.equal(after.outstandingCents,'5000');assert.equal(after.cashAllocatedCents,'0');
   const oldView=H.ok(await C.get('FINANCE',base+'/receivables/'+item)).item;
   assert.equal(oldView.invoicedCents,'5000');assert.equal(oldView.uninvoicedCents,'0');assert.equal(oldView.outstandingCents,'5000');
+  for(const [kind,path] of [['AR','receivables'],['AP','payables']]){
+   const rows=H.ok(await C.get('FINANCE',base+'/'+path+'?limit=200')).items,ids=rows.map(r=>r.id),scope={orgId:p.org,projectId:pid};
+   assert.ok(ids.length>=2);
+   await db.transaction(async tx=>{
+    const batch=await matchedForItems(tx,scope,kind,ids);
+    for(const r of rows){const exact=await matchedForItem(tx,scope,{kind,id:r.id});assert.deepEqual(batch.get(r.id),exact);assert.equal(r.invoicedCents,exact.grossCents.toString());}
+    assert.ok([...batch.values()].some(v=>v.grossCents===0n));assert.ok([...batch.values()].some(v=>v.grossCents>0n));
+   });
+  }
   const [end]=await db.read(sql`SELECT COUNT(*) AS n FROM posting_event WHERE org_id=${p.org} AND project_id=${pid}`);assert.equal(String(before.n),String(end.n));
  });
  await t.test('[示例] actual 023 clone and evidence restoration includes typed invoice waterpoint',async()=>{

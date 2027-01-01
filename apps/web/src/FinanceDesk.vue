@@ -33,7 +33,8 @@ const kind = ref<FinanceKind | null>(null),
   err = ref(""),
   ack = ref(""),
   busy = ref(false);
-const parts = ref<FinanceRef[]>([]),
+const counterparties = ref<FinanceRef[]>([]), counterpartyLoaded=ref(false),
+  parts = ref<FinanceRef[]>([]),
   tickets = ref<FinanceRef[]>([]),
   sources = ref<FinanceRef[]>([]),
   sourcePreview = ref<FinanceRef | null>(null),
@@ -61,15 +62,10 @@ const src = computed(() => sources.value.find((x) => x.id === f.value.item)),
   part = computed(() => parts.value.find((x) => x.id === f.value.part)),
   paper = computed(() => tickets.value.find((x) => x.id === f.value.ticket)),
   inbound = computed(() => f.value.direction === "RECEIPT");
-const people = computed(() =>
-  Array.from(
-    new Set(
-      sources.value
-        .map((r) => (inbound.value ? r.customerId : r.supplierId) || "")
-        .filter(Boolean),
-    ),
-  ),
-);
+const registering = computed(() => kind.value==="cash" || kind.value==="invoice");
+const people = computed(() => registering.value
+  ? counterparties.value.map(p=>({id:p.id,label:[p.name,p.code].filter(Boolean).join(" · ")}))
+  : Array.from(new Set(sources.value.map(r=>(inbound.value?r.customerId:r.supplierId)||"").filter(Boolean))).map(id=>({id,label:id})));
 const hold = (op: string) => {
   const a = active.value;
   if (!a || !kind.value) return false;
@@ -154,16 +150,17 @@ async function open(r: FinanceRef) {
     creating.value = false;
   });
 }
-async function loadSets(append?: "source" | "part" | "ticket") {
+async function loadSets(append?: "source" | "part" | "ticket" | "counterparty") {
   const s = scope;
   const needs =
     kind.value === "allocation"
       ? ["source", "part"]
       : kind.value === "match"
         ? ["source", "ticket"]
-        : ["source"];
+        : ["counterparty"];
   if (!append) {
     more.clear();
+    counterparties.value=[];counterpartyLoaded.value=false;
     sources.value = [];
     parts.value = [];
     tickets.value = [];
@@ -172,6 +169,20 @@ async function loadSets(append?: "source" | "part" | "ticket") {
     f.value.part = "";
     f.value.ticket = "";
     sourcePreview.value = null;
+  }
+  const currentKind=kind.value, currentDir=f.value.direction;
+  if(registering.value){
+    if(append && append!=="counterparty")return;
+    const purpose=currentKind==="cash"?"CASH_REGISTRATION":"INVOICE_REGISTRATION",partyKind=currentDir==="RECEIPT"?"CUSTOMER":"SUPPLIER";
+    const query=new URLSearchParams({purpose,partyKind,limit:"25"});
+    const after=append?more.get("counterparty"):"";
+    if(after)query.set("after",after);
+    const d=await api("/api/v1/core/projects/"+props.pid+"/finance-counterparties?"+query.toString(),{signal:ab.signal});
+    if(ab.signal.aborted||kind.value!==currentKind||f.value.direction!==currentDir)return;
+    if(!d.requestId||!Array.isArray(d.items)||d.items.some((p:FinanceRef)=>!validId(p.id)||p.status!=="ACTIVE"||typeof p.name!=="string"||typeof p.code!=="string")||!(d.nextAfter===null||validId(d.nextAfter)))throw Error("未取得真实有效往来主档。");
+    counterparties.value=append?counterparties.value.concat(d.items):d.items;
+    counterpartyLoaded.value=true;
+    more.set("counterparty",d.nextAfter||"");return;
   }
   const responses = await Promise.all(
     needs
@@ -263,8 +274,8 @@ function date(v: string) {
 function input() {
   const k = kind.value,
     v = f.value;
-  if (!people.value.includes(v.party))
-    throw Error("请选择当前项目已有应收/应付对应的客户或供应商。");
+  if (!people.value.some(p=>p.id===v.party))
+    throw Error(registering.value?"请选择当前项目已授权且有效的往来方。":"请选择当前项目实际应收/应付对应的客户或供应商。");
   const dir = inbound.value ? "RECEIPT" : "PAYMENT",
     ik = inbound.value ? "AR" : "AP";
   if (k === "cash" || k === "allocation") {
@@ -486,10 +497,11 @@ onUnmounted(() => ab.abort());
                 sourcePreview = null;
               "
             >
-              <option value="">请选择实际来源对应方</option>
-              <option v-for="p in people" :key="p">{{ p }}</option>
+              <option value="">{{registering?"请选择有效往来主档":"请选择实际来源对应方"}}</option>
+              <option v-for="p in people" :key="p.id" :value="p.id">{{ p.label }}</option>
             </select></label
           >
+          <small v-if="!busy&&!people.length">{{registering?(counterpartyLoaded?"当前无授权有效往来方，不能登记。":"尚未取得真实往来主档，不能登记。"):"目前没有相应实际应收应付来源，不能核销或勾稽。"}}</small>
           <template v-if="kind === 'allocation' || kind === 'match'"
             ><label
               >债权债务原子项<select
@@ -572,14 +584,14 @@ onUnmounted(() => ab.abort());
         </p>
         <div class="filters">
           <button
-            v-for="n in ['source', 'part', 'ticket'] as const"
+            v-for="n in ['source', 'part', 'ticket','counterparty'] as const"
             v-show="more.get(n)"
             :key="n"
             class="btn"
             @click="work(() => loadSets(n))"
           >
             更多{{
-              n === "source" ? "往来项" : n === "part" ? "资金分部" : "票行"
+              n==="counterparty"?"有效往来方":n === "source" ? "往来项" : n === "part" ? "资金分部" : "票行"
             }}
           </button>
         </div>
@@ -594,7 +606,7 @@ onUnmounted(() => ab.abort());
         ><button
           v-if="creating"
           class="btn btn-primary"
-          :disabled="busy || !confirmed"
+          :disabled="busy || !confirmed || !people.some(x=>x.id===f.party)"
           @click="submit('create')"
         >
           登记并送独立审核</button

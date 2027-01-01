@@ -42,5 +42,34 @@ with sync_playwright() as p:
         doc=command(t,'登记并送独立审核');t.close()
         t=page('OWNER',kind);read(t);assert command(t,'独立审核原件')==doc;t.close()
         t=page('FINANCE',kind);read(t);assert command(t,'独立管理账过账')==doc;t.screenshot(path=str(dest/('fin-0'+str(idx+1)+'.png')));t.close();print('PASS three actual roles '+kind,flush=True)
+    # Ordinary FINANCE (not the multi-role purchaser/finance fixture) can
+    # register a prepayment or advance against an authorized master even with no historical AR/AP.
+    for idx,(who,party) in enumerate((('RECEIPT',cfg['advanceCustomer']),('PAYMENT',cfg['advanceSupplier']))):
+        kind=kinds[0];proof='CASH-MAN-2027-01001'+str(idx+1)
+        t=page('FINANCE',kind);t.get_by_role('button',name='新建'+kind,exact=True).click();t.get_by_label('方向').select_option(who);t.get_by_label('当前项目往来方').select_option(party)
+        t.get_by_label('发生／出票日期').fill(cfg['date']);t.get_by_label('独立人工回单号').fill(proof);t.get_by_label('金额／价税合计（元）').fill('7.00');doc=command(t,'登记并送独立审核');t.close()
+        for role,action in [('OWNER','独立审核原件'),('BUYER2','独立管理账过账')]:
+            t=page(role,kind);t.locator('.filters').filter(has=t.get_by_text(proof,exact=False)).filter(has=t.get_by_role('button',name='核对原单')).get_by_role('button',name='核对原单').click();assert command(t,action)==doc;t.close()
+        print('PASS ordinary finance no-prior-source advance '+who,flush=True)
+    # The separate registration purpose supports real paper records even
+    # before a receivable/payable arises; matching still requires an original item.
+    for idx,(who,party) in enumerate((('RECEIPT',cfg['advanceCustomer']),('PAYMENT',cfg['advanceSupplier']))):
+        kind=kinds[2];number='27010301'+str(idx)
+        t=page('FINANCE',kind);t.get_by_role('button',name='新建'+kind,exact=True).click();t.get_by_label('方向').select_option(who);t.get_by_label('当前项目往来方').select_option(party)
+        t.get_by_label('发生／出票日期').fill(cfg['date']);t.get_by_label('纸票类型').select_option('PAPER_ORDINARY');t.get_by_label('票号',exact=True).fill(number);t.get_by_label('税率 %').fill('0');t.get_by_label('金额／价税合计（元）').fill('7.00');t.get_by_label('未税额（元）').fill('7.00');t.get_by_label('税额（元）',exact=True).fill('0');doc=command(t,'登记并送独立审核');t.close()
+        for role,action in [('OWNER','独立审核原件'),('BUYER2','独立管理账过账')]:
+            t=page(role,kind);t.locator('.filters').filter(has=t.get_by_text(number,exact=False)).filter(has=t.get_by_role('button',name='核对原单')).get_by_role('button',name='核对原单').click();assert command(t,action)==doc;t.close()
+        print('PASS ordinary finance no-prior-source paper '+who,flush=True)
     from datetime import date,timedelta
-    t=screen('FINANCE','项目独立账册');d=date.fromisoformat(cfg['date']);t.get_by_label('记账起日').fill(str(d-timedelta(days=1)));t.get_by_label('截止日（不含）').fill(str(d+timedelta(days=3)));t.get_by_role('button',name='读取项目账').click();expect(t.get_by_text(re.compile('当前应收未核 0.00 元'))).to_be_visible(timeout=8000);t.screenshot(path=str(dest/'fin-05-ledger.png'));b.close()
+    t=screen('FINANCE','项目独立账册');d=date.fromisoformat(cfg['date']);t.get_by_label('记账起日').fill(str(d-timedelta(days=1)));t.get_by_label('截止日（不含）').fill(str(d+timedelta(days=3)));t.get_by_role('button',name='读取项目账').click();expect(t.get_by_text(re.compile('当前应收未核 0.00 元'))).to_be_visible(timeout=8000);t.screenshot(path=str(dest/'fin-05-ledger.png'))
+    # Preserve the real server response. Delay only its delivery so the UI must
+    # keep date fields locked while a query is in flight.
+    d1=str(d-timedelta(days=1));d2=str(d+timedelta(days=3))
+    def delayed_ledger(r):
+        response=r.fetch();expect(t.get_by_label('记账起日')).to_be_disabled();expect(t.get_by_label('截止日（不含）')).to_be_disabled();r.fulfill(response=response)
+    t.route('**/ledger-summary?*',delayed_ledger)
+    t.get_by_role('button',name='读取项目账').click();expect(t.get_by_text('实际查询期：'+d1+' 至 '+d2+'（不含截止日）',exact=True)).to_be_visible(timeout=10000)
+    expect(t.get_by_label('截止日（不含）')).to_be_enabled()
+    t.get_by_label('截止日（不含）').fill(str(d+timedelta(days=4)));expect(t.get_by_text('实际查询期：'+d1+' 至 '+d2+'（不含截止日）',exact=True)).to_have_count(0)
+    t.get_by_role('button',name='读取项目账').click();expect(t.get_by_text('实际查询期：'+d1+' 至 '+str(d+timedelta(days=4))+'（不含截止日）',exact=True)).to_be_visible(timeout=10000)
+    b.close()

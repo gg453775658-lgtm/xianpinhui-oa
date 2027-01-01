@@ -56,7 +56,8 @@ export async function runFeatureSuite(t,fixture){
     assert.equal(normalizeFeatureConfiguration(key,{...config(0),implemented:true}).ok,false);
     assert.equal(validateBalancedJournal([{accountCode:'D',debitCents:'1',creditCents:'0'},{accountCode:'C',debitCents:'0',creditCents:'1'}]).totalCents,1n);
     const plain=buildApp();try{assert.equal((await plain.inject({method:'GET',url:ROOT+'/me'})).statusCode,404);}finally{await plain.close();}
-    await fixture.migrate();assert.deepEqual(await counts(db),Array(7).fill(0n));
+    // Reapply exactly this real historical migration prefix; the current 024/025 capability has its own genuine suites.
+    await fixture.migrate({throughInvoiceMatching:true});assert.deepEqual(await counts(db),Array(7).fill(0n));
     await H.seed(db,p);await H.credentials(db,p,[...ROLE_CODES,'DUAL','FOREIGN_OWNER','NOROLE']);
     one=await H.endpoint(svc,evidenceStore);two=await H.endpoint(AuthSessions.fixture(fixture.fork(),CONFIRM,rate,()=>clock),evidenceStore);
     await loginRoles(one,p,tokens,[...ROLE_CODES,'DUAL','FOREIGN_OWNER','NOROLE']);C=httpClients(one,tokens);

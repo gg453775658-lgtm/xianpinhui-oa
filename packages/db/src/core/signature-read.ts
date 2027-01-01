@@ -1,6 +1,6 @@
 import {hasInvoiceSchema} from './invoice-reconcile/schema.js';
-import {activeInvoiceMatched} from './invoice-reconcile/facts.js';
-import {hasCashSchema,netCashAllocated} from './cash-allocation/balances.js';
+import {matchedForItems} from './invoice-reconcile/facts.js';
+import {hasCashSchema,netCashAllocatedForItems} from './cash-allocation/balances.js';
 import {creditsForAr} from './signed-returns/projections.js';
 import {hasSignedReturns} from './signed-returns/schema.js';
 import type {AuthSessions} from '../session.js';
@@ -91,11 +91,17 @@ export class SignatureReads {
    const scopes=new Map<string,Set<string>>(),byId=new Map<string,Row>();for(const row of rows){const w=d2id(row.warehouse_id),k=d2id(row.sku_id),group=scopes.get(w)??new Set<string>();group.add(k);scopes.set(w,group);byId.set(d2id(row.id),row);}
    const books=new Map<string,SignatureBook>();for(const [warehouse,keys] of scopes)books.set(warehouse,await signatureHistory(tx,{orgId:s.orgId,projectId:pid,warehouseId:warehouse},[...keys]));
    const adjusted=await hasSignedReturns(tx),credits=await creditsForAr(tx,s.orgId,pid,ids);
-   const cash=await hasCashSchema(tx),invoice=await hasInvoiceSchema(tx),now=d2moment(this.clock),items=await Promise.all(ids.map(async k=>{const row=byId.get(k)!,p=books.get(String(row.warehouse_id))?.postings.get(String(row.signature_id));
+   const cash=await hasCashSchema(tx),invoice=await hasInvoiceSchema(tx),now=d2moment(this.clock),scope={orgId:s.orgId,projectId:pid};
+   const verified=ids.map(k=>{const row=byId.get(k)!,p=books.get(String(row.warehouse_id))?.postings.get(String(row.signature_id));
     if(!p||p.receivableId!==k||p.request.source.sale.customer!==row.customer_id||p.plan.sale.gross!==d2n(row,'original_gross_cents'))d2fail(503);
-    checkTime(p.request.source,now,p.event);
-    const v=p.plan.sale.gross,c=credits.get(k)??{physical:0n,value:0n,ms:0n},recognized=v-c.physical-c.value,allocated=cash?await netCashAllocated(tx,{orgId:s.orgId,projectId:pid},'AR',k,now.ms):0n,outstanding=recognized-allocated;const invoiced=invoice?await activeInvoiceMatched(tx,{orgId:s.orgId,projectId:pid},'AR',k):0n;if(outstanding<0n||invoiced>recognized)d2fail(503);if(c.ms>now.ms)d2fail(409);return projectAuthorizedRecord(tx,g,{profile:'RECEIVABLE',orgId:s.orgId,projectId:pid,id:k,signatureId:p.request.id,dispatchId:p.request.source.id,customerId:p.request.source.sale.customer,originalGrossCents:v,...(adjusted?{physicalReturnGrossCents:c.physical,valueCorrectionGrossCents:c.value,recognizedNetCents:recognized,cashAllocatedCents:allocated}:{}),outstandingCents:outstanding,...(invoice?{invoicedCents:invoiced,uninvoicedCents:recognized-invoiced}:{}),direction:'AR',currency:'CNY',status:outstanding===0n?'CLOSED':'OPEN',dueDate:null,dueDateState:'UNCONFIRMED',settlementCapability:false,cashAllocationCapability:cash&&g.roles.some(r=>r==='OWNER'||r==='FINANCE'),actualReceiptDate:p.request.actualDate,businessDay:p.event.day,postedAt:stamp(p.event.ms)});
-   }));return id?{item:items[0]}:{items,total:list.total};
+    checkTime(p.request.source,now,p.event);return {k,p};
+   });
+   const allocatedPage=cash?await netCashAllocatedForItems(tx,scope,'AR',ids,now.ms):null,matchedPage=invoice?await matchedForItems(tx,scope,'AR',ids):null;
+   const items=verified.map(({k,p})=>{
+    const a=allocatedPage?.get(k),i=matchedPage?.get(k);if((cash&&a===undefined)||(invoice&&i===undefined))d2fail(503);
+    const v=p.plan.sale.gross,c=credits.get(k)??{physical:0n,value:0n,ms:0n},recognized=v-c.physical-c.value,allocated=a??0n,outstanding=recognized-allocated,invoiced=i?.grossCents??0n;
+    if(outstanding<0n||invoiced>recognized)d2fail(503);if(c.ms>now.ms)d2fail(409);return projectAuthorizedRecord(tx,g,{profile:'RECEIVABLE',orgId:s.orgId,projectId:pid,id:k,signatureId:p.request.id,dispatchId:p.request.source.id,customerId:p.request.source.sale.customer,originalGrossCents:v,...(adjusted?{physicalReturnGrossCents:c.physical,valueCorrectionGrossCents:c.value,recognizedNetCents:recognized,cashAllocatedCents:allocated}:{}),outstandingCents:outstanding,...(invoice?{invoicedCents:invoiced,uninvoicedCents:recognized-invoiced}:{}),direction:'AR',currency:'CNY',status:outstanding===0n?'CLOSED':'OPEN',dueDate:null,dueDateState:'UNCONFIRMED',settlementCapability:false,cashAllocationCapability:cash&&g.roles.some(r=>r==='OWNER'||r==='FINANCE'),actualReceiptDate:p.request.actualDate,businessDay:p.event.day,postedAt:stamp(p.event.ms)});
+   });return id?{item:items[0]}:{items,total:list.total};
   });
  }
 }

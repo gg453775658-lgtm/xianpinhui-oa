@@ -2,6 +2,8 @@ import { scaled } from "./order-entry";
 export type FinanceKind = "cash" | "allocation" | "invoice" | "match";
 export interface FinanceRef {
   id: string;
+  name?: string;
+  code?: string;
   version?: string;
   status?: string;
   makerId?: string;

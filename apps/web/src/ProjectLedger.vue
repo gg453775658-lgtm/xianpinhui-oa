@@ -33,20 +33,21 @@ async function query() {
     error.value = "填写实际查询起日与不含当日的截止日期。";
     return;
   }
+  const requestFrom = from.value, requestTo = to.value;
   busy.value = true;
   try {
     const d = await api(
       scopes(props.pid).ledger +
         "?from=" +
-        encodeURIComponent(from.value) +
+        encodeURIComponent(requestFrom) +
         "&toExclusive=" +
-        encodeURIComponent(to.value),
+        encodeURIComponent(requestTo),
       { signal: ab.signal },
     );
-    if (ab.signal.aborted) return;
+    if (ab.signal.aborted || from.value!==requestFrom || to.value!==requestTo) return;
     if (
       d.projectId !== props.pid ||
-      !d.period ||
+      !d.period || d.period.from!==requestFrom || d.period.toExclusive!==requestTo ||
       !d.current ||
       !d.currentBalancesNotHistoricalAsOf ||
       !d.registeredCashNotBankBalance
@@ -78,19 +79,21 @@ onUnmounted(() => ab.abort());
           >记账起日<input
             type="date"
             class="input"
+            :disabled="busy"
             v-model="from"
             @input="row = null" /></label
         ><label
           >截止日（不含）<input
             type="date"
             class="input"
+            :disabled="busy"
             v-model="to"
             @input="row = null" /></label
         ><button class="btn" @click="query" :disabled="busy">读取项目账</button>
       </div>
       <p v-if="error" class="alert-bar alert-warn" role="alert">{{ error }}</p>
       <template v-if="row"
-        ><div class="filters">
+        ><p>实际查询期：{{row.period.from}} 至 {{row.period.toExclusive}}（不含截止日）</p><div class="filters">
           <div v-for="(lbl, k) in metrics" :key="k">
             <strong>{{ lbl }}</strong> {{ n(row.period[k]) }}
           </div>

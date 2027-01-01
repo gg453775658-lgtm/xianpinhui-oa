@@ -46,6 +46,7 @@ export {openItemFacts,netCashAllocated,hasCashSchema,type OpenItemFacts,type Sco
 export {lockOpenItems,advanceOpenItems,type GuardLock} from './core/cash-allocation/guards.js';
 
 export {PaperInvoices} from './core/invoice-reconcile/register.js';
+export {FinanceCounterparties} from './core/finance-counterparties.js';
 export {InvoiceMatches} from './core/invoice-reconcile/matches.js';
 export {ProjectInvoiceLedger} from './core/invoice-reconcile/ledger.js';
 export {hasInvoiceSchema,activeInvoiceMatched,matchedForItem} from './core/invoice-reconcile/facts.js';

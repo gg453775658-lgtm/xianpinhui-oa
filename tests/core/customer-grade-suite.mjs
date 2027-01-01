@@ -58,7 +58,9 @@ export async function runGradeSuite(t,fixture){
   assert.equal(H.ok(await C.get('OWNER',BASE)).total,'0');assert.equal(H.ok(await C.get('OWNER',route+'/grade')).state,'NONE');
   assert.equal(H.ok(await C.get('OWNER',route+'/grade-versions')).frontier.currentVersion,'0');
   await H.expect(C.get('OWNER','/api/v1/delivery/prices/quote'),404);
-  assert.equal(H.ok(await C.get('OWNER','/api/v1/core/features/delivery.prices')).registryStatus,'NOT_IMPLEMENTED');
+  const currentPrices=H.ok(await C.get('OWNER','/api/v1/core/features/delivery.prices'));
+  assert.equal(currentPrices.registryStatus,'IMPLEMENTED');assert.equal(currentPrices.state,'DISABLED');
+  assert.equal(currentPrices.configVersion,'0');assert.equal(currentPrices.canEnable,true);assert.equal(currentPrices.explicitConfiguration,false);
  });
  await t.test('[示例] dictionary pending creates no actual grade; independent current Owner approval, replay no second event',async()=>{
   const key=u(),b=create('EX_A');req1=H.ok(await C.post('OWNER',BASE+'/requests',b,key));
@@ -399,6 +401,7 @@ export async function runGradeUpgrade(t,fixture,createFixture){
   assert.equal(H.ok(await C.get('WAREHOUSE',root+'/inventory-layers')).total,'1');
   const features=H.ok(await C.get('OWNER','/api/v1/core/features')).items.filter(x=>x.registryStatus==='NOT_IMPLEMENTED');
   assert.equal(features.length,27);assert(features.every(x=>x.state==='DISABLED'&&x.canEnable===false));
+  assert.equal(H.ok(await C.get('OWNER','/api/v1/core/features/delivery.prices')).registryStatus,'NOT_IMPLEMENTED');
   assert.deepEqual(await snapshot(db,retained),before);
  });
  await t.test('[示例] actual 15 V3 byte restore includes prior D2 original title and reports; 14/15 mismatch rejected',async()=>{

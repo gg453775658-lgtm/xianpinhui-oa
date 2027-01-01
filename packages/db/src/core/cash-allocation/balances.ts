@@ -5,6 +5,7 @@ import {cashBalance, type CashDirection} from '@xph/domain';
 import {type Transaction} from '../../connection.js';
 import {sql} from '../../sql.js';
 import {d2fail,d2id,d2n,d2text} from '../compliance-rule.js';
+import {boundIds} from '../reservation-ledger.js';
 export type Scope={orgId:string;projectId:string};
 export type ItemKind='AR'|'AP';
 export type ItemRef={kind:ItemKind;id:string};
@@ -33,6 +34,24 @@ export async function netCashAllocated(tx:Transaction,w:Scope,kind:ItemKind,item
  const rows=await tx.query(sql`SELECT l.amount_cents,h.kind,e.posted_at FROM cash_allocation_post_line l JOIN cash_allocation_posting h ON h.request_id=l.request_id AND h.org_id=l.org_id AND h.project_id=l.project_id JOIN posting_event e ON e.id=h.posting_id AND e.org_id=h.org_id AND e.project_id=h.project_id WHERE l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.item_kind=${kind} AND l.item_id=${itemId}`);
  let amount=0n;for(const row of rows){const n=d2n(row,'amount_cents');if(nowMs!==undefined&&postedMs(row.posted_at)>nowMs)d2fail(409);if(n<=0n||row.kind!=='ALLOCATE'&&row.kind!=='REVERSE')d2fail(503);amount+=row.kind==='ALLOCATE'?n:-n;}
  if(amount<0n)d2fail(503);return amount;
+}
+/** Authorized current read page only. Preserve the scalar posting facts and clock/amount checks. */
+export async function netCashAllocatedForItems(tx:Transaction,w:Scope,kind:ItemKind,ids:readonly string[],nowMs:bigint):Promise<Map<string,bigint>>{
+ if(!ids.length)return new Map();
+ if(!await hasCashSchema(tx)||ids.length>200||new Set(ids).size!==ids.length)d2fail(503);
+ const sums=new Map<string,bigint>(ids.map(id=>[d2id(id),0n]));
+ const rows=await tx.query(boundIds(sql`SELECT l.item_id,l.amount_cents,h.kind,e.posted_at FROM cash_allocation_post_line l
+  JOIN cash_allocation_posting h ON h.request_id=l.request_id AND h.org_id=l.org_id AND h.project_id=l.project_id
+  JOIN posting_event e ON e.id=h.posting_id AND e.org_id=h.org_id AND e.project_id=h.project_id
+  WHERE l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.item_kind=${kind} AND l.item_id IN (/*BOUND_IDS*/)`,ids));
+ for(const row of rows){
+  const id=d2id(row.item_id),prior=sums.get(id),n=d2n(row,'amount_cents');
+  if(postedMs(row.posted_at)>nowMs)d2fail(409);
+  if(prior===undefined||n<=0n||(row.kind!=='ALLOCATE'&&row.kind!=='REVERSE'))d2fail(503);
+  sums.set(id,prior+(row.kind==='ALLOCATE'?n:-n));
+ }
+ for(const value of sums.values())if(value<0n)d2fail(503);
+ return sums;
 }
 export async function openItemFacts(tx:Transaction,w:Scope,kind:ItemKind,id:string,nowMs?:bigint):Promise<OpenItemFacts>{
  const base=await actualOpenItem(tx,w,kind,id);let adjustments=0n;

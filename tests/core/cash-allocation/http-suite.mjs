@@ -4,6 +4,7 @@ import {outcomeFixture} from '../rejected-return-suite.mjs';
 import {reservationStockFixture as stock} from '../reservation-suite.mjs';
 import {featureFixtureHelpers as H} from '../purchase-order-suite.mjs';
 import {roles22} from '../reservation-permissions.mjs';
+import {netCashAllocated,netCashAllocatedForItems} from '../../../packages/db/dist/core/cash-allocation/balances.js';
 import {AuthSessions,ACTION_CODES,definition,sql,buildEvidenceManifest,restoreEvidenceFixture} from '../../../packages/db/dist/index.js';
 const confirm='ISOLATED_TEST_ONLY',records='/api/v1/core/cash-records';
 export async function cashHttp(t,fixture){
@@ -30,6 +31,24 @@ export async function cashHttp(t,fixture){
  const apRead=id=>C.get('FINANCE',base+'/payables/'+id).then(H.ok).then(x=>x.item??x);
  const partRead=id=>C.get('FINANCE',partPath+'/'+id).then(H.ok).then(x=>x.item);
  let ar,ap,day,first,second,firstAllocation,pay,payAllocation;
+ await t.test('[示例] actual finance registration counterparties available before AR/AP, ordinary purpose and project scope',async()=>{
+  const before=await db.read(sql`SELECT (SELECT COUNT(*) FROM receivable_open_item) AS ar,(SELECT COUNT(*) FROM open_item WHERE direction='AP') AS ap`);
+  assert.deepEqual([String(before[0].ar),String(before[0].ap)],['0','0']);
+  for(const purpose of ['CASH_REGISTRATION','INVOICE_REGISTRATION']){
+   const path=base+'/finance-counterparties?purpose='+purpose;
+   const customers=H.ok(await C.get('BUYER2',path+'&partyKind=CUSTOMER','MINI'));
+   assert.equal(customers.nextAfter,null);assert.deepEqual(customers.items.map(r=>r.id),[customer]);
+   const suppliers=H.ok(await C.get('FINANCE',path+'&partyKind=SUPPLIER&limit=1'));
+   assert.equal(suppliers.items.length,1);assert.equal(suppliers.nextAfter,suppliers.items[0].id);
+   const rest=H.ok(await C.get('FINANCE',path+'&partyKind=SUPPLIER&limit=25&after='+suppliers.nextAfter));
+   assert.equal(rest.nextAfter,null);
+   const actual=[...suppliers.items,...rest.items];assert.deepEqual(actual.map(r=>r.id).sort(),[p.supplier.s1,p.supplier.s2].sort());
+   for(const r of [...customers.items,...actual]){assert.deepEqual(Object.keys(r).sort(),['id','name','code','status']);assert.equal(r.status,'ACTIVE');}
+   await H.expect(C.get('OWNER',path+'&partyKind=CUSTOMER'),404);
+   await H.expect(C.get('ONLY_PROJECT','/api/v1/core/projects/'+p.project.p2+'/finance-counterparties?purpose='+purpose+'&partyKind=SUPPLIER'),404);
+  }
+  assert.deepEqual(await db.read(sql`SELECT (SELECT COUNT(*) FROM receivable_open_item) AS ar,(SELECT COUNT(*) FROM open_item WHERE direction='AP') AS ap`),before);
+ });
  await t.test('[示例] genuine signed AR6000 and actual GR AP5500 from existing business service',async()=>{
   await stock(C,ep,p,m,'CB3-AP',11000,10,'50000');await stock(C,ep,p,m,'CB3-TAIL',1000,20,'20000');
   const d=await x.send(await x.hold(await x.sale(12000),12000),12000),s=await x.src(d),q=await x.sign(d,x.signBody(s,s.allocations.map(a=>[a,a.dispatchedBaseQtyE3])));await x.approveSign(q);ar=(await x.signPost(q,s)).receivableId;day=s.dispatchBusinessDay;
@@ -58,6 +77,18 @@ export async function cashHttp(t,fixture){
   const q=H.ok(await C.post('BUYER2',alloc+'/'+payAllocation.id+'/reversals',{proofReference:proof(),actualDate:day,lines:[{originalLineId:payAllocation.lines[0].id,amountCents:'1000'}]}));
   await approve(alloc,q);await post(alloc,q);
   assert.deepEqual([(await apRead(ap)).outstandingCents,(await partRead(pay.id)).remainingCents],['3000','3000']);
+  // Both current list projections reconcile to the existing scalar read on actual sealed receipts.
+  for(const [kind,path,field] of [['AR','receivables','cashAllocatedCents'],['AP','payables','paidCents']]){
+   const rows=H.ok(await C.get('FINANCE',base+'/'+path+'?limit=200')).items,ids=rows.map(r=>r.id),scope={orgId:p.org,projectId:pid},now=BigInt(Date.now());
+   assert.ok(ids.length>0);
+   await db.transaction(async tx=>{
+    const batch=await netCashAllocatedForItems(tx,scope,kind,ids,now);
+    for(const r of rows){const exact=await netCashAllocated(tx,scope,kind,r.id,now);assert.equal(batch.get(r.id),exact);assert.equal(r[field],exact.toString());}
+    if(kind==='AP'){assert.ok(ids.length>=2);assert.ok([...batch.values()].some(v=>v===0n));assert.equal(batch.get(ap),2500n);}
+   });
+  }
+  assert.deepEqual(H.ok(await C.get('BUYER2','/api/v1/core/projects/'+p.project.p2+'/receivables')).items,[]);
+  assert.deepEqual(H.ok(await C.get('BUYER2','/api/v1/core/projects/'+p.project.p2+'/payables')).items,[]);
  });
  await t.test('[示例] normal registration correction only after its allocations are reversed',async()=>{
   const no=await C.post('BUYER2',records+'/'+first.recordId+'/corrections',{proofReference:proof(),actualDate:day});assert.equal(no.status,409);

@@ -6,6 +6,7 @@ import {rowAmount,i23Directions,i23PaperKinds,i23ItemKinds,i23MatchKinds,i23Oper
 import {invoiceItem,type Scope,type ItemRef,type InvoiceFinanceSources,type ItemLock} from './finance.js';
 
 import {requireInvoiceSchema} from './schema.js';
+import {boundIds} from '../reservation-ledger.js';
 export {hasInvoiceSchema,requireInvoiceSchema,INVOICE_MIGRATION} from './schema.js';
 export interface Event {version:bigint;actor:string;op:Operation;ms:bigint;day:string;trace:string;reason:Reason|null}
 function event(r:Row):Event{return {version:d2n(r,'version'),actor:d2id(r.actor_id),op:d2enum(r.operation,i23Operations),ms:d2n(r,'occurred_ms'),day:d2text(r.business_day),trace:d2id(r.trace),reason:r.reason===null?null:d2enum(r.reason,i23Reasons)};}
@@ -52,6 +53,27 @@ async function netMatching(tx:Transaction,base:SqlStatement){
 }
 export async function matchedForItem(tx:Transaction,w:Scope,ref:ItemRef){
  return netMatching(tx,ref.kind==='AR'?sql`l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.ar_id=${ref.id}`:sql`l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.ap_id=${ref.id}`);
+}
+/** Authorized read page only. Same sealed forward/reversal facts; no SQL SUM or intermediate int64 limit. */
+export async function matchedForItems(tx:Transaction,w:Scope,kind:ItemKind,ids:readonly string[]):Promise<Map<string,InvoiceAmount>>{
+ if(!ids.length)return new Map();
+ await requireInvoiceSchema(tx);
+ if(ids.length>200||new Set(ids).size!==ids.length)d2fail(503);
+ const amounts=new Map(ids.map(id=>[d2id(id),{g:0n,n:0n,t:0n}]));
+ const byAr=kind==='AR',column=byAr?'ar_id':'ap_id';
+ const base=byAr?sql`l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.ar_id IN (/*BOUND_IDS*/)`:
+  sql`l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.ap_id IN (/*BOUND_IDS*/)`;
+ const select=(table:'invoice_match_post_line'|'invoice_match_reversal')=>{
+  // Table and typed item column are fixed internal choices, never request text.
+  const head='SELECT l.'+column+' AS item_id,l.gross_cents,l.net_cents,l.tax_cents FROM '+table+' b JOIN invoice_match_posting p ON p.request_id=b.request_id JOIN invoice_match_line l ON l.id=b.line_id WHERE ';
+  return boundIds({sqlite:head+base.sqlite,postgres:head+base.postgres,values:base.values},ids);
+ };
+ const forward=await tx.query(select('invoice_match_post_line')),back=await tx.query(select('invoice_match_reversal'));
+ for(const [rows,sign] of [[forward,1n],[back,-1n]] as const)for(const r of rows){
+  const id=d2id(r.item_id),v=amounts.get(id),a=rowAmount(r);if(!v)d2fail(503);
+  v.g+=sign*a.grossCents;v.n+=sign*a.netCents;v.t+=sign*a.taxCents;
+ }
+ return new Map([...amounts].map(([id,v])=>{try{return [id,invoiceAmount(v.g,v.n,v.t,true)] as const;}catch{d2fail(503);}}));
 }
 export async function activeInvoiceMatched(tx:Transaction,w:Scope,kind:ItemKind,itemId:string):Promise<bigint>{
  await requireInvoiceSchema(tx);return (await matchedForItem(tx,w,{kind,id:itemId})).grossCents;
