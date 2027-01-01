@@ -3,7 +3,7 @@ export const ROLE_CODES = Object.freeze(["OWNER","FINANCE","ADMIN","WAREHOUSE","
 export type RoleCode = typeof ROLE_CODES[number];
 type Scope = 'ORG' | 'PROJECT' | 'PROJECT_WAREHOUSE';
 type Separation = 'NONE' | 'REVIEW' | 'POST';
-type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD' | 'FEATURE_CONFIG' | 'COMPLIANCE_RULE' | 'RECEIPT_DISPOSITION' | 'GRADE_CATALOG' | 'GRADE_ASSIGNMENT' | 'SHELF_POLICY' | 'RESERVATION';
+type Profile = 'NONE' | 'STAFF' | 'AUDIT' | 'SUPPLIER' | 'PURCHASE' | 'PAYABLE_PROGRESS' | 'RECEIPT' | 'INVENTORY' | 'SALES' | 'DELIVERY' | 'RECEIVABLE' | 'PAYABLE' | 'INVOICE' | 'LEDGER' | 'MASTER_PROJECT' | 'MASTER_CUSTOMER' | 'MASTER_PROJECT_ADMIN' | 'MASTER_CUSTOMER_ADMIN' | 'MASTER_SKU' | 'MASTER_SKU_ADMIN' | 'MASTER_PARTY_ADMIN' | 'MASTER_WAREHOUSE' | 'MASTER_WAREHOUSE_ADMIN' | 'EVIDENCE_ATTACHMENT' | 'EVIDENCE_RECORD' | 'FEATURE_CONFIG' | 'COMPLIANCE_RULE' | 'RECEIPT_DISPOSITION' | 'GRADE_CATALOG' | 'GRADE_ASSIGNMENT' | 'SHELF_POLICY' | 'RESERVATION' | 'STOCK_DISPATCH';
 type ActionDefinition = Readonly<{
   scope: Scope; roles: readonly RoleCode[]; separation: Separation; own: boolean; profile: Profile;
 }>;
@@ -61,6 +61,7 @@ const catalog = {
   'receipt.disposition.finance.review': {scope:'PROJECT_WAREHOUSE',roles:["FINANCE"],separation:'REVIEW',own:false,profile:'NONE'},
   'inventory.read': { scope: 'PROJECT_WAREHOUSE', roles: ["OWNER","FINANCE","WAREHOUSE"], separation: 'NONE', own: false, profile: 'INVENTORY' },
   'stock.release': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'POST', own: false, profile: 'NONE' },
+  'stock.dispatch.read': {scope:'PROJECT_WAREHOUSE',roles:['OWNER','FINANCE','WAREHOUSE','SALESPERSON'],separation:'NONE',own:false,profile:'STOCK_DISPATCH'},
   'stock.dispatch': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'POST', own: false, profile: 'NONE' },
   'stock.transfer': { scope: 'PROJECT_WAREHOUSE', roles: ["WAREHOUSE"], separation: 'POST', own: false, profile: 'NONE' },
   'sales.read': { scope: 'PROJECT', roles: ["OWNER","FINANCE","SALESPERSON"], separation: 'NONE', own: false, profile: 'SALES' },

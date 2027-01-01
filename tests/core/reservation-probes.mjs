@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {Buffer} from 'node:buffer';
 import {randomUUID as u} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {sql} from '../../packages/db/dist/index.js';
@@ -25,22 +26,29 @@ export async function lockAt200(db,C,p,normal,h){
  assert.equal(item.status,'HELD');assert.equal(item.allocations.length,200);assert.deepEqual(item.allocations.map(a=>a.layerId),normal.allocations.map(a=>a.layerId));assert.equal(item.allocations.at(-1).layerId,h.layerId);
  const lots=new Map((await db.read(sql`SELECT id,lot_id FROM cost_layer WHERE org_id=${p.org} AND sku_id=${sku}`)).map(r=>[r.id,r.lot_id]));
  assert.deepEqual(item.allocations.map(a=>[a.position,a.lotId,a.baseQtyE3]),item.allocations.map((a,i)=>[i+1,lots.get(a.layerId),'1000']));assert.equal(item.allocations.reduce((s,a)=>s+BigInt(a.baseQtyE3),0n),200000n);
- H.ok(await C.post('WAREHOUSE',url+'/'+first.id+'/release',{expectedVersion:'2',reason:'REPLAN'}));assert.deepEqual(await rows(db,finance),unchanged);return {url,b};
+ H.ok(await C.post('WAREHOUSE',url+'/'+first.id+'/release',{expectedVersion:'2',reason:'REPLAN'}));assert.deepEqual(await rows(db,finance),unchanged);
+ const separate=await sale(C,p,c,1,sku,p.unit.kg2,'200000','SO-MAN-2026-000039');const saved=H.ok(await C.post('SALESPERSON',url,body(separate,0,'200000')));H.ok(await C.post('WAREHOUSE',url+'/'+saved.id+'/confirm',{expectedVersion:'1'}));const picked=H.ok(await C.get('WAREHOUSE',base(p)+'/dispatch-sources/'+saved.id)).item.allocations;assert.equal(picked.length,200);
+ return {url,b,saved,picked};
 }
 export async function lockAt201(db,C,p,x){
  const keep=await rows(db,[...finance,'stock_reservation_guard','stock_reservation_allocation']),r=H.ok(await C.post('SALESPERSON',x.url,x.b));await H.expect(C.post('WAREHOUSE',x.url+'/'+r.id+'/confirm',{expectedVersion:'1'},u(),'MINI'),409);
  const item=H.ok(await C.get('WAREHOUSE',x.url+'/'+r.id)).item;assert.equal(item.status,'PENDING');assert.deepEqual(item.allocations,[]);assert.equal((await db.read(sql`SELECT version FROM stock_reservation_event WHERE reservation_id=${r.id} AND operation='CONFIRMED'`)).length,0);
  assert.deepEqual(await rows(db,[...finance,'stock_reservation_guard','stock_reservation_allocation']),keep);assert.equal(H.ok(await C.post('SALESPERSON',x.url+'/'+r.id+'/cancel',{expectedVersion:'1',reason:'REPLAN'})).status,'CANCELLED');
+ const picks=x.picked.map(({position,layerId,lotId,confirmedBaseQtyE3:baseQtyE3})=>({position,layerId,lotId,baseQtyE3}));const cmd={expectedReservationVersion:'2',expectedDispatchVersion:'0',requestedBaseQtyE3:'200000',pickedAllocations:picks};
+ assert(Buffer.byteLength(JSON.stringify(cmd))>16*1024&&Buffer.byteLength(JSON.stringify(cmd))<64*1024);
+ const dispatched=H.ok(await C.post('DUAL',x.url+'/'+x.saved.id+'/dispatch',cmd));
+ const sent=H.ok(await C.get('WAREHOUSE',base(p)+'/dispatches/'+dispatched.dispatchId)).item;
+ assert.equal(sent.dispatchedBaseQtyE3,'200000');assert.deepEqual(sent.allocations.map(({position,layerId,lotId,baseQtyE3})=>({position,layerId,lotId,baseQtyE3})),picks);assert.equal(new Set(sent.allocations.map(a=>a.transitLineId)).size,200);
 }
 /** Real HTTP calls and real same-transaction SQL; instrumentation delegates to
  * the actual driver and counts calls/result records, never supplies synthetic rows. */
 export async function measure(db,work,{store,mayWrite=false}={}){
  const orig=db.transaction,proto=store&&Object.getPrototypeOf(store),read=proto?.readVerified,start=performance.now();
- const m={transactions:0,queries:0,writes:0,returned:0,frozenHeads:0,policySeals:0,originals:0,originalsInTx:0};let depth=0;
+ const m={transactions:0,queries:0,writes:0,returned:0,frozenHeads:0,policySeals:0,ledgerBuilds:0,originals:0,originalsInTx:0};let depth=0;
  try{
   db.transaction=function(fn){m.transactions++;return orig.call(this,async tx=>{
    const query=tx.query,execute=tx.execute;depth++;
-   tx.query=async function(st){m.queries++;if(st.sqlite.includes('SELECT id,request_id,customer_id,sku_id,result_version,operation'))m.frozenHeads++;if(st.sqlite.includes('FROM stock_reservation_policy_request p LEFT JOIN stock_reservation_policy_decision d'))m.policySeals++;const data=await query.call(this,st);m.returned+=data.length;return data;};
+   tx.query=async function(st){m.queries++;if(st.sqlite.includes('SELECT r.id,r.sku_id,r.sale_id,r.sale_approval_version'))m.ledgerBuilds++;if(st.sqlite.includes('SELECT id,request_id,customer_id,sku_id,result_version,operation'))m.frozenHeads++;if(st.sqlite.includes('FROM stock_reservation_policy_request p LEFT JOIN stock_reservation_policy_decision d'))m.policySeals++;const data=await query.call(this,st);m.returned+=data.length;return data;};
    tx.execute=async function(st){m.writes++;return execute.call(this,st);};
    try{return await fn(tx);}finally{depth--;}
   });};

@@ -21,7 +21,7 @@ async function names16(db){
  const rows=await db.read({sqlite:"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",postgres:"SELECT table_name AS name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name",values:[]});
  return rows.map(x=>x.name).filter(x=>!['app_user','permission','role_permission','_prisma_migrations'].includes(x));
 }
-async function stock(C,ep,p,m,tag,qty,days,price,quarantine=false){
+export async function reservationStockFixture(C,ep,p,m,tag,qty,days,price,quarantine=false){
  const pid=p.project.p1,w=p.warehouse.w1,root='/api/v1/core/projects/'+pid+'/warehouses/'+w;
  const path=H.base(pid),b=H.po(p,{warehouseId:w,lines:[{skuId:p.sku.k1,unitId:p.unit.kg1,expectedUnitVersion:'1',qtyE3:String(qty),purchasePriceE4:price,taxRateBps:'0',expectedManufacturerId:p.manufacturer.m1}]});
  const po=H.receive(await C.post('PURCHASER',path,b),1,1,'CREATED','DRAFT');
@@ -46,7 +46,7 @@ export async function runReservations(t,fixture,create){
   });await H.credentials(db,p,roles);await H.seedPosting(db,p);
   svc=AuthSessions.fixture(db,CONFIRM,rate,authClock);ep=await H.endpoint(svc,store);await D.login(ep,p,tokens,roles);C=D.clients(ep,tokens);await H.expect(C.get('OWNER',requests),404);
   await D.approvePolicy(C,p);const supplier=await D.evidence(C,ep,p,'SUPPLIER_BUSINESS_LICENSE'),factory=await D.evidence(C,ep,p,'MANUFACTURER_SC_LICENSE'),m={refs:[supplier.ref,factory.ref],title:await D.upload(C,ep,p)};
-  A=await stock(C,ep,p,m,'早',10000,10,'20000');B=await stock(C,ep,p,m,'晚',10000,20,'30000');Q=await stock(C,ep,p,m,'隔离',5000,15,'10000',true);
+  A=await reservationStockFixture(C,ep,p,m,'早',10000,10,'20000');B=await reservationStockFixture(C,ep,p,m,'晚',10000,20,'30000');Q=await reservationStockFixture(C,ep,p,m,'隔离',5000,15,'10000',true);
   assert.equal(A.bucket,'QUALIFIED');assert.equal(Q.bucket,'QUARANTINE');
   const sales=pf+'/sales-orders';SO=H.ok(await C.post('SALESPERSON',sales,{customerId:c,basisReference:'SO-MAN-2026-000001',plannedWarehouseId:w,plannedDeliveryDate:D.day(5),lines:[{skuId:sku,unitId:p.unit.kg1,expectedUnitVersion:'1',qtyE3:'12000',salesPriceE4:'50000',taxRateBps:'0'}]}));
   H.ok(await C.post('SALESPERSON',sales+'/'+SO.id+'/submit',{expectedVersion:'1'}));H.ok(await C.post('OWNER',sales+'/'+SO.id+'/approve',{expectedVersion:'2'}));line=H.ok(await C.get('OWNER',sales+'/'+SO.id)).lines[0].lineId;
@@ -162,7 +162,7 @@ export async function runReservations(t,fixture,create){
   assert.deepEqual(await snapshot(db,Object.keys(frozen)),frozen);assert.deepEqual(await snapshot(db),books);
  });
  await t.test('[示例] populated 17↔17 real original evidence restore, both wrong schema directions rejected',async()=>{
-  const references=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(references.titleProofBindings.length,3);const target=await create();let e;
+  const references=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(references.titleProofBindings.length,3);const target=await create({throughStockReservation:true});let e;
   try{
    await H.seed(target.db,p);await H.credentials(target.db,p,['OWNER','DUAL','WAREHOUSE','PURCHASER']);await D.cloneEvidenceReferences(db,target.db);
    e=await H.endpoint(AuthSessions.fixture(target.db,CONFIRM,randomBytes(32)),target.evidenceStore);const tks={};await D.login(e,p,tks,['OWNER','DUAL','WAREHOUSE','PURCHASER']);const T=D.clients(e,tks);await D.approvePolicy(T,p);
@@ -186,5 +186,14 @@ export async function runReservations(t,fixture,create){
   assert.equal(H.ok(await C.get('WAREHOUSE',res+'/'+locked.id)).item.status,'EXPIRED');for(const ch of ['MINI','WEB']){const m=await measure(db,()=>C.post('WAREHOUSE',path,v,confirmKey,ch),{store});assertReplay(m,confirmedReceipt);}
   await db.transaction(tx=>tx.execute(sql`DELETE FROM warehouse_member WHERE org_id=${p.org} AND user_id=${p.user.WAREHOUSE} AND role_code='WAREHOUSE' AND warehouse_id=${w}`));
   await H.expect(C.post('WAREHOUSE',path,v,confirmKey),401);authOffset+=6*60000;await D.login(ep,p,tokens,['WAREHOUSE']);await H.expect(C.post('WAREHOUSE',path,v,confirmKey,'MINI'),404);assert.deepEqual(await snapshot(db,tab),keep);
+ });
+ await t.test('[示例] upgraded 018 keeps original multi-customer/two-SKU bounded read budget for all 203 genuine reservation records',async()=>{
+  await fixture.migrate({});authOffset+=6*60000;await D.login(ep,p,tokens,['WAREHOUSE']);
+  const prefix=pf+'/warehouses/'+p.warehouse.w2;
+  for(const [path,key] of [['/reservations','id'],['/reservation-sources','saleLineId']]){
+   const metrics={};for(const limit of [1,50,200]){const result=await measure(db,()=>C.get('WAREHOUSE',prefix+path+'?limit='+limit,'MINI'));const v=H.ok(result.response);assert.equal(v.total,'203');assert.equal(v.items.length,limit);assert.equal(result.metrics.writes,0);assert(result.metrics.queries<=40);metrics[limit]=result.metrics;
+    if(limit===200){const rest=H.ok(await C.get('WAREHOUSE',prefix+path+'?limit=200&after='+v.items.at(-1)[key]));const all=[...v.items,...rest.items];assert.equal(new Set(all.map(x=>x[key])).size,203);assert.equal(new Set(all.map(x=>x.skuId)).size,2);}}
+   assert(metrics[200].queries<=metrics[1].queries+8);t.diagnostic('[示例] '+db.dialect+' upgraded-018 '+path+' '+stable(metrics));
+  }
  });
 }

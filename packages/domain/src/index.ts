@@ -47,3 +47,5 @@ export {ArrivalPlanningError,ARRIVAL_REJECTION_REASONS,ARRIVAL_REVIEW_RETURN_REA
 export {allocateGoodsReceipt,GoodsAllocationError,type GoodsAllocationInput,type GoodsCostBasis} from './core/goods-receipt-allocation.js';
 
 export {planFefoCandidate,FefoCandidateError,FEFO_MAX_LAYERS,type FefoCandidateScope,type FefoCandidateLayer,type FefoCandidateResult} from './core/fefo-candidate.js';
+
+export {dispatchLayerCost,dispatchPrefix,type ReservedPick,type DispatchPick} from './core/stock-dispatch.js';

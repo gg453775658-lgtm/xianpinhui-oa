@@ -32,7 +32,7 @@ function currentLines(w:W){return sql`SELECT l.line_id AS id FROM sales_order s 
  JOIN sales_order_revision_line l ON l.org_id=v.org_id AND l.project_id=v.project_id AND l.header_id=v.header_id AND l.content_version=v.content_version
  WHERE s.org_id=${w.orgId} AND s.project_id=${w.projectId} AND v.warehouse_id=${w.warehouseId}`;}
 async function knownCurrentLine(tx:Transaction,w:W,line:string){const x=currentLines(w);return (await tx.query({sqlite:'SELECT id FROM ('+x.sqlite+') a WHERE id=?',postgres:'SELECT id FROM ('+x.postgres+') a WHERE id=$4',values:[...x.values,line]})).length>0;}
-async function sources(tx:Transaction,w:W,ids:readonly string[],now:TrustedD2Moment,single=false){
+export async function sources(tx:Transaction,w:W,ids:readonly string[],now:TrustedD2Moment,single=false){
  if(!ids.length)return [];const rows=await tx.query(boundIds(sql`SELECT h.id AS sale_id,h.maker_id,h.approver_id,h.version AS approval_version,e.operation,e.after_state,e.content_version,e.occurred_ms,e.actor_id,cmd.request_hash,dl.id AS stable_line,dl.line_no AS stable_no,l.line_no AS actual_no,base.id AS actual_base,sk.base_unit_id AS sku_base,sk.base_version AS sku_base_v,bu.numerator AS base_n,bu.denominator AS base_d,bu.effective_from AS base_from,v.warehouse_id,v.customer_id,v.planned_delivery_date,l.line_id,l.sku_id,l.base_unit_id,l.base_unit_version,l.base_qty_e3,l.qty_e3,l.unit_id,l.unit_version,l.numerator,l.denominator,u.numerator AS old_num,u.denominator AS old_denom,u.effective_from AS old_from,l.unit_effective_from,
   wh.status AS w_status,pw.status AS pw_status,wh.valid_from AS w_from,pw.valid_from AS pw_from,wh.valid_until_exclusive AS w_end,pw.valid_until_exclusive AS pw_end,wh.version AS wh_v,pw.version AS pw_v,CASE WHEN EXISTS(SELECT 1 FROM warehouse_master_audit_event wa WHERE wa.org_id=v.org_id AND wa.warehouse_id=v.warehouse_id AND wa.occurred_ms>${now.ms} AND ((wa.project_id IS NULL AND wa.after_version=wh.version) OR (wa.project_id=v.project_id AND wa.after_version=pw.version))) THEN 1 ELSE 0 END AS future_warehouse
  FROM sales_order s JOIN doc_header h ON h.org_id=s.org_id AND h.project_id=s.project_id AND h.id=s.id AND h.doc_type='SALES_ORDER' AND h.status='APPROVED' AND h.maker_id=s.maker_id
@@ -56,10 +56,11 @@ async function sources(tx:Transaction,w:W,ids:readonly string[],now:TrustedD2Mom
  return {r,skuId,customerId,date,policy,current};});
 }
 async function source(tx:Transaction,w:W,line:string,now:TrustedD2Moment){return (await sources(tx,w,[line],now,true))[0]!;}
-async function receipts(tx:Transaction,w:W,ids:readonly string[],single=false){
- if(!ids.length)return [];const rows=await tx.query(boundIds(sql`SELECT r.*,e.version,e.operation,e.reason,e.occurred_ms,h.expires_ms,h.occurred_ms AS confirmed_ms,dh.maker_id,dh.approver_id,sl.base_qty_e3 AS approved_qty FROM stock_reservation_request r
+export async function receipts(tx:Transaction,w:W,ids:readonly string[],single=false){
+ if(!ids.length)return [];const rows=await tx.query(boundIds(sql`SELECT r.*,e.version,e.operation,e.reason,e.occurred_ms,h.expires_ms,h.occurred_ms AS confirmed_ms,dh.maker_id,dh.approver_id,sl.base_qty_e3 AS approved_qty,sv.planned_delivery_date FROM stock_reservation_request r
  LEFT JOIN stock_reservation_event e ON e.reservation_id=r.id AND e.version=(SELECT MAX(f.version) FROM stock_reservation_event f WHERE f.reservation_id=r.id)
  LEFT JOIN stock_reservation_event h ON h.reservation_id=r.id AND h.operation='CONFIRMED' LEFT JOIN doc_header dh ON dh.id=r.sale_id AND dh.project_id=r.project_id AND dh.org_id=r.org_id
+ LEFT JOIN sales_order_revision sv ON sv.org_id=r.org_id AND sv.project_id=r.project_id AND sv.header_id=r.sale_id AND sv.content_version=r.sale_content_version
  LEFT JOIN sales_order_revision_line sl ON sl.org_id=r.org_id AND sl.project_id=r.project_id AND sl.header_id=r.sale_id AND sl.content_version=r.sale_content_version AND sl.line_id=r.sale_line_id
  WHERE r.org_id=${w.orgId} AND r.project_id=${w.projectId} AND r.warehouse_id=${w.warehouseId} AND r.id IN (/*BOUND_IDS*/)`,ids));const found=new Map(rows.map(r=>[String(r.id),r]));if(found.size!==rows.length)d2fail(503);return ids.map(id=>{const r=found.get(id);if(!r)d2fail(single?404:503);if(r.approved_qty==null||!r.operation||!r.maker_id||!r.approver_id||!Object.hasOwn(STATUS,String(r.operation)))d2fail(503);return r;});
 }
@@ -67,7 +68,7 @@ async function get(tx:Transaction,w:W,id:string){return (await receipts(tx,w,[id
 function canRead(g:AccessGrant,s:AuthenticatedSubject,r:Row){return g.roles.some(x=>x!=='SALESPERSON')||r.requester_id===s.userId;}
 // This projection and the independent full-scope journal must identify the
 // very same original request and source; verified reference data is not a cache.
-function matchedReceipt(r:Row,v:VerifiedReservation|undefined):VerifiedReservation{
+export function matchedReceipt(r:Row,v:VerifiedReservation|undefined):VerifiedReservation{
  try{
   if(!v)d2fail(503);const a=v.source;
   if(v.id!==r.id||v.line!==r.sale_line_id||v.qty!==n(r,'requested_qty_e3')
@@ -114,12 +115,12 @@ async function checkConfirm(tx:Transaction,w:W,r:Row,now:TrustedD2Moment){
  const requester=await loadEnabledSubject(tx,w.orgId,d2id(r.requester_id));if(!requester)d2fail(422);await gate(tx,requester,w,'request');
  const src=await source(tx,w,d2id(r.sale_line_id),now),p=src.policy.row;if(!src.current||!p||p.decision_id!==r.policy_decision_id||src.policy.version!==n(r,'policy_version')||n(r,'created_ms')>now.ms)d2fail(422);
  const qty=n(r,'requested_qty_e3'),stock=await inspectStock(tx,w,{kind:'FEFO',id:src.skuId,requested:qty},now);if(stock.ledgerGeneration===null||stock.ledgerTime>now.ms||!stock.scope.active)d2fail(409);
- const plan=planWholeHold({scope:stock.scope,now,plannedDeliveryDate:src.date,terms:{minimumRemainingDays:Number(p.minimum_remaining_days),maxHoldMinutes:Number(p.max_hold_minutes),validUntilExclusive:String(p.valid_until_exclusive)},requested:qty,approved:n(src.r,'base_qty_e3'),heldOnLine:new Map(stock.heldOnLines).get(d2id(r.sale_line_id))??0n,complete:stock.complete,layers:stock.layers.map(c=>({...stock.scope,layerId:c.layer.id,lotId:c.layer.lotId,stockProjectId:w.projectId,onHand:c.layer.qty,held:c.reserved,historicalBucket:c.layer.bucket,captureDay:c.layer.captureDay,expiryExclusive:c.layer.expiryExclusive,evaluation:c.eligible?'VERIFIED_ELIGIBLE':'NOT_ELIGIBLE',evaluatedDay:now.day}))});
+ const plan=planWholeHold({scope:stock.scope,now,plannedDeliveryDate:src.date,terms:{minimumRemainingDays:Number(p.minimum_remaining_days),maxHoldMinutes:Number(p.max_hold_minutes),validUntilExclusive:String(p.valid_until_exclusive)},requested:qty,approved:n(src.r,'base_qty_e3'),heldOnLine:new Map(stock.heldOnLines).get(d2id(r.sale_line_id))??0n,complete:stock.complete,layers:stock.layers.map(c=>({...stock.scope,layerId:c.layer.id,lotId:c.layer.lotId,stockProjectId:w.projectId,onHand:c.onHand,held:c.reserved,historicalBucket:c.layer.bucket,captureDay:c.layer.captureDay,expiryExclusive:c.layer.expiryExclusive,evaluation:c.eligible?'VERIFIED_ELIGIBLE':'NOT_ELIGIBLE',evaluatedDay:now.day}))});
  return {plan,now,files:stock.files,fingerprint:hashCommand([r,src,stockPlanFingerprint(stock),plan.allocations])};
 }
 /** Total is counted after authorization and scope selection, before cursor;
  * the caller cannot inject identifiers or choose the relation. */
-async function page(tx:Transaction,allowed:SqlStatement,after:string,limit:number){
+export async function page(tx:Transaction,allowed:SqlStatement,after:string,limit:number){
  const count=(await tx.query({sqlite:'SELECT COUNT(*) AS n FROM ('+allowed.sqlite+') a',postgres:'SELECT COUNT(*) AS n FROM ('+allowed.postgres+') a',values:allowed.values}))[0];
  const length=allowed.values.length,rows=await tx.query({sqlite:'SELECT id FROM ('+allowed.sqlite+') a WHERE id>? ORDER BY id LIMIT ?',postgres:'SELECT id FROM ('+allowed.postgres+') a WHERE id>$'+(length+1)+' ORDER BY id LIMIT $'+(length+2),values:[...allowed.values,after,limit]});
  if(!count)d2fail(503);return {total:n(count,'n').toString(),rows};
@@ -150,7 +151,7 @@ export class StockReservations{
     return append(tx,w,s,id,2n,op,null,final.plan.expiresMs,now,key,hash,trace);
    }
    const final=op==='EXPIRED'||op==='RELEASED';if(r.operation!==(final?'CONFIRMED':'REQUESTED')||op==='EXPIRED'&&n(r,'expires_ms')>now.ms)d2fail(409);
-   if(final){const ledger=await heldLedger(tx,{...w,skuId:d2id(r.sku_id)});if(ledger.lastEventMs>now.ms)d2fail(409);}
+   if(final){const ledger=await heldLedger(tx,{...w,skuId:d2id(r.sku_id)});if(ledger.lastEventMs>now.ms||ledger.records.get(id)?.dispatched===n(r,'requested_qty_e3'))d2fail(409);}
    return append(tx,w,s,id,final?3n:2n,op,c.reason,null,now,key,hash,trace);
   });
   try{return await write();}catch(e){if(!isUniqueViolation(e))throw e;return write(e);}
@@ -161,16 +162,16 @@ export class StockReservations{
    const shape=(v:Readonly<Record<string,unknown>>)=>projectAuthorizedRecord(tx,g,{profile:'RESERVATION',...w,...v});
    if(mode==='SOURCES'||mode==='SOURCE'){const list=id?{rows:[{id}],total:'1'}:await page(tx,currentLines(w),after,limit),rows=list.rows;
     const lines=await sources(tx,w,rows.map(x=>d2id(x.id)),now,!!id),ledgers=await heldLedgers(tx,w,lines.map(z=>z.skuId)),items=[];
-    for(const z of lines){const r=z.r,line=d2id(r.line_id),ledger=ledgers.get(z.skuId)!;if(ledger.lastEventMs>now.ms)d2fail(409);const held=ledger.lines.get(line)??0n,approved=n(r,'base_qty_e3'),pol=z.policy;
-     items.push(shape({saleId:r.sale_id,saleLineId:line,saleApprovalVersion:n(r,'approval_version'),saleContentVersion:n(r,'content_version'),skuId:z.skuId,baseUnitId:r.base_unit_id,baseUnitVersion:1n,plannedDeliveryDate:z.date,approvedBaseQtyE3:approved,heldBaseQtyE3:held,remainingBaseQtyE3:unreserved(approved,held),policyState:pol.row?(z.current?'VALID':'REVIEW_REQUIRED'):'UNCONFIGURED',policyVersion:pol.version,minimumRemainingDays:z.current?Number(pol.row?.minimum_remaining_days):null,maxHoldMinutes:z.current?Number(pol.row?.max_hold_minutes):null}));}
+    for(const z of lines){const r=z.r,line=d2id(r.line_id),ledger=ledgers.get(z.skuId)!;if(ledger.lastEventMs>now.ms)d2fail(409);const held=ledger.lines.get(line)??0n,sent=ledger.sentLines.get(line)??0n,approved=n(r,'base_qty_e3'),pol=z.policy;
+     items.push(shape({saleId:r.sale_id,saleLineId:line,saleApprovalVersion:n(r,'approval_version'),saleContentVersion:n(r,'content_version'),skuId:z.skuId,baseUnitId:r.base_unit_id,baseUnitVersion:1n,plannedDeliveryDate:z.date,approvedBaseQtyE3:approved,heldBaseQtyE3:held,dispatchedBaseQtyE3:sent,remainingBaseQtyE3:unreserved(approved,held+sent),policyState:pol.row?(z.current?'VALID':'REVIEW_REQUIRED'):'UNCONFIGURED',policyVersion:pol.version,minimumRemainingDays:z.current?Number(pol.row?.minimum_remaining_days):null,maxHoldMinutes:z.current?Number(pol.row?.max_hold_minutes):null}));}
     return mode==='SOURCE'?{item:items[0]}:{items,total:list.total};
    }
    const list=id?{rows:[{id}],total:'1'}:await page(tx,mine?sql`SELECT id FROM stock_reservation_request WHERE org_id=${w.orgId} AND project_id=${pid} AND warehouse_id=${wid} AND requester_id=${mine}`:sql`SELECT id FROM stock_reservation_request WHERE org_id=${w.orgId} AND project_id=${pid} AND warehouse_id=${wid}`,after,limit),rows=list.rows;
    const docs=await receipts(tx,w,rows.map(x=>d2id(x.id)),!!id);if(docs.some(r=>!canRead(g,s,r)))d2fail(404);
    const ledgers=await heldLedgers(tx,w,docs.map(r=>d2id(r.sku_id))),items=[];
-   for(const r of docs){const rid=d2id(r.id),v=matchedReceipt(r,ledgers.get(d2id(r.sku_id))?.records.get(rid));
-    const status=STATUS[String(r.operation) as Op],expired=status==='HELD'&&now.ms>=n(r,'expires_ms'),allocs=v.allocations;
-    items.push({...shape({id:rid,status,expiredPendingRelease:expired,version:n(r,'version'),reason:r.reason,saleId:r.sale_id,saleLineId:r.sale_line_id,skuId:r.sku_id,baseUnitId:r.base_unit_id,baseUnitVersion:1n,approvedBaseQtyE3:n(r,'approved_qty'),requestedBaseQtyE3:n(r,'requested_qty_e3'),policyVersion:n(r,'policy_version'),requestedAt:stamp(r.created_ms),confirmedAt:stamp(r.confirmed_ms),expiresAt:stamp(r.expires_ms),terminalAt:status!=='HELD'&&status!=='PENDING'?stamp(r.occurred_ms):null}),allocations:allocs.map(a=>shape({layerId:a.layer_id,lotId:a.lot_id,baseQtyE3:n(a,'qty_e3'),position:Number(a.position)}))});}
+   for(const r of docs){const rid=d2id(r.id),book=ledgers.get(d2id(r.sku_id));if(!book)d2fail(503);if(book.dispatchSchema&&book.lastEventMs>now.ms)d2fail(409);const v=matchedReceipt(r,book.records.get(rid));
+    const open=v.last==='CONFIRMED',status=open&&v.dispatched>0n?(v.dispatched===v.sum?'FULLY_DISPATCHED':'PARTIALLY_DISPATCHED'):STATUS[String(r.operation) as Op],expired=open&&v.sum>v.dispatched&&now.ms>=n(r,'expires_ms'),allocs=v.allocations;
+    items.push({...shape({id:rid,status,dispatchVersion:v.dispatchVersion,confirmedBaseQtyE3:v.sum,dispatchedBaseQtyE3:v.dispatched,heldBaseQtyE3:open?v.sum-v.dispatched:0n,releasedBaseQtyE3:v.version===3n?v.sum-v.dispatched:0n,expiredPendingRelease:expired,version:n(r,'version'),reason:r.reason,saleId:r.sale_id,saleLineId:r.sale_line_id,skuId:r.sku_id,baseUnitId:r.base_unit_id,baseUnitVersion:1n,approvedBaseQtyE3:n(r,'approved_qty'),requestedBaseQtyE3:n(r,'requested_qty_e3'),policyVersion:n(r,'policy_version'),requestedAt:stamp(r.created_ms),confirmedAt:stamp(r.confirmed_ms),expiresAt:stamp(r.expires_ms),terminalAt:!open&&status!=='PENDING'?stamp(r.occurred_ms):null}),allocations:allocs.map(a=>shape({layerId:a.layer_id,lotId:a.lot_id,baseQtyE3:n(a,'qty_e3'),position:Number(a.position)}))});}
    return mode==='RESERVATION'?{item:items[0]}:{items,total:list.total};
   });
  }

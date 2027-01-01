@@ -30,4 +30,6 @@ export {CustomerGrades,CustomerGradeError,GRADE_REJECT_REASONS,type GradeOperati
 export {FefoCandidates} from './core/fefo-candidate.js';
 export {SalesOrders,SalesError,SALES_BASIS_PATTERN,SALES_REJECT_REASONS,type SalesOperation,type SalesSession} from "./core/sales-order.js";
 export {ReservationPolicies} from './core/reservation-policy.js';
+export {StockDispatches} from './core/stock-dispatch.js';
+export {StockDispatchReader} from './core/dispatch-read.js';
 export {StockReservations} from './core/stock-reservation.js';

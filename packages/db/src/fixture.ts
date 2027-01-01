@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync,backup } from 'node:sqlite';
 import { Client } from 'pg';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { assertNotProduction, assertPgControlUrl, assertMigrationFixtureUrl, TEST_CONFIRM } from './fixture-guard.js';
-import { Database,retireFixtureDatabase,type Dialect } from './connection.js';
+import { Database,isFixturePrimary,retireFixtureDatabase,type Dialect } from './connection.js';
 import { sql } from './sql.js';
 import { EvidenceFixtureStore,EvidenceError,bindEvidenceFixture } from './core/evidence-storage.js';
 
@@ -17,7 +17,7 @@ const exec = promisify(execFile);
 const localRequire=createRequire(import.meta.url);
 const cli = join(dirname(localRequire.resolve('prisma/package.json')), 'build', 'index.js');
 const dbRoot = fileURLToPath(new URL('..',import.meta.url));
-const MIGRATIONS = ['20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer','20261230000500_core_sku_unit','20261230000600_core_supplier_manufacturer','20261230000700_core_warehouse_master','20261230000800_core_evidence_attachment','20261230000900_core_evidence_register_review','20261230001000_core_purchase_order','20261230001100_core_feature_configuration','20261230001200_core_receipt_arrival','20261230001300_core_receipt_disposition','20261230001400_core_goods_receipt_posting','20261230001500_core_customer_grade','20261230001600_core_manual_sales_order','20261230001700_core_stock_reservation'] as const;
+const MIGRATIONS = ['20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer','20261230000500_core_sku_unit','20261230000600_core_supplier_manufacturer','20261230000700_core_warehouse_master','20261230000800_core_evidence_attachment','20261230000900_core_evidence_register_review','20261230001000_core_purchase_order','20261230001100_core_feature_configuration','20261230001200_core_receipt_arrival','20261230001300_core_receipt_disposition','20261230001400_core_goods_receipt_posting','20261230001500_core_customer_grade','20261230001600_core_manual_sales_order','20261230001700_core_stock_reservation','20261230001800_core_stock_dispatch_transit'] as const;
 const RBAC_MIGRATIONS=MIGRATIONS.slice(0,2);
 const SESSION_MIGRATIONS=MIGRATIONS.slice(0,3);
 const MASTER_MIGRATIONS=MIGRATIONS.slice(0,4);
@@ -33,16 +33,18 @@ const RECEIPT_DISPOSITION_MIGRATIONS=MIGRATIONS.slice(0,13);
 const GOODS_RECEIPT_POSTING_MIGRATIONS=MIGRATIONS.slice(0,14);
 // A fixture opened at 00300 retains the original 00300→00400 default upgrade target.
 // Keep prior throughMaster at 00400→00500 and throughSku at 00500→00600; new throughParty upgrades 00600→00700.
-export interface FixtureOptions { readonly throughRbac?:boolean; readonly throughSession?:boolean; readonly throughMaster?:boolean; readonly throughSku?:boolean; readonly throughParty?:boolean; readonly throughWarehouse?:boolean; readonly throughEvidence?:boolean; readonly throughRegister?:boolean; readonly throughPurchase?:boolean; readonly throughFeatureConfiguration?:boolean; readonly throughReceiptArrival?:boolean; readonly throughReceiptDisposition?:boolean; readonly throughGoodsReceiptPosting?:boolean; readonly throughGrade?:boolean; readonly throughManualSalesOrder?:boolean }
+export interface FixtureOptions { readonly throughRbac?:boolean; readonly throughSession?:boolean; readonly throughMaster?:boolean; readonly throughSku?:boolean; readonly throughParty?:boolean; readonly throughWarehouse?:boolean; readonly throughEvidence?:boolean; readonly throughRegister?:boolean; readonly throughPurchase?:boolean; readonly throughFeatureConfiguration?:boolean; readonly throughReceiptArrival?:boolean; readonly throughReceiptDisposition?:boolean; readonly throughGoodsReceiptPosting?:boolean; readonly throughGrade?:boolean; readonly throughManualSalesOrder?:boolean; readonly throughStockReservation?:boolean }
 function migrationPrefix(options:FixtureOptions):readonly string[] {
-  if([options.throughRbac,options.throughSession,options.throughMaster,options.throughSku,options.throughParty,options.throughWarehouse,options.throughEvidence,options.throughRegister,options.throughPurchase,options.throughFeatureConfiguration,options.throughReceiptArrival,options.throughReceiptDisposition,options.throughGoodsReceiptPosting,options.throughGrade,options.throughManualSalesOrder].filter(Boolean).length>1) throw new Error('Ambiguous migration prefix');
-  return options.throughRbac?RBAC_MIGRATIONS:options.throughSession?SESSION_MIGRATIONS:options.throughMaster?MASTER_MIGRATIONS:options.throughSku?SKU_MIGRATIONS:options.throughParty?PARTY_MIGRATIONS:options.throughWarehouse?WAREHOUSE_MIGRATIONS:options.throughEvidence?EVIDENCE_MIGRATIONS:options.throughRegister?REGISTER_MIGRATIONS:options.throughPurchase?PURCHASE_MIGRATIONS:options.throughFeatureConfiguration?FEATURE_CONFIGURATION_MIGRATIONS:options.throughReceiptArrival?RECEIPT_ARRIVAL_MIGRATIONS:options.throughReceiptDisposition?RECEIPT_DISPOSITION_MIGRATIONS:options.throughGoodsReceiptPosting?GOODS_RECEIPT_POSTING_MIGRATIONS:options.throughGrade?MIGRATIONS.slice(0,15):options.throughManualSalesOrder?MIGRATIONS.slice(0,16):MIGRATIONS;
+  if([options.throughRbac,options.throughSession,options.throughMaster,options.throughSku,options.throughParty,options.throughWarehouse,options.throughEvidence,options.throughRegister,options.throughPurchase,options.throughFeatureConfiguration,options.throughReceiptArrival,options.throughReceiptDisposition,options.throughGoodsReceiptPosting,options.throughGrade,options.throughManualSalesOrder,options.throughStockReservation].filter(Boolean).length>1) throw new Error('Ambiguous migration prefix');
+  return options.throughRbac?RBAC_MIGRATIONS:options.throughSession?SESSION_MIGRATIONS:options.throughMaster?MASTER_MIGRATIONS:options.throughSku?SKU_MIGRATIONS:options.throughParty?PARTY_MIGRATIONS:options.throughWarehouse?WAREHOUSE_MIGRATIONS:options.throughEvidence?EVIDENCE_MIGRATIONS:options.throughRegister?REGISTER_MIGRATIONS:options.throughPurchase?PURCHASE_MIGRATIONS:options.throughFeatureConfiguration?FEATURE_CONFIGURATION_MIGRATIONS:options.throughReceiptArrival?RECEIPT_ARRIVAL_MIGRATIONS:options.throughReceiptDisposition?RECEIPT_DISPOSITION_MIGRATIONS:options.throughGoodsReceiptPosting?GOODS_RECEIPT_POSTING_MIGRATIONS:options.throughGrade?MIGRATIONS.slice(0,15):options.throughManualSalesOrder?MIGRATIONS.slice(0,16):options.throughStockReservation?MIGRATIONS.slice(0,17):MIGRATIONS;
 }
 
 export interface Fixture {
   readonly db: Database;
   readonly evidenceStore: EvidenceFixtureStore;
   readonly fork: () => Database;
+  /** Offline test DB state only, never production, user paths or attachment bytes. */
+  readonly cloneDatabaseForDispatchRestore: (confirm:string) => Promise<Fixture>;
   readonly migrate: (options?:FixtureOptions) => Promise<void>;
   readonly close: () => Promise<void>;
 }
@@ -82,7 +84,8 @@ export async function verifyMigrationHistory(db: Database,options:FixtureOptions
       row.finished_at==null||row.rolled_back_at!==null)) throw new Error('Unexpected migration history or checksum');
 }
 
-export async function createSQLiteFixture(options:FixtureOptions={}): Promise<Fixture> {
+export const createSQLiteFixture=(options:FixtureOptions={}):Promise<Fixture>=>sqliteFixture(options);
+async function sqliteFixture(options:FixtureOptions,cloneFrom?:string): Promise<Fixture> {
   assertNotProduction(process.env);
   const directory = mkdtempSync(join(realpathSync(tmpdir()),'xph-oa-dbtest-'));
   const filename = join(directory,'fixture.sqlite');
@@ -98,18 +101,27 @@ export async function createSQLiteFixture(options:FixtureOptions={}): Promise<Fi
     if(storageError)throw storageError;
   };
   try {
-    await migrateFixture('sqlite',url,options);
+    if(cloneFrom===undefined)await migrateFixture('sqlite',url,options);
+    else {
+      for(const path of [cloneFrom,filename])assertMigrationFixtureUrl('sqlite',{NODE_ENV:'test',XPH_FIXTURE_CONFIRM:TEST_CONFIRM,XPH_FIXTURE_DIALECT:'sqlite',XPH_FIXTURE_DATABASE_URL:pathToFileURL(path).href});
+      const original=new DatabaseSync(cloneFrom,{readOnly:true});try{await backup(original,filename);}finally{original.close();}
+    }
     const setup = new DatabaseSync(filename);
     try { setup.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;'); }
     finally { setup.close(); }
     const db=mainDb=Database.sqliteFixture(filename),store=evidenceStore=EvidenceFixtureStore.isolated(db);
     const fork=()=>{const handle=db.forkFixture();bindEvidenceFixture(handle,store);return handle;};
     await verifyMigrationHistory(db,options);
-    return {db,evidenceStore:store,fork,close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:options.throughParty?{throughWarehouse:true}:options.throughWarehouse?{throughEvidence:true}:options.throughEvidence?{throughRegister:true}:options.throughRegister?{throughPurchase:true}:options.throughPurchase?{throughFeatureConfiguration:true}:options.throughFeatureConfiguration?{throughReceiptArrival:true}:options.throughReceiptArrival?{throughReceiptDisposition:true}:options.throughReceiptDisposition?{throughGoodsReceiptPosting:true}:options.throughGoodsReceiptPosting?{throughGrade:true}:options.throughGrade?{throughManualSalesOrder:true}:{})=>{await migrateFixture('sqlite',url,next);await verifyMigrationHistory(db,next);}};
+    const cloneDatabaseForDispatchRestore=async(confirm:string)=>{
+      assertNotProduction(process.env);if(confirm!==TEST_CONFIRM||!isFixturePrimary(db))throw Error('Offline isolated current source required');
+      return store.withOffline(async()=>{await verifyMigrationHistory(db,{});return sqliteFixture({},filename);});
+    };
+    return {db,evidenceStore:store,fork,close,cloneDatabaseForDispatchRestore,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:options.throughParty?{throughWarehouse:true}:options.throughWarehouse?{throughEvidence:true}:options.throughEvidence?{throughRegister:true}:options.throughRegister?{throughPurchase:true}:options.throughPurchase?{throughFeatureConfiguration:true}:options.throughFeatureConfiguration?{throughReceiptArrival:true}:options.throughReceiptArrival?{throughReceiptDisposition:true}:options.throughReceiptDisposition?{throughGoodsReceiptPosting:true}:options.throughGoodsReceiptPosting?{throughGrade:true}:options.throughGrade?{throughManualSalesOrder:true}:options.throughManualSalesOrder?{throughStockReservation:true}:{})=>{await migrateFixture('sqlite',url,next);await verifyMigrationHistory(db,next);}};
   } catch(error) { await close(); throw error; }
 }
 
-export async function createPostgresFixture(options:FixtureOptions={}): Promise<Fixture> {
+export const createPostgresFixture=(options:FixtureOptions={}):Promise<Fixture>=>postgresFixture(options);
+async function postgresFixture(options:FixtureOptions,cloneFrom?:{control:string;name:string}): Promise<Fixture> {
   const controlUrl = assertPgControlUrl(process.env);
   const name = 'xph_oa_test_' + randomUUID().replaceAll('-','');
   const url = new URL(controlUrl);
@@ -129,13 +141,18 @@ export async function createPostgresFixture(options:FixtureOptions={}): Promise<
     if(storageError)throw storageError;
   };
   try {
-    await control.query('CREATE DATABASE "'+name+'"');
+    if(cloneFrom&&(controlUrl.href!==cloneFrom.control||!/^xph_oa_test_[0-9a-f]{32}$/.test(cloneFrom.name)))throw Error('Invalid fixture snapshot source');
+    await control.query('CREATE DATABASE "'+name+'"'+(cloneFrom?' TEMPLATE "'+cloneFrom.name+'"':''));
     created = true;
-    await migrateFixture('postgres',url.href,options);
+    if(!cloneFrom)await migrateFixture('postgres',url.href,options);
     const db=mainDb=Database.postgresFixture(url.href),store=evidenceStore=EvidenceFixtureStore.isolated(db);
     const fork=()=>{const handle=db.forkFixture();bindEvidenceFixture(handle,store);return handle;};
     await verifyMigrationHistory(db,options);
-    return {db,evidenceStore:store,fork,close,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:options.throughParty?{throughWarehouse:true}:options.throughWarehouse?{throughEvidence:true}:options.throughEvidence?{throughRegister:true}:options.throughRegister?{throughPurchase:true}:options.throughPurchase?{throughFeatureConfiguration:true}:options.throughFeatureConfiguration?{throughReceiptArrival:true}:options.throughReceiptArrival?{throughReceiptDisposition:true}:options.throughReceiptDisposition?{throughGoodsReceiptPosting:true}:options.throughGoodsReceiptPosting?{throughGrade:true}:options.throughGrade?{throughManualSalesOrder:true}:{})=>{await migrateFixture('postgres',url.href,next);await verifyMigrationHistory(db,next);}};
+    const cloneDatabaseForDispatchRestore=async(confirm:string)=>{
+      assertNotProduction(process.env);if(confirm!==TEST_CONFIRM||!isFixturePrimary(db))throw Error('Offline isolated current source required');
+      return store.withOffline(async()=>{await verifyMigrationHistory(db,{});return postgresFixture({},{control:controlUrl.href,name});});
+    };
+    return {db,evidenceStore:store,fork,close,cloneDatabaseForDispatchRestore,migrate:async(next=options.throughSession?{throughMaster:true}:options.throughMaster?{throughSku:true}:options.throughSku?{throughParty:true}:options.throughParty?{throughWarehouse:true}:options.throughWarehouse?{throughEvidence:true}:options.throughEvidence?{throughRegister:true}:options.throughRegister?{throughPurchase:true}:options.throughPurchase?{throughFeatureConfiguration:true}:options.throughFeatureConfiguration?{throughReceiptArrival:true}:options.throughReceiptArrival?{throughReceiptDisposition:true}:options.throughReceiptDisposition?{throughGoodsReceiptPosting:true}:options.throughGoodsReceiptPosting?{throughGrade:true}:options.throughGrade?{throughManualSalesOrder:true}:options.throughManualSalesOrder?{throughStockReservation:true}:{})=>{await migrateFixture('postgres',url.href,next);await verifyMigrationHistory(db,next);}};
   } catch(error) { await close(); throw error; }
 }
 export { setFixturePassword } from './session.js';
