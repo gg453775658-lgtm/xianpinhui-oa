@@ -10,8 +10,16 @@ export function registerFixtureReceiptDispositionRoutes(app:FastifyInstance,conf
     const read=(suffix:string,schema:FastifySchema,work:(r:D2Req,a:D2Session,p:string,w:string)=>Promise<Readonly<Record<string,unknown>>>)=>{
       scope.get<{Params:Record<string,string>;Querystring:Record<string,string>}>(prefix+suffix,{exposeHeadRoute:false,schema},async r=>({...await work(r,d2session(r,config,false),d2param(r,'projectId'),d2param(r,'warehouseId')),requestId:r.id}));
     };
+    scope.get<{Querystring:Record<string,string>}>('/api/v1/core/my/receipt-quality-tasks',{exposeHeadRoute:false,schema:{querystring:D2_PAGING}},async(r,reply)=>{
+      try{return {...await service.myQualityTasks(d2session(r,config,false),pageLimit(r.query.limit??'50'),r.query.after??''),requestId:r.id};}
+      catch(e){if(e instanceof D2Error&&e.statusCode===503)return reply.code(503).send({code:'RECEIPT_QUALITY_TASKS_UNAVAILABLE',message:'Receipt quality tasks unavailable',requestId:r.id});throw e;}
+    });
     read('',{params:params('scope'),querystring:D2_PAGING},(r,a,p,w)=>service.list(a,p,w,pageLimit(r.query.limit),r.query.after??''));
     read('/sources/:receiptId',{params:params('source'),querystring:D2_EMPTY},(r,a,p,w)=>service.source(a,p,w,d2param(r,'receiptId')));
+    read('/sources/:receiptId/splits/:splitId/evidence-options',{
+      params:d2schemaObj({projectId:D2_UUID,warehouseId:D2_UUID,receiptId:D2_UUID,splitId:D2_UUID},['projectId','warehouseId','receiptId','splitId']),
+      querystring:d2schemaObj({contentVersion:D2_POS},['contentVersion'])
+    },(r,a,p,w)=>service.evidenceOptions(a,p,w,d2param(r,'receiptId'),d2param(r,'splitId'),r.query.contentVersion));
     read('/:did',{params:params('disposition'),querystring:D2_EMPTY},(r,a,p,w)=>service.list(a,p,w,1,'',d2param(r,'did')));
     const mutate=(suffix:string,op:DispositionOperation,fields:Readonly<Record<string,unknown>>,required:readonly string[])=>{
       scope.post<{Params:Record<string,string>;Querystring:Record<string,string>}>(prefix+suffix,{bodyLimit:16*1024,onRequest:async r=>{requireJson(r);},schema:{params:params(op==='SUBMITTED'?'scope':'disposition'),querystring:D2_EMPTY,body:d2schemaObj(fields,required)}},async(r,reply)=>{

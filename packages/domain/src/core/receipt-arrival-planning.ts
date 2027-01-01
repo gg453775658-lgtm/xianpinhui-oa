@@ -120,6 +120,11 @@ function optionalBatch(value: unknown): string | null {
   if ([...normalized].length === 0 || [...normalized].length > 128 || FIXED_CONTROL.test(normalized)) fail('INVALID_INPUT');
   return normalized;
 }
+/** Normalizes only the observed batch/date for receipt evidence discovery. */
+export function normalizeArrivalReportIdentity(batchNo:unknown, productionDate:unknown):Readonly<{batchNo:string;productionDate:string}> {
+  const batch=optionalBatch(batchNo);if(batch===null)fail('INVALID_INPUT');
+  return Object.freeze({batchNo:batch,productionDate:civilDate(productionDate)});
+}
 /** Pure conversion of an explicitly supplied trusted-capture UTC instant; no clock read. */
 export function shanghaiCaptureDay(value: unknown): string {
   if (typeof value !== 'string' || value.length !== 24 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) fail('INVALID_INPUT');

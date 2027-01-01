@@ -1,0 +1,8 @@
+{
+  "description": "鲜品荟 OA 原生微信小程序；隔离调试，无正式 AppID",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "./",
+  "appid": "touristappid",
+  "projectname": "xph-oa-isolated",
+  "setting": { "es6": true, "urlCheck": true, "minified": true }
+}

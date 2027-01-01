@@ -1,3 +1,6 @@
+import {hasInvoiceSchema} from './invoice-reconcile/schema.js';
+import {matchedForItems} from './invoice-reconcile/facts.js';
+import {hasCashSchema,netCashAllocatedForItems} from './cash-allocation/balances.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {allocateGoodsReceipt,GoodsAllocationError} from '@xph/domain';
 import {isUniqueViolation,type Transaction} from '../connection.js';
@@ -130,7 +133,7 @@ function sourceDto(tx:Transaction,g:AccessGrant,w:Scope,r:Row,posted:bigint){
 }
 function grDto(tx:Transaction,g:AccessGrant,w:Scope,r:Row){return projectAuthorizedRecord(tx,g,{profile:'RECEIPT_DISPOSITION',...w,id:id(r.id),receiptId:id(r.id),postingId:id(r.posting_id),layerId:id(r.layer_id),dispositionId:id(r.disposition_id),approvalVersion:n(r,'approval_version'),qtyE3:n(r,'qty_e3'),bucket:r.bucket,actualPostedAt:r.posted_at,skuId:id(r.sku_id),lotId:id(r.lot_id),baseUnitId:id(r.base_unit_id),baseUnitVersion:n(r,'base_unit_version'),supplierId:id(r.supplier_id),status:'POSTED',currentReadinessNotEvaluated:true});}
 function layerDto(tx:Transaction,g:AccessGrant,w:Scope,r:Row){return projectAuthorizedRecord(tx,g,{profile:'INVENTORY',...w,id:id(r.id),receiptId:id(r.receipt_id),postingId:id(r.posting_id),skuId:id(r.sku_id),lotId:id(r.lot_id),quantityE3:n(r,'actual_qty'),costCents:n(r,'actual_cost'),baseUnitId:id(r.base_unit_id),baseUnitVersion:n(r,'base_unit_version'),bucket:r.bucket,qualityState:r.bucket,productionDate:r.production_date,expiryDate:r.expiry_exclusive,receivedDate:r.capture_day,actualPostedAt:r.posted_at,...notSellable});}
-function apDto(tx:Transaction,g:AccessGrant,org:string,pid:string,r:Row){const amount=n(r,'original_gross_cents');return projectAuthorizedRecord(tx,g,{profile:'PAYABLE',orgId:org,projectId:pid,id:id(r.id),receiptId:id(r.receipt_id),postingId:id(r.posting_id),supplierId:id(r.supplier_id),direction:'AP',currency:'CNY',originalGrossCents:amount,payableCents:amount,paidCents:0n,outstandingCents:amount,dueDate:null,dueDateState:'UNCONFIRMED',status:'OPEN',actualPostedAt:r.posted_at});}
+function apDto(tx:Transaction,g:AccessGrant,org:string,pid:string,r:Row,paid:bigint,invoice:boolean,invoiced:bigint){const amount=n(r,'original_gross_cents');if(paid>amount||invoiced>amount)d2fail(503);return projectAuthorizedRecord(tx,g,{profile:'PAYABLE',orgId:org,projectId:pid,id:id(r.id),receiptId:id(r.receipt_id),postingId:id(r.posting_id),supplierId:id(r.supplier_id),direction:'AP',currency:'CNY',originalGrossCents:amount,payableCents:amount,paidCents:paid,outstandingCents:amount-paid,...(invoice?{invoicedCents:invoiced,uninvoicedCents:amount-invoiced}:{}),dueDate:null,dueDateState:'UNCONFIRMED',status:paid===amount?'CLOSED':'OPEN',actualPostedAt:r.posted_at});}
 export class GoodsReceiptPosting{
   readonly #sessions:AuthSessions;readonly #store:EvidenceFixtureStore;readonly #clock:()=>number;
   constructor(sessions:AuthSessions,store:EvidenceFixtureStore,clock:()=>number=Date.now){
@@ -192,7 +195,15 @@ export class GoodsReceiptPosting{
       const g=await payableGrant(tx,s,pid),base=selectSql`FROM open_item ap JOIN posting_event ep ON ep.org_id=ap.org_id AND ep.project_id=ap.project_id AND ep.id=ap.posting_id AND ep.event_kind=${KIND}
         WHERE ap.org_id=${s.orgId} AND ap.project_id=${pid} AND ap.direction='AP'`;
       const rows=detail!==undefined?await tx.query(selectSql`SELECT ap.*,ep.posted_at ${base} AND ap.id=${detail}`):await tx.query(selectSql`SELECT ap.*,ep.posted_at ${base} AND ap.id>${after} ORDER BY ap.id LIMIT ${limit}`);
-      const items=rows.map(r=>apDto(tx,g,s.orgId,pid,r));if(detail!==undefined){if(items.length!==1)d2fail(404);return items[0]!;}
+      if(detail!==undefined&&rows.length!==1)d2fail(404);
+      const ids=rows.map(r=>id(r.id)),now=d2moment(this.#clock),scope={orgId:s.orgId,projectId:pid};
+      const cash=ids.length>0&&await hasCashSchema(tx),invoice=ids.length>0&&await hasInvoiceSchema(tx);
+      const paidPage=cash?await netCashAllocatedForItems(tx,scope,'AP',ids,now.ms):null,matchedPage=invoice?await matchedForItems(tx,scope,'AP',ids):null;
+      const items=rows.map((r,i)=>{
+       const k=ids[i]!,paid=paidPage?.get(k),matched=matchedPage?.get(k);if((cash&&paid===undefined)||(invoice&&matched===undefined))d2fail(503);
+       return apDto(tx,g,s.orgId,pid,r,paid??0n,invoice,matched?.grossCents??0n);
+      });
+      if(detail!==undefined)return items[0]!;
       const total=n((await tx.query(selectSql`SELECT COUNT(*) AS n ${base}`))[0]??{},'n');return {items,total:total.toString()};
     });
   }

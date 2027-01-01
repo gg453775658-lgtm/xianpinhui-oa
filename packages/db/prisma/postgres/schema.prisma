@@ -2018,6 +2018,8 @@ model CustomerGradeCommand {
 
 
 model SalesOrder {
+  source_object_id String?
+  source_version BigInt?
   id String @id
   org_id String
   project_id String
@@ -2382,6 +2384,7 @@ model DeliverySignatureRequest {
   sale_approval_version BigInt
   sale_content_version BigInt
   expected_settlement_version BigInt
+  expected_resolution_version BigInt @default(0)
   actual_receipt_date String
   proof_kind String
   proof_reference String
@@ -2526,4 +2529,1005 @@ model SignatureGuard {
   @@id([org_id, project_id, sale_line_id])
   @@unique([last_trace])
   @@map("signature_guard")
+}
+
+
+model DeliveryRefusalCommand {
+  org_id String
+  project_id String
+  warehouse_id String
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  trace String
+  @@id([org_id, project_id, warehouse_id, actor_id, operation, idem_key])
+  @@unique([request_id, version, actor_id, operation, trace])
+  @@unique([request_id, version])
+  @@unique([trace])
+  @@map("delivery_refusal_command")
+}
+
+model DeliveryRefusalEvent {
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  reason String?
+  manual_reviewed BigInt
+  occurred_ms BigInt
+  business_day String
+  trace String
+  @@id([request_id, version])
+  @@unique([request_id, version, actor_id, operation, trace])
+  @@unique([trace])
+  @@map("delivery_refusal_event")
+}
+
+model DeliveryRefusalRequest {
+  id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  dispatch_id String
+  reservation_id String
+  sale_id String
+  sale_line_id String
+  customer_id String
+  sku_id String
+  base_unit_id String
+  maker_id String
+  expected_settlement_version BigInt
+  expected_resolution_version BigInt
+  actual_date String
+  proof_kind String
+  proof_reference String
+  line_count BigInt
+  qty_e3 BigInt
+  created_ms BigInt
+  trace String
+  request_version BigInt @default(1)
+  @@index([dispatch_id, id], map:"s20_delivery_refusal_dispatch")
+  @@index([org_id, project_id, warehouse_id, sku_id, id], map:"s20_delivery_refusal_scope")
+  @@unique([org_id, project_id, warehouse_id, id])
+  @@unique([trace])
+  @@map("delivery_refusal_request")
+}
+
+model DeliveryRefusalRequestLine {
+  id String @id
+  request_id String
+  transit_line_id String
+  position BigInt
+  qty_e3 BigInt
+  reason String
+  @@index([transit_line_id, request_id], map:"s20_delivery_refusal_transit")
+  @@unique([request_id, position])
+  @@unique([request_id, transit_line_id])
+  @@map("delivery_refusal_request_line")
+}
+
+model RejectedReturnCommand {
+  org_id String
+  project_id String
+  warehouse_id String
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  trace String
+  @@id([org_id, project_id, warehouse_id, actor_id, operation, idem_key])
+  @@unique([request_id, version, actor_id, operation, trace])
+  @@unique([request_id, version])
+  @@unique([trace])
+  @@map("rejected_return_command")
+}
+
+model RejectedReturnEvent {
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  reason String?
+  manual_reviewed BigInt
+  occurred_ms BigInt
+  business_day String
+  trace String
+  @@id([request_id, version])
+  @@unique([request_id, version, actor_id, operation, trace])
+  @@unique([trace])
+  @@map("rejected_return_event")
+}
+
+model RejectedReturnPostLine {
+  returned_layer_id String @id
+  request_id String
+  refusal_line_id String
+  transit_line_id String
+  out_move_id String
+  lot_id String
+  original_layer_id String
+  goods_receipt_id String
+  qty_e3 BigInt
+  before_qty BigInt
+  after_qty BigInt
+  before_cost BigInt
+  after_cost BigInt
+  cost_cents BigInt
+  bucket String
+  movement_kind String
+  @@index([refusal_line_id, request_id], map:"s20_post_refline")
+  @@unique([request_id, refusal_line_id])
+  @@unique([transit_line_id, before_qty])
+  @@map("rejected_return_post_line")
+}
+
+model RejectedReturnPosting {
+  request_id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  refusal_id String
+  dispatch_id String
+  posting_id String
+  source_line_id String
+  actor_id String
+  proof_reference String
+  qty_e3 BigInt
+  cost_cents BigInt
+  occurred_ms BigInt
+  business_day String
+  trace String
+  request_hash String
+  event_version BigInt @default(3)
+  @@unique([dispatch_id, proof_reference])
+  @@unique([org_id, project_id, posting_id])
+  @@unique([posting_id])
+  @@unique([source_line_id])
+  @@unique([trace])
+  @@map("rejected_return_posting")
+}
+
+model RejectedReturnRequest {
+  id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  dispatch_id String
+  reservation_id String
+  sale_id String
+  sale_line_id String
+  customer_id String
+  sku_id String
+  base_unit_id String
+  maker_id String
+  refusal_id String
+  expected_settlement_version BigInt
+  expected_resolution_version BigInt
+  actual_date String
+  proof_kind String
+  proof_reference String
+  line_count BigInt
+  qty_e3 BigInt
+  created_ms BigInt
+  trace String
+  request_version BigInt @default(1)
+  @@index([dispatch_id, id], map:"s20_rejected_return_dispatch")
+  @@index([org_id, project_id, warehouse_id, sku_id, id], map:"s20_rejected_return_scope")
+  @@index([refusal_id, id], map:"s20_ret_refusal")
+  @@unique([org_id, project_id, warehouse_id, id])
+  @@unique([trace])
+  @@map("rejected_return_request")
+}
+
+model RejectedReturnRequestLine {
+  id String @id
+  request_id String
+  transit_line_id String
+  position BigInt
+  qty_e3 BigInt
+  refusal_line_id String
+  lot_id String
+  @@index([refusal_line_id, request_id], map:"s20_ret_refline")
+  @@index([transit_line_id, request_id], map:"s20_rejected_return_transit")
+  @@unique([request_id, position])
+  @@unique([request_id, refusal_line_id, qty_e3])
+  @@unique([request_id, refusal_line_id])
+  @@unique([request_id, transit_line_id])
+  @@map("rejected_return_request_line")
+}
+
+model TransitOutcomeGuard {
+  dispatch_id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  generation BigInt
+  last_event_ms BigInt
+  last_trace String
+  @@map("transit_outcome_guard")
+}
+
+model TransitOutcomeOrder {
+  dispatch_id String
+  seq BigInt
+  event_type String
+  signature_id String?
+  refusal_id String?
+  return_id String?
+  occurred_ms BigInt
+  trace String
+  @@id([dispatch_id, seq])
+  @@unique([refusal_id])
+  @@unique([return_id])
+  @@unique([signature_id])
+  @@unique([trace])
+  @@map("transit_outcome_order")
+}
+
+// 02100: immutable source, signed red posting, typed AR and quarantine.
+model ReceivableAdjustment {
+  request_id String @id
+  receivable_id String
+  org_id String
+  project_id String
+  customer_id String
+  credit_cents BigInt
+  @@index([receivable_id, request_id], map: "s21_adjust_ar")
+  @@map("receivable_adjustment")
+}
+
+model SignedReturnCommand {
+  request_id String
+  org_id String
+  project_id String
+  warehouse_id String
+  actor_id String
+  trace String
+  operation String
+  version BigInt
+  idem_key String
+  request_hash String
+  @@id([request_id, version])
+  @@unique([org_id, project_id, warehouse_id, actor_id, operation, idem_key])
+  @@unique([trace])
+  @@map("signed_return_command")
+}
+
+model SignedReturnEvent {
+  request_id String
+  actor_id String
+  trace String
+  operation String
+  version BigInt
+  occurred_ms BigInt
+  business_day String
+  reason String?
+  @@id([request_id, version])
+  @@unique([request_id, version, actor_id, operation, trace])
+  @@unique([trace])
+  @@map("signed_return_event")
+}
+
+model SignedReturnGuard {
+  signature_id String @id
+  generation BigInt
+  last_ms BigInt
+  @@map("signed_return_guard")
+}
+
+model SignedReturnPostLine {
+  returned_layer_id String @id
+  request_id String
+  signature_id String
+  transit_line_id String
+  lot_id String
+  before_qty BigInt
+  qty_e3 BigInt
+  after_qty BigInt
+  before_cost BigInt
+  after_cost BigInt
+  cost_cents BigInt
+  bucket String
+  @@unique([signature_id, transit_line_id, before_qty])
+  @@unique([request_id, transit_line_id])
+  @@map("signed_return_post_line")
+}
+
+model SignedReturnPosting {
+  request_id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  signature_id String
+  posting_id String
+  source_line_id String
+  actor_id String
+  trace String
+  kind String
+  proof_reference String
+  prior_correction_id String?
+  version BigInt
+  qty_e3 BigInt
+  gross_cents BigInt
+  net_cents BigInt
+  tax_cents BigInt
+  cost_cents BigInt
+  business_day String
+  occurred_ms BigInt
+  @@unique([signature_id, proof_reference])
+  @@unique([signature_id, version])
+  @@unique([trace])
+  @@unique([source_line_id])
+  @@unique([posting_id])
+  @@map("signed_return_posting")
+}
+
+model SignedReturnRequest {
+  id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  signature_id String
+  original_posting_id String
+  customer_id String
+  sku_id String
+  sale_line_id String
+  maker_id String
+  trace String
+  request_version BigInt @default(1)
+  kind String
+  expected_version BigInt
+  actual_date String
+  proof_reference String
+  line_count BigInt
+  created_ms BigInt
+  @@index([signature_id, id], map: "s21_request_source")
+  @@index([org_id, project_id, warehouse_id, id], map: "s21_request_scope")
+  @@unique([id, signature_id])
+  @@unique([trace])
+  @@map("signed_return_request")
+}
+
+model SignedReturnRequestLine {
+  request_id String
+  signature_id String
+  transit_line_id String
+  lot_id String
+  qty_e3 BigInt
+  @@id([request_id, transit_line_id])
+  @@map("signed_return_request_line")
+}
+
+model CashRecordRequest {
+  id String @id
+  org_id String
+  kind String
+  direction String
+  party_id String
+  proof_reference String
+  actual_date String
+  total_cents BigInt
+  part_count BigInt
+  maker_id String
+  created_ms BigInt
+  corrects_record_id String?
+  request_version BigInt @default(1)
+  @@unique([org_id, id])
+  @@unique([org_id, proof_reference])
+  @@map("cash_record_request")
+}
+
+model CashRecordPart {
+  id String @id
+  request_id String
+  org_id String
+  project_id String
+  amount_cents BigInt
+  corrects_part_id String?
+  @@unique([request_id, project_id])
+  @@unique([org_id, project_id, id])
+  @@map("cash_record_part")
+}
+
+model CashAllocationRequest {
+  id String @id
+  org_id String
+  project_id String
+  kind String
+  direction String
+  party_id String
+  proof_reference String
+  actual_date String
+  amount_cents BigInt
+  line_count BigInt
+  reverse_of String?
+  maker_id String
+  created_ms BigInt
+  request_version BigInt @default(1)
+  @@unique([org_id, project_id, id])
+  @@unique([org_id, project_id, proof_reference])
+  @@map("cash_allocation_request")
+}
+
+model CashAllocationLine {
+  id String @id
+  request_id String
+  position BigInt
+  part_id String
+  item_kind String
+  item_id String
+  amount_cents BigInt
+  original_line_id String?
+  @@unique([request_id, position])
+  @@unique([request_id, part_id, item_kind, item_id, original_line_id])
+  @@map("cash_allocation_line")
+}
+
+model CashRecordEvent {
+  request_id String
+  id String @id
+  version BigInt
+  actor_id String
+  operation String
+  reason String?
+  occurred_ms BigInt
+  business_day String
+  @@unique([request_id, version])
+  @@unique([request_id, id, actor_id, operation])
+  @@map("cash_record_event")
+}
+
+model CashRecordCommand {
+  org_id String
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  request_id String
+  event_id String
+  @@id([org_id, actor_id, operation, idem_key])
+  @@unique([request_id, event_id, actor_id, operation])
+  @@unique([event_id])
+  @@map("cash_record_command")
+}
+
+model CashAllocationEvent {
+  request_id String
+  id String @id
+  version BigInt
+  actor_id String
+  operation String
+  reason String?
+  occurred_ms BigInt
+  business_day String
+  @@unique([request_id, version])
+  @@unique([request_id, id, actor_id, operation])
+  @@map("cash_allocation_event")
+}
+
+model CashAllocationCommand {
+  org_id String
+  project_id String
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  request_id String
+  event_id String
+  @@id([org_id, project_id, actor_id, operation, idem_key])
+  @@unique([request_id, event_id, actor_id, operation])
+  @@unique([event_id])
+  @@map("cash_allocation_command")
+}
+
+model CashRecordPosting {
+  part_id String @id
+  request_id String
+  org_id String
+  project_id String
+  posting_id String
+  source_line_id String
+  actor_id String
+  event_id String
+  amount_cents BigInt
+  corrects_part_id String?
+  @@unique([posting_id])
+  @@unique([source_line_id])
+  @@unique([corrects_part_id])
+  @@map("cash_record_posting")
+}
+
+model CashAllocationPosting {
+  request_id String @id
+  org_id String
+  project_id String
+  kind String
+  posting_id String
+  source_line_id String
+  actor_id String
+  event_id String
+  amount_cents BigInt
+  @@unique([posting_id])
+  @@unique([source_line_id])
+  @@unique([org_id, project_id, request_id])
+  @@map("cash_allocation_posting")
+}
+
+model CashAllocationPostLine {
+  id String @id
+  request_id String
+  org_id String
+  project_id String
+  part_id String
+  item_kind String
+  item_id String
+  party_id String
+  amount_cents BigInt
+  original_line_id String?
+  @@map("cash_allocation_post_line")
+}
+
+model CashAllocationReversal {
+  reversal_line_id String @id
+  original_line_id String
+  amount_cents BigInt
+  @@map("cash_allocation_reversal")
+}
+
+model FinanceItemGuard {
+  org_id String
+  project_id String
+  item_kind String
+  item_id String
+  generation BigInt
+  last_event_ms BigInt
+  @@id([org_id, project_id, item_kind, item_id])
+  @@map("finance_item_guard")
+}
+
+// 02300: actual paper record and matching append-only facts.
+model InvoiceRecordRequest {
+  id String @id
+  request_version BigInt @default(1)
+  org_id String
+  party_id String
+  issuer_id String
+  recipient_id String
+  direction String
+  paper_kind String
+  invoice_type String
+  invoice_number String
+  invoice_code String
+  issue_date String
+  red_invoice_ref String?
+  maker_id String
+  created_ms BigInt
+  trace String @unique
+  line_count BigInt
+  gross_cents BigInt
+  net_cents BigInt
+  tax_cents BigInt
+  @@unique([org_id,id])
+  @@map("invoice_record_request")
+}
+
+model InvoiceRecordLine {
+  id String @id
+  org_id String
+  request_id String
+  project_id String
+  position BigInt
+  tax_rate_bps BigInt
+  gross_cents BigInt
+  net_cents BigInt
+  tax_cents BigInt
+  red_of_line_id String?
+  @@unique([request_id,position])
+  @@unique([org_id,project_id,id])
+  @@index([org_id,project_id,id],map:"i23_invoice_lines_scope")
+  @@index([red_of_line_id],map:"i23_invoice_red_lines")
+  @@map("invoice_record_line")
+}
+
+model InvoiceRecord {
+  request_id String @id
+  org_id String
+  issuer_id String
+  invoice_type String
+  invoice_number String
+  invoice_code String
+  poster_id String
+  posted_ms BigInt
+  book_day String
+  trace String @unique
+  @@unique([org_id,issuer_id,invoice_type,invoice_number,invoice_code])
+  @@map("invoice_record")
+}
+
+model InvoiceMatchRequest {
+  id String @id
+  request_version BigInt @default(1)
+  org_id String
+  project_id String
+  maker_id String
+  kind String
+  line_count BigInt
+  created_ms BigInt
+  trace String @unique
+  @@unique([org_id,id])
+  @@unique([org_id,project_id,id])
+  @@map("invoice_match_request")
+}
+
+model InvoiceMatchLine {
+  id String @id
+  org_id String
+  project_id String
+  request_id String
+  position BigInt
+  invoice_line_id String
+  item_kind String
+  ar_id String?
+  ap_id String?
+  expected_source_version BigInt
+  gross_cents BigInt
+  net_cents BigInt
+  tax_cents BigInt
+  reversal_of_line_id String?
+  @@unique([request_id,position])
+  @@unique([org_id,project_id,id])
+  @@index([ar_id],map:"i23_match_line_ar")
+  @@index([ap_id],map:"i23_match_line_ap")
+  @@index([invoice_line_id],map:"i23_match_line_ticket")
+  @@index([reversal_of_line_id],map:"i23_match_line_reversal")
+  @@map("invoice_match_line")
+}
+
+model InvoiceMatchPosting {
+  request_id String @id
+  org_id String
+  project_id String
+  poster_id String
+  posted_ms BigInt
+  book_day String
+  trace String @unique
+  @@map("invoice_match_posting")
+}
+
+model InvoiceMatchPostLine {
+  line_id String @id
+  org_id String
+  project_id String
+  request_id String
+  @@map("invoice_match_post_line")
+}
+
+model InvoiceMatchReversal {
+  line_id String @id
+  org_id String
+  project_id String
+  request_id String
+  original_line_id String
+  @@index([original_line_id],map:"i23_reversal_origin")
+  @@map("invoice_match_reversal")
+}
+
+model InvoiceRecordEvent {
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  occurred_ms BigInt
+  business_day String
+  trace String @unique
+  manual_reviewed BigInt
+  posted_record_ref String?
+  reason String?
+  @@id([request_id,version])
+  @@map("invoice_record_event")
+}
+
+model InvoiceRecordCommand {
+  org_id String
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  trace String @unique
+  @@id([org_id,actor_id,operation,idem_key])
+  @@unique([request_id,version])
+  @@map("invoice_record_command")
+}
+
+model InvoiceMatchEvent {
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  occurred_ms BigInt
+  business_day String
+  trace String @unique
+  manual_reviewed BigInt
+  posted_record_ref String?
+  reason String?
+  @@id([request_id,version])
+  @@map("invoice_match_event")
+}
+
+model InvoiceMatchCommand {
+  org_id String
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  trace String @unique
+  @@id([org_id,actor_id,operation,idem_key])
+  @@unique([request_id,version])
+  @@map("invoice_match_command")
+}
+
+// Scalar mapping only: SQL constraints, FKs and deferrable triggers remain authoritative.
+model DeliveryPriceTerms {
+  org_id String
+  project_id String
+  rule_id String
+  version BigInt
+  sku_id String
+  base_unit_id String
+  base_unit_version BigInt
+  tier String
+  customer_id String?
+  grade_id String?
+  valid_from String
+  valid_until_exclusive String?
+  basis String
+  base_price_e4 BigInt
+  numerator BigInt
+  denominator BigInt
+  tax_rate_bps BigInt
+  maker_id String
+  request_id String
+  created_ms BigInt
+  @@id([org_id, project_id, rule_id, version])
+  @@index([org_id, project_id, sku_id, tier, valid_from], map:"delivery_price_scope")
+  @@unique([org_id, project_id, rule_id, version, maker_id])
+  @@unique([org_id, maker_id, request_id])
+  @@map("delivery_price_terms")
+}
+
+model DeliveryPriceDecision {
+  org_id String
+  project_id String
+  rule_id String
+  version BigInt
+  maker_id String
+  reviewer_id String
+  decision String
+  request_id String
+  decided_ms BigInt
+  @@id([org_id, project_id, rule_id, version])
+  @@unique([org_id, reviewer_id, request_id])
+  @@map("delivery_price_decision")
+}
+
+model DeliveryOrderSource {
+  org_id String
+  project_id String
+  source_kind String
+  source_object_id String
+  source_version BigInt
+  header_id String
+  actor_id String
+  warehouse_id String
+  customer_id String
+  fingerprint String
+  created_ms BigInt
+  @@id([org_id, project_id, source_kind, source_object_id, source_version])
+  @@unique([org_id, project_id, source_kind, source_object_id, source_version, header_id])
+  @@unique([org_id, project_id, header_id])
+  @@map("delivery_order_source")
+}
+
+model DeliveryProxyIntent {
+  org_id String
+  project_id String
+  id String
+  actor_id String
+  warehouse_id String
+  customer_id String
+  request_id String
+  proposal_json String
+  plan_digest String
+  created_ms BigInt
+  @@id([org_id, project_id, id])
+  @@unique([org_id, project_id, actor_id, request_id])
+  @@map("delivery_proxy_intent")
+}
+
+model DeliveryOrderLinePrice {
+  org_id String
+  project_id String
+  header_id String
+  content_version Int
+  line_id String
+  line_ref String
+  rule_id String
+  rule_version BigInt
+  @@id([org_id, project_id, header_id, line_id])
+  @@unique([org_id, project_id, header_id, line_ref])
+  @@map("delivery_order_line_price")
+}
+
+model DeliveryPriceEndRequest {
+  org_id String
+  project_id String
+  id String
+  rule_id String
+  rule_version BigInt
+  until_exclusive String
+  maker_id String
+  idem_id String
+  created_ms BigInt
+  @@id([org_id, project_id, id])
+  @@index([org_id, project_id, rule_id, rule_version], map:"delivery_price_end_lookup")
+  @@unique([org_id, project_id, id, maker_id])
+  @@unique([org_id, project_id, maker_id, idem_id])
+  @@map("delivery_price_end_request")
+}
+
+model DeliveryPriceEndDecision {
+  org_id String
+  project_id String
+  request_id String
+  maker_id String
+  reviewer_id String
+  idem_id String
+  decision String
+  decided_ms BigInt
+  @@id([org_id, project_id, request_id])
+  @@unique([org_id, project_id, reviewer_id, idem_id])
+  @@map("delivery_price_end_decision")
+}
+
+// Scalar mapping only: SQL constraints, FKs and deferrable triggers remain authoritative.
+model AiIntakeJob {
+  org_id String
+  project_id String
+  id String
+  version BigInt
+  warehouse_id String
+  customer_id String
+  maker_id String
+  source_text String
+  source_sha String
+  request_id String
+  created_ms BigInt
+  @@id([org_id, project_id, id, version])
+  @@unique([org_id, project_id, maker_id, request_id])
+  @@map("ai_intake_job")
+}
+
+model AiIntakeLine {
+  org_id String
+  project_id String
+  job_id String
+  job_version BigInt
+  position Int
+  line_kind String
+  @@id([org_id, project_id, job_id, job_version, position])
+  @@map("ai_intake_line")
+}
+
+model SmartAliasRequest {
+  org_id String
+  project_id String
+  id String
+  alias_id String
+  expected_version BigInt
+  kind String
+  customer_id String
+  normalized_label String
+  sku_id String?
+  unit_id String?
+  unit_version BigInt?
+  unit_label String?
+  target_status String
+  maker_id String
+  idem_id String
+  created_ms BigInt
+  @@id([org_id, project_id, id])
+  @@index([org_id, project_id, alias_id, expected_version], map:"smart_alias_requests_by_object")
+  @@unique([org_id, project_id, id, maker_id])
+  @@unique([org_id, project_id, maker_id, idem_id])
+  @@map("smart_alias_request")
+}
+
+model SmartAliasDecision {
+  org_id String
+  project_id String
+  request_id String
+  maker_id String
+  reviewer_id String
+  idem_id String
+  decision String
+  decided_ms BigInt
+  @@id([org_id, project_id, request_id])
+  @@unique([org_id, project_id, reviewer_id, idem_id])
+  @@map("smart_alias_decision")
+}
+
+model CustomerAlias {
+  org_id String
+  project_id String
+  id String
+  version BigInt
+  customer_id String
+  normalized_label String
+  maker_id String
+  reviewer_id String
+  status String
+  @@id([org_id, project_id, id, version])
+  @@index([org_id, project_id, customer_id, normalized_label], map:"customer_alias_target")
+  @@map("customer_alias")
+}
+
+model SkuAlias {
+  org_id String
+  project_id String
+  id String
+  version BigInt
+  customer_id String
+  normalized_label String
+  sku_id String
+  unit_id String
+  unit_version BigInt
+  unit_label String
+  maker_id String
+  reviewer_id String
+  status String
+  @@id([org_id, project_id, id, version])
+  @@index([org_id, project_id, customer_id, normalized_label], map:"sku_alias_target")
+  @@map("sku_alias")
+}
+
+model AiIntakeReviewLine {
+  org_id String
+  project_id String
+  job_id String
+  job_version BigInt
+  position Int
+  decision String
+  line_ref String?
+  reason String
+  alias_id String?
+  alias_version BigInt?
+  confirmed_customer_id String?
+  system_gross_cents BigInt?
+  observed_gross_cents BigInt?
+  @@id([org_id, project_id, job_id, job_version, position])
+  @@unique([org_id, project_id, job_id, job_version, line_ref])
+  @@map("ai_intake_review_line")
+}
+
+model AiIntakeConfirmation {
+  org_id String
+  project_id String
+  job_id String
+  job_version BigInt
+  source_kind String
+  reviewer_id String
+  command_digest String
+  fingerprint String
+  confirmed_ms BigInt
+  @@id([org_id, project_id, job_id, job_version])
+  @@map("ai_intake_confirmation")
 }

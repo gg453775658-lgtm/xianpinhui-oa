@@ -1,0 +1,104 @@
+.wordmark {
+  background: var(--color-brand-950);
+  color: white;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.login-shell {
+  max-width: 1120px;
+  margin: 24px auto;
+}
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.accent {
+  border-top: 4px solid var(--color-brand-800);
+}
+.workspace-layout {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  min-height: 75vh;
+}
+.workspace-layout nav {
+  background: var(--color-brand-950);
+  color: white;
+  padding: 18px 12px;
+}
+.nav-btn {
+  display: block;
+  width: 100%;
+  padding: 9px;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+}
+.nav-btn.active,
+.nav-btn:hover {
+  background: var(--color-brand-800);
+}
+.workspace-layout main {
+  min-width: 0;
+}
+.filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.filters select {
+  max-width: 280px;
+}
+.empty-content {
+  padding: 30px 16px;
+  text-align: center;
+  color: var(--color-text-secondary);
+}
+.no-space {
+  margin: 0;
+}
+.role-pill {
+  margin-right: 6px;
+}
+.bottom-note {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  padding: 12px 0;
+}
+.word-break {
+  overflow-wrap: anywhere;
+}
+.status-error {
+  color: var(--color-danger-text);
+}
+@media (max-width: 760px) {
+  .workspace-layout {
+    grid-template-columns: 1fr;
+  }
+  .workspace-layout nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px;
+  }
+  .nav-btn {
+    width: auto;
+  }
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .topbar,
+  .demo-env-banner {
+    flex-wrap: wrap;
+    height: auto;
+    gap: 5px;
+  }
+  .topbar h1 {
+    font-size: 17px;
+  }
+}

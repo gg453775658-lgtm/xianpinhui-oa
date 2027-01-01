@@ -42,7 +42,7 @@ export function validateBalancedJournal(input: readonly JournalLineInput[]): {
 export {FEATURE_PLANNING_CATALOG,type FeaturePlanningEntry,type FeaturePlanningKey} from './core/feature-planning.js';
 export {FEATURE_CONFIGURATION_ROLE_ORDER,normalizeFeatureRoles,exactFeatureObject,normalizeFeatureConfiguration,type FeatureConfigurationRole,type FeatureConfigurationProposal,type FeatureConfigurationNormalization} from './core/feature-configuration-core.js';
 
-export {ArrivalPlanningError,ARRIVAL_REJECTION_REASONS,ARRIVAL_REVIEW_RETURN_REASONS,normalizeReviewReturnReason,normalizeArrivalObservation,shanghaiCaptureDay,evaluateReceiptSplitCandidate,evaluateSourceQuotaCandidate,evaluateArrivalRevisionCandidate,type NormalizedArrivalObservation,type LotIdentityCandidate,type ExpiryAtArrival} from './core/receipt-arrival-planning.js';
+export {ArrivalPlanningError,ARRIVAL_REJECTION_REASONS,ARRIVAL_REVIEW_RETURN_REASONS,normalizeReviewReturnReason,normalizeArrivalObservation,normalizeArrivalReportIdentity,shanghaiCaptureDay,evaluateReceiptSplitCandidate,evaluateSourceQuotaCandidate,evaluateArrivalRevisionCandidate,type NormalizedArrivalObservation,type LotIdentityCandidate,type ExpiryAtArrival} from './core/receipt-arrival-planning.js';
 
 export {allocateGoodsReceipt,GoodsAllocationError,type GoodsAllocationInput,type GoodsCostBasis} from './core/goods-receipt-allocation.js';
 
@@ -51,3 +51,18 @@ export {planFefoCandidate,FefoCandidateError,FEFO_MAX_LAYERS,type FefoCandidateS
 export {dispatchLayerCost,dispatchPrefix,type ReservedPick,type DispatchPick} from './core/stock-dispatch.js';
 
 export {signatureSaleAmount,signatureTransitAmount,signatureJournal,SignatureAmountError} from './core/delivery-signature.js';
+
+export {rejectedReturnCost,transitQuantities,outcomeStatus} from "./core/rejected-return.js";
+
+export * from './core/signed-return/index.js';
+export {cashBalance,checkedCashSum,checkCashAllocation,cashJournal,CASH_MAX,CashAmountError,type CashDirection,type CashOperation} from './core/cash-allocation.js';
+
+export {InvoiceAmountError,ZERO_INVOICE_AMOUNT,invoiceAmount,addInvoiceAmount,subtractInvoiceAmount,sumInvoiceAmount,matchInvoiceAmount,sameInvoiceAmount,type InvoiceAmount} from './core/invoice-reconcile/index.js';
+
+// Delivery and Smart public domain helpers. No IO, grants, or automatic commercial command.
+export {planOrdinaryDraft, isDraftId, isDay, isVersion, DraftRuleError, type DraftScope, type CurrentLine, type DraftPlan} from './delivery/order-draft/plan.js';
+export {reviewPriceRule,validatePriceTerms} from './delivery/order-draft/rule-review.js';
+export {type PriceRule, type QuoteContext} from './delivery/price-preview.js';
+
+export {parseTextCandidates} from './smart/text-intake.js';
+export {parseScopedText,prepareTextReview,confirmTextPlan,type ScopedAlias,type ReviewDecision} from './smart/intake-confirm/prepare.js';

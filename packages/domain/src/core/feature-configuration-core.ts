@@ -20,20 +20,21 @@ export function exactFeatureObject(value:unknown,fields:readonly string[]):value
   return (proto===Object.prototype||proto===null)&&keys.length===fields.length&&fields.every(f=>Object.hasOwn(value,f))&&
     keys.every(k=>typeof k==='string'&&fields.includes(k)&&Object.hasOwn(Object.getOwnPropertyDescriptor(value,k)??{},'value'));
 }
-export type FeatureConfigurationProposal=Readonly<{key:FeaturePlanningKey;expectedVersion:string;state:'DISABLED';allowedRoles:readonly FeatureConfigurationRole[]}>;
+export type FeatureConfigurationProposal=Readonly<{key:FeaturePlanningKey;expectedVersion:string;state:'DISABLED'|'ENABLED';allowedRoles:readonly FeatureConfigurationRole[]}>;
 type Refusal='INVALID_INPUT'|'UNKNOWN_KEY'|'CORE_UNCONFIGURABLE'|'NOT_IMPLEMENTED'|'INVALID_STATE'|'INVALID_VERSION'|'INVALID_ROLES';
 export type FeatureConfigurationNormalization=Readonly<{ok:true;proposal:FeatureConfigurationProposal}>|Readonly<{ok:false;reason:Refusal}>;
-export function normalizeFeatureConfiguration(key:unknown,body:unknown):FeatureConfigurationNormalization{
+export function normalizeFeatureConfiguration(key:unknown,body:unknown,implemented=false):FeatureConfigurationNormalization{
   const deny=(reason:Refusal)=>({ok:false,reason} as const);
   const item=FEATURE_PLANNING_CATALOG.find(x=>x.key===key);
   if(!item)return deny('UNKNOWN_KEY');
   if(!exactFeatureObject(body,['expectedVersion','state','allowedRoles']))return deny('INVALID_INPUT');
   if(item.status==='CORE_UNCONFIGURABLE')return deny('CORE_UNCONFIGURABLE');
-  if(body.state==='ENABLED'||body.state==='DRAINING')return deny('NOT_IMPLEMENTED');
-  if(body.state!=='DISABLED')return deny('INVALID_STATE');
+  const permitted=implemented&&(key==='delivery.prices'||key==='delivery.orders'||key==='smart.aiIntake');
+  if((body.state==='ENABLED'&&!permitted)||body.state==='DRAINING')return deny('NOT_IMPLEMENTED');
+  if(body.state!=='DISABLED'&&body.state!=='ENABLED')return deny('INVALID_STATE');
   let expectedVersion:string;
   try{expectedVersion=formatInt64(parseNonNegativeInt64(body.expectedVersion));}catch(error){if(!(error instanceof TypeError||error instanceof RangeError))throw error;return deny('INVALID_VERSION');}
   const allowedRoles=normalizeFeatureRoles(body.allowedRoles);
-  if(allowedRoles===null)return deny('INVALID_ROLES');
-  return Object.freeze({ok:true,proposal:Object.freeze({key:item.key,expectedVersion,state:'DISABLED',allowedRoles})});
+  if(allowedRoles===null||body.state==='ENABLED'&&allowedRoles.length===0)return deny('INVALID_ROLES');
+  return Object.freeze({ok:true,proposal:Object.freeze({key:item.key,expectedVersion,state:body.state,allowedRoles})});
 }

@@ -38,7 +38,7 @@ export async function runFeatureSuite(t,fixture){
   let C;
   await t.test('[示例] exact fresh 12 history, fixed catalogue and original actions, no configuration/user seed; pure public exports',async()=>{
     const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-    assert.equal(h.length,19);assert.equal(h[18].migration_name,'20261230001900_core_delivery_signature_receivable');assert.equal(h[16].migration_name,'20261230001700_core_stock_reservation');assert.equal(h[17].migration_name,'20261230001800_core_stock_dispatch_transit');assert.equal(h[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');assert.equal(h[13].migration_name,'20261230001400_core_goods_receipt_posting');assert.equal(h[12].migration_name,'20261230001300_core_receipt_disposition');assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');assert.equal(h[9].migration_name,'20261230001000_core_purchase_order');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');
+    assert.equal(h.length,23);assert.equal(h[22].migration_name,'20261230002300_core_invoice_matching_project_ledger');assert.equal(h[21].migration_name,'20261230002200_core_cash_registration_allocation');assert.equal(h[20].migration_name,'20261230002100_core_signed_return_and_red_correction');assert.equal(h[19].migration_name,'20261230002000_core_delivery_reject_return_quarantine');assert.equal(h[18].migration_name,'20261230001900_core_delivery_signature_receivable');assert.equal(h[16].migration_name,'20261230001700_core_stock_reservation');assert.equal(h[17].migration_name,'20261230001800_core_stock_dispatch_transit');assert.equal(h[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');assert.equal(h[13].migration_name,'20261230001400_core_goods_receipt_posting');assert.equal(h[12].migration_name,'20261230001300_core_receipt_disposition');assert.equal(h[11].migration_name,'20261230001200_core_receipt_arrival');assert.equal(h[9].migration_name,'20261230001000_core_purchase_order');assert.equal(h[10].migration_name,'20261230001100_core_feature_configuration');
     assert.deepEqual(await counts(db),Array(7).fill(0n));
     assert.equal(fieldBigInt((await db.read(sql`SELECT COUNT(*) AS n FROM app_user`))[0].n),0n);
     assert.deepEqual((await db.read(sql`SELECT key,zone,status,prerequisites_json FROM feature_catalog ORDER BY key`)).map(x=>({...x})),
@@ -56,7 +56,8 @@ export async function runFeatureSuite(t,fixture){
     assert.equal(normalizeFeatureConfiguration(key,{...config(0),implemented:true}).ok,false);
     assert.equal(validateBalancedJournal([{accountCode:'D',debitCents:'1',creditCents:'0'},{accountCode:'C',debitCents:'0',creditCents:'1'}]).totalCents,1n);
     const plain=buildApp();try{assert.equal((await plain.inject({method:'GET',url:ROOT+'/me'})).statusCode,404);}finally{await plain.close();}
-    await fixture.migrate();assert.deepEqual(await counts(db),Array(7).fill(0n));
+    // Reapply exactly this real historical migration prefix; the current 024/025 capability has its own genuine suites.
+    await fixture.migrate({throughInvoiceMatching:true});assert.deepEqual(await counts(db),Array(7).fill(0n));
     await H.seed(db,p);await H.credentials(db,p,[...ROLE_CODES,'DUAL','FOREIGN_OWNER','NOROLE']);
     one=await H.endpoint(svc,evidenceStore);two=await H.endpoint(AuthSessions.fixture(fixture.fork(),CONFIRM,rate,()=>clock),evidenceStore);
     await loginRoles(one,p,tokens,[...ROLE_CODES,'DUAL','FOREIGN_OWNER','NOROLE']);C=httpClients(one,tokens);

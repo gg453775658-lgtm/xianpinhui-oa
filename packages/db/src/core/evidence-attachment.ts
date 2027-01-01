@@ -157,13 +157,59 @@ interface TitleProofBinding {readonly orgId:string;readonly projectId:string;rea
 export type EvidenceManifest=(AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V1'})|
   (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V2';readonly bindings:readonly EvidenceBinding[]})|
   (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V3';readonly bindings:readonly EvidenceBinding[];readonly titleProofBindings:readonly TitleProofBinding[]})|
-  (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V4';readonly bindings:readonly EvidenceBinding[];readonly titleProofBindings:readonly TitleProofBinding[];readonly dispatchProofBindings:readonly DispatchProofBinding[]});
+  (AttachmentManifestBase&{readonly format:'XPH_EVIDENCE_V4';readonly bindings:readonly EvidenceBinding[];readonly titleProofBindings:readonly TitleProofBinding[];readonly dispatchProofBindings:readonly DispatchProofBinding[];readonly outcomeWaterpoint?:string;readonly cashWaterpoint?:string;readonly invoiceWaterpoint?:string;readonly draftWaterpoint?:string});
 interface EvidenceReconciliation {readonly missingIds:readonly string[];readonly corruptIds:readonly string[];readonly orphanKeys:readonly string[]}
 const SUPPORTED_HISTORY=[
   '20261230000100_foundation','20261230000200_rbac','20261230000300_core_session','20261230000400_core_project_customer',
   '20261230000500_core_sku_unit','20261230000600_core_supplier_manufacturer','20261230000700_core_warehouse_master',
-  '20261230000800_core_evidence_attachment','20261230000900_core_evidence_register_review','20261230001000_core_purchase_order','20261230001100_core_feature_configuration','20261230001200_core_receipt_arrival','20261230001300_core_receipt_disposition','20261230001400_core_goods_receipt_posting','20261230001500_core_customer_grade','20261230001600_core_manual_sales_order','20261230001700_core_stock_reservation','20261230001800_core_stock_dispatch_transit','20261230001900_core_delivery_signature_receivable',
+  '20261230000800_core_evidence_attachment','20261230000900_core_evidence_register_review','20261230001000_core_purchase_order','20261230001100_core_feature_configuration','20261230001200_core_receipt_arrival','20261230001300_core_receipt_disposition','20261230001400_core_goods_receipt_posting','20261230001500_core_customer_grade','20261230001600_core_manual_sales_order','20261230001700_core_stock_reservation','20261230001800_core_stock_dispatch_transit','20261230001900_core_delivery_signature_receivable','20261230002000_core_delivery_reject_return_quarantine','20261230002100_core_signed_return_and_red_correction','20261230002200_core_cash_registration_allocation','20261230002300_core_invoice_matching_project_ledger','20261230002400_delivery_price_and_order_draft','20261230002500_smart_text_intake',
 ] as const;
+/** 020 fixtures bind the complete new typed history, not just files. Older
+ * V4 schema bytes/algorithm remain unchanged; no actual customer papers are copied. */
+async function outcomeWaterpoint(tx:Transaction,signed=false){
+  const tables=['delivery_refusal_request','delivery_refusal_request_line','delivery_refusal_event','delivery_refusal_command','rejected_return_request','rejected_return_request_line','rejected_return_event','rejected_return_command','rejected_return_posting','rejected_return_post_line','transit_outcome_order','transit_outcome_guard',...(signed?['signed_return_request','signed_return_request_line','signed_return_event','signed_return_command','signed_return_posting','signed_return_post_line','receivable_adjustment','signed_return_guard']:[])] as const;
+  const h=createHash('sha256');
+  for(const t of tables){const query='SELECT * FROM '+t,rows=await tx.query({sqlite:query,postgres:query,values:[]});
+    const sorted=rows.map(r=>JSON.stringify(Object.fromEntries(Object.entries(r).sort(([a],[b])=>a<b?-1:a>b?1:0)),(_k,v:unknown)=>typeof v==='bigint'?v.toString():v)).sort();
+    h.update(JSON.stringify([t,sorted]));}
+  return h.digest('hex');
+}
+/** New 022 digest covers the actual cash facts and shared consumption watermarks.
+ * The old 8–21 manifest shape/hash calculation is unchanged. */
+async function cashWaterpoint(tx:Transaction){
+ const tables=['cash_record_request','cash_record_part','cash_record_event','cash_record_command','cash_record_posting','cash_allocation_request','cash_allocation_line','cash_allocation_event','cash_allocation_command','cash_allocation_posting','cash_allocation_post_line','cash_allocation_reversal','finance_item_guard'] as const;
+ const h=createHash('sha256');
+ for(const table of tables){
+  const q='SELECT * FROM '+table,rows=await tx.query({sqlite:q,postgres:q,values:[]});
+  h.update(JSON.stringify([table,rows.map(r=>JSON.stringify(Object.fromEntries(Object.entries(r).sort(([a],[b])=>a<b?-1:a>b?1:0)),(_k,v:unknown)=>typeof v==='bigint'?v.toString():v)).sort()]));
+ }
+ // The existing shared journal is authoritative. Bind actual cash postings
+ // and every associated journal line; no new monetary projection is stored.
+ for(const q of [sql`SELECT p.* FROM posting_event p WHERE p.event_kind IN ('CASH_REGISTERED','CASH_REGISTRATION_CORRECTED','CASH_ALLOCATED','CASH_ALLOCATION_REVERSED')`,sql`SELECT j.* FROM journal_line j JOIN posting_event p ON p.id=j.posting_id WHERE p.event_kind IN ('CASH_REGISTERED','CASH_REGISTRATION_CORRECTED','CASH_ALLOCATED','CASH_ALLOCATION_REVERSED')`]){
+  const rows=await tx.query(q);h.update(JSON.stringify(rows.map(r=>JSON.stringify(Object.fromEntries(Object.entries(r).sort(([a],[b])=>a<b?-1:a>b?1:0)),(_k,v:unknown)=>typeof v==='bigint'?v.toString():v)).sort()));
+ }
+ return h.digest('hex');
+}
+async function invoiceWaterpoint(tx:Transaction){
+ const tables=['invoice_record_request','invoice_record_line','invoice_record_event','invoice_record_command','invoice_record','invoice_match_request','invoice_match_line','invoice_match_event','invoice_match_command','invoice_match_posting','invoice_match_post_line','invoice_match_reversal'] as const;
+ const h=createHash('sha256');
+ for(const table of tables){
+  const q='SELECT * FROM '+table,rows=await tx.query({sqlite:q,postgres:q,values:[]});
+  h.update(JSON.stringify([table,rows.map(r=>JSON.stringify(Object.fromEntries(Object.entries(r).sort(([a],[b])=>a<b?-1:a>b?1:0)),(_k,v:unknown)=>typeof v==='bigint'?v.toString():v)).sort()]));
+ }
+ return h.digest('hex');
+}
+/** Digest only, not raw customer intake or additional personal information. */
+async function draftWaterpoint(tx:Transaction,smart:boolean){
+ const tables=['delivery_price_terms','delivery_price_decision','delivery_order_source','delivery_proxy_intent','delivery_order_line_price','delivery_price_end_request','delivery_price_end_decision',...(smart?['ai_intake_job','ai_intake_line','smart_alias_request','smart_alias_decision','customer_alias','sku_alias','ai_intake_review_line','ai_intake_confirmation']:[])] as const,h=createHash('sha256');
+ const sorted=(rows:readonly Record<string,unknown>[])=>rows.map(r=>JSON.stringify(Object.fromEntries(Object.entries(r).sort(([a],[b])=>a<b?-1:a>b?1:0)),(_k,v:unknown)=>typeof v==='bigint'?v.toString():v)).sort();
+ for(const table of tables){const q='SELECT * FROM '+table;h.update(JSON.stringify([table,sorted(await tx.query({sqlite:q,postgres:q,values:[]}))]));}
+ for(const table of ['sales_order','sales_order_revision','sales_order_revision_line','sales_order_event'] as const){
+  const key=table==='sales_order'?'id':'header_id',q='SELECT x.* FROM '+table+' x JOIN delivery_order_source d ON d.header_id=x.'+key+' AND d.org_id=x.org_id AND d.project_id=x.project_id';
+  h.update(JSON.stringify([table,sorted(await tx.query({sqlite:q,postgres:q,values:[]}))]));
+ }
+ return h.digest('hex');
+}
 async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
   // Read known local immutable migration SQL outside the DB transaction; no manifest-supplied paths.
   const supported=SUPPORTED_HISTORY.map(name=>({name,checksum:createHash('sha256').update(readFileSync(new URL('../../prisma/'+db.dialect+'/migrations/'+name+'/migration.sql',import.meta.url))).digest('hex')}));
@@ -174,7 +220,7 @@ async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
       if(checksum.length!==64||!HEX.test(checksum)||r.finished_at==null||r.rolled_back_at!==null)throw new EvidenceError(503);
       return {name,checksum};
     });
-    if(![8,9,10,11,12,13,14,15,16,17,18,19].includes(schema.length)||schema.some((m,i)=>m.name!==supported[i]?.name||m.checksum!==supported[i]?.checksum))throw new EvidenceError(503);
+    if(![8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25].includes(schema.length)||schema.some((m,i)=>m.name!==supported[i]?.name||m.checksum!==supported[i]?.checksum))throw new EvidenceError(503);
     const rows=await tx.query(sql`SELECT * FROM attachment ORDER BY id LIMIT 129`);
     if(rows.length>128)throw new EvidenceError(503);
     const objects=rows.map(fromRow);
@@ -209,15 +255,15 @@ async function referenceSnapshot(db:Database):Promise<EvidenceManifest>{
         if(BigInt(b.financeReviewEventVersion)<1n||r.actual_event_version===null||fieldBigInt(r.actual_event_version).toString()!==b.financeReviewEventVersion||r.actual_disposition_id!==b.dispositionId||r.actual_attachment_id!==b.attachmentId||!a||a.orgId!==b.orgId||a.projectId!==b.projectId||a.uploaderId!==b.uploaderId)throw new EvidenceError(503);
         return b;
       });
-      if(schema.length===18||schema.length===19){
-        if(schema.length===19){try{if(!await hasSignatureSchema(tx))throw new EvidenceError(503);}catch{throw new EvidenceError(503);}}
+      if(schema.length>=18){
+        if(schema.length>=19){try{if(!await hasSignatureSchema(tx))throw new EvidenceError(503);}catch{throw new EvidenceError(503);}}
         const dispatchProofBindings:DispatchProofBinding[]=[];let move='',slot='';
         // One database snapshot for every page. References can grow while the
         // original objects remain constant. Never silently truncate that history.
         for(;;){const page=await tx.query(sql`SELECT * FROM s18_proof_manifest WHERE (move_id,slot)>(${move},${slot}) ORDER BY move_id,slot LIMIT 512`);
           if(!page.length)break;for(const row of page){const proof=verifiedProof(row);dispatchProofBindings.push(proof);move=proof.moveId;slot=proof.slot;}
           if(page.length<512)break;}
-        const data={schema,objects,bindings,titleProofBindings,dispatchProofBindings};
+        const data={schema,objects,bindings,titleProofBindings,dispatchProofBindings,...(schema.length>=20?{outcomeWaterpoint:await outcomeWaterpoint(tx,schema.length>=21)}:{}),...(schema.length>=22?{cashWaterpoint:await cashWaterpoint(tx)}:{}),...(schema.length>=23?{invoiceWaterpoint:await invoiceWaterpoint(tx)}:{}),...(schema.length>=24?{draftWaterpoint:await draftWaterpoint(tx,schema.length>=25)}:{})};
         return {format:'XPH_EVIDENCE_V4',...data,waterpoint:createHash('sha256').update(JSON.stringify(data)).digest('hex')};
       }
       return {format:'XPH_EVIDENCE_V3',schema,objects,bindings,titleProofBindings,waterpoint:createHash('sha256').update(JSON.stringify({schema,objects,bindings,titleProofBindings})).digest('hex')};

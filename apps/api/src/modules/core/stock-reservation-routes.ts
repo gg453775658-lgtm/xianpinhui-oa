@@ -31,6 +31,7 @@ export function registerFixtureReservationRoutes(app:FastifyInstance,config:Fixt
    get(warehouse+path,D2_PAGING,(r,a)=>reads.read(a,d2param(r,'projectId'),d2param(r,'warehouseId'),sent,undefined,pageLimit(r.query.limit),r.query.after??''));
    get(warehouse+path+'/:id',D2_EMPTY,(r,a)=>reads.read(a,d2param(r,'projectId'),d2param(r,'warehouseId'),sent,d2param(r,'id')));
   }
+  get(warehouse+'/dispatches/:id/print-preview',D2_EMPTY,(r,a)=>reads.printPreview(a,d2param(r,'projectId'),d2param(r,'warehouseId'),d2param(r,'id')));
   const pick={position:{type:'integer',minimum:1,maximum:200},layerId:D2_UUID,lotId:D2_UUID,baseQtyE3:D2_POS};
   post(warehouse+'/reservations/:id/dispatch',{expectedReservationVersion:D2_POS,expectedDispatchVersion:zero,requestedBaseQtyE3:D2_POS,pickedAllocations:{type:'array',minItems:1,maxItems:200,items:d2schemaObj(pick,Object.keys(pick))}},(r,a)=>dispatch.post(a,d2param(r,'projectId'),d2param(r,'warehouseId'),d2param(r,'id'),r.body,r.headers['idempotency-key'],r.id),64*1024);
   post(warehouse+'/reservations',{saleId:D2_UUID,saleApprovalVersion:D2_POS,saleContentVersion:D2_POS,saleLineId:D2_UUID,requestedBaseQtyE3:D2_POS,expectedPolicyVersion:D2_POS},(r,a)=>stock.mutate(a,d2param(r,'projectId'),d2param(r,'warehouseId'),'REQUESTED',undefined,r.body,r.headers['idempotency-key'],r.id));

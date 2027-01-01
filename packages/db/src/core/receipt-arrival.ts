@@ -1,11 +1,13 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {ArrivalPlanningError,ARRIVAL_REJECTION_REASONS,ARRIVAL_REVIEW_RETURN_REASONS,normalizeReviewReturnReason,
-  normalizeArrivalObservation,shanghaiCaptureDay,evaluateReceiptSplitCandidate,evaluateSourceQuotaCandidate,
+  normalizeArrivalObservation,normalizeArrivalReportIdentity,shanghaiCaptureDay,evaluateReceiptSplitCandidate,evaluateSourceQuotaCandidate,
   evaluateArrivalRevisionCandidate,type NormalizedArrivalObservation} from '@xph/domain';
 import {fieldBigInt,isUniqueViolation,type Transaction} from '../connection.js';
 import {sql} from '../sql.js';
 import {authorize,projectAuthorizedRecord,type AccessGrant,type AuthenticatedSubject} from '../authorization.js';
 import {AuthSessions,type SessionChannel} from '../session.js';
+import {currentBatchReportOptions} from './receipt-report-options.js';
+import {eligibleReceiptManufacturers} from './receipt-manufacturer-options.js';
 
 export {ARRIVAL_REJECTION_REASONS,ARRIVAL_REVIEW_RETURN_REASONS};
 export const ARRIVAL_REPORT_TYPES=Object.freeze(['INSPECTION_REPORT','CONFORMITY_CERTIFICATE'] as const);
@@ -292,7 +294,7 @@ async function insertSnapshot(tx:Transaction,a:Arrival,r:Snapshot,operation:'CRE
   await tx.execute(sql`INSERT INTO receipt_arrival_revision(org_id,project_id,header_id,content_version,created_header_version,creation_operation,revision_day,correction_reason,line_count)
     VALUES(${a.orgId},${a.projectId},${a.id},${r.contentVersion},${r.createdHeaderVersion},${operation},${r.revisionDay},${r.correctionReason},${r.lineCount})`);
 }
-async function channelVerified(tx:Transaction,a:Arrival,o:NormalizedArrivalObservation,day:string):Promise<boolean>{
+async function channelVerified(tx:Transaction,a:Pick<Arrival,'orgId'|'projectId'|'supplierId'>,o:Pick<NormalizedArrivalObservation,'actualManufacturerId'|'actualSkuId'>,day:string):Promise<boolean>{
   if(o.actualManufacturerId===null)return false;
   return (await tx.query(sql`SELECT ch.manufacturer_id FROM supplier_manufacturer ch JOIN manufacturer mf ON mf.org_id=ch.org_id AND mf.id=ch.manufacturer_id
    JOIN supplier sp ON sp.org_id=ch.org_id AND sp.id=ch.supplier_id JOIN project_supplier ps ON ps.org_id=sp.org_id AND ps.supplier_id=sp.id AND ps.project_id=${a.projectId}
@@ -484,6 +486,39 @@ export class ReceiptArrivals{
     id(pid);id(wid);id(poId);return this.#sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
       const w=scopeFor(s,pid,wid),g=await grant(tx,s,w,'receipt.read'),src=await getSource(tx,w,poId);
       return {...sourceDto(tx,g,src),lines:(await getSourceLines(tx,src)).map(l=>sourceLineDto(tx,g,src,l))};
+    });
+  }
+  async manufacturerOptions(a:ReceiptArrivalSession,pid:string,wid:string,poId:string,sourceLineId:string,
+      approvedContentVersion:unknown,limit:number,after:string){
+    id(pid);id(wid);id(poId);id(sourceLineId);if(after)id(after);pageLimit(limit);
+    const version=integer(approvedContentVersion).toString();
+    const epoch=this.#clock();if(!Number.isSafeInteger(epoch)||epoch<0||epoch>253402185599999)throw new Error('Invalid trusted clock');
+    const day=shanghaiCaptureDay(new Date(epoch).toISOString());
+    return this.#sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
+      const w=scopeFor(s,pid,wid),read=await grant(tx,s,w,'receipt.read'),record=await grant(tx,s,w,'receipt.record');
+      if(!read.roles.some(role=>record.roles.includes(role)))fail(404);
+      const src=await getSource(tx,w,poId);if(src.approvedContentVersion!==version)fail(409);
+      const line=(await getSourceLines(tx,src)).find(x=>x.sourceLineId===sourceLineId);if(!line)fail(404);
+      const eligible=await eligibleReceiptManufacturers(tx,src,line.skuId,day,limit,after);
+      return {items:eligible.items.map(m=>({...m,matchesExpectedManufacturer:line.expectedManufacturerId===null?null:m.manufacturerId===line.expectedManufacturerId,
+        requiresVariationReview:line.expectedManufacturerId!==null&&m.manufacturerId!==line.expectedManufacturerId})),total:eligible.total};
+    });
+  }
+  async reportOptions(a:ReceiptArrivalSession,pid:string,wid:string,poId:string,sourceLineId:string,
+      approvedContentVersion:unknown,manufacturerId:unknown,batchNo:unknown,productionDate:unknown){
+    id(pid);id(wid);id(poId);id(sourceLineId);const version=integer(approvedContentVersion).toString(),manufacturer=id(manufacturerId);
+    const observed=plan(()=>normalizeArrivalReportIdentity(batchNo,productionDate));
+    const epoch=this.#clock();if(!Number.isSafeInteger(epoch)||epoch<0||epoch>253402185599999)throw new Error('Invalid trusted clock');
+    const day=shanghaiCaptureDay(new Date(epoch).toISOString());
+    return this.#sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
+      const w=scopeFor(s,pid,wid),read=await grant(tx,s,w,'receipt.read'),record=await grant(tx,s,w,'receipt.record');
+      if(!read.roles.some(role=>record.roles.includes(role)))fail(404);
+      const src=await getSource(tx,w,poId);
+      if(src.approvedContentVersion!==version)fail(409);
+      const line=(await getSourceLines(tx,src)).find(x=>x.sourceLineId===sourceLineId);if(!line)fail(404);
+      if(observed.productionDate>day||(line.expectedManufacturerId!==null&&line.expectedManufacturerId!==manufacturer)||
+        !await channelVerified(tx,src,{actualManufacturerId:manufacturer,actualSkuId:line.skuId},day))return {items:[]};
+      return {items:await currentBatchReportOptions(tx,src,line.skuId,manufacturer,observed,day,BigInt(epoch))};
     });
   }
   async list(a:ReceiptArrivalSession,pid:string,wid:string,limit:number,after:string){

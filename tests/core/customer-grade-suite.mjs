@@ -43,7 +43,7 @@ export async function runGradeSuite(t,fixture){
  t.after(async()=>{try{if(ep)await ep.app.close();}finally{await fixture.close();}});
  await t.test('[示例] 015 fresh exact history, no grade defaults, six actions and six real roles Web/Mini',async()=>{
   const history=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);
-  assert.equal(history.length,19);assert.equal(history[18].migration_name,'20261230001900_core_delivery_signature_receivable');assert.equal(history[16].migration_name,'20261230001700_core_stock_reservation');assert.equal(history[17].migration_name,'20261230001800_core_stock_dispatch_transit');assert.equal(history[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(history[14].migration_name,'20261230001500_core_customer_grade');assert.equal(history[13].migration_name,'20261230001400_core_goods_receipt_posting');
+  assert.equal(history.length,25);assert.equal(history[24].migration_name,'20261230002500_smart_text_intake');assert.equal(history[23].migration_name,'20261230002400_delivery_price_and_order_draft');assert.equal(history[22].migration_name,'20261230002300_core_invoice_matching_project_ledger');assert.equal(history[21].migration_name,'20261230002200_core_cash_registration_allocation');assert.equal(history[20].migration_name,'20261230002100_core_signed_return_and_red_correction');assert.equal(history[19].migration_name,'20261230002000_core_delivery_reject_return_quarantine');assert.equal(history[18].migration_name,'20261230001900_core_delivery_signature_receivable');assert.equal(history[16].migration_name,'20261230001700_core_stock_reservation');assert.equal(history[17].migration_name,'20261230001800_core_stock_dispatch_transit');assert.equal(history[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(history[14].migration_name,'20261230001500_core_customer_grade');assert.equal(history[13].migration_name,'20261230001400_core_goods_receipt_posting');
   assert.deepEqual(await counts(db),Array(8).fill(0n));
   assert.deepEqual(ACTION_CODES.filter(gradeAction).sort(),['customer.grade.assignment.read','customer.grade.assignment.request','customer.grade.assignment.review','customer.grade.catalog.read','customer.grade.catalog.request','customer.grade.catalog.review']);
   assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(r=>r.code),[...ACTION_CODES].sort());
@@ -58,7 +58,9 @@ export async function runGradeSuite(t,fixture){
   assert.equal(H.ok(await C.get('OWNER',BASE)).total,'0');assert.equal(H.ok(await C.get('OWNER',route+'/grade')).state,'NONE');
   assert.equal(H.ok(await C.get('OWNER',route+'/grade-versions')).frontier.currentVersion,'0');
   await H.expect(C.get('OWNER','/api/v1/delivery/prices/quote'),404);
-  assert.equal(H.ok(await C.get('OWNER','/api/v1/core/features/delivery.prices')).registryStatus,'NOT_IMPLEMENTED');
+  const currentPrices=H.ok(await C.get('OWNER','/api/v1/core/features/delivery.prices'));
+  assert.equal(currentPrices.registryStatus,'IMPLEMENTED');assert.equal(currentPrices.state,'DISABLED');
+  assert.equal(currentPrices.configVersion,'0');assert.equal(currentPrices.canEnable,true);assert.equal(currentPrices.explicitConfiguration,false);
  });
  await t.test('[示例] dictionary pending creates no actual grade; independent current Owner approval, replay no second event',async()=>{
   const key=u(),b=create('EX_A');req1=H.ok(await C.post('OWNER',BASE+'/requests',b,key));
@@ -399,6 +401,7 @@ export async function runGradeUpgrade(t,fixture,createFixture){
   assert.equal(H.ok(await C.get('WAREHOUSE',root+'/inventory-layers')).total,'1');
   const features=H.ok(await C.get('OWNER','/api/v1/core/features')).items.filter(x=>x.registryStatus==='NOT_IMPLEMENTED');
   assert.equal(features.length,27);assert(features.every(x=>x.state==='DISABLED'&&x.canEnable===false));
+  assert.equal(H.ok(await C.get('OWNER','/api/v1/core/features/delivery.prices')).registryStatus,'NOT_IMPLEMENTED');
   assert.deepEqual(await snapshot(db,retained),before);
  });
  await t.test('[示例] actual 15 V3 byte restore includes prior D2 original title and reports; 14/15 mismatch rejected',async()=>{

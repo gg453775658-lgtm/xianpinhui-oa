@@ -34,4 +34,36 @@ export {StockDispatches} from './core/stock-dispatch.js';
 export {StockDispatchReader} from './core/dispatch-read.js';
 export {DeliverySignatures} from './core/signature-write.js';
 export {SignatureReads} from './core/signature-read.js';
+export {DeliveryOutcomes} from './core/outcome-write.js';
+export {DeliveryOutcomeReads} from './core/outcome-read.js';
+export {ReturnInventoryReads} from './core/return-inventory.js';
 export {StockReservations} from './core/stock-reservation.js';
+export {SignedReturns} from './core/signed-returns/service.js';
+
+export {CashRecords} from './core/cash-allocation/records.js';
+export {CashAllocations} from './core/cash-allocation/allocations.js';
+export {openItemFacts,netCashAllocated,hasCashSchema,type OpenItemFacts,type Scope,type ItemRef} from './core/cash-allocation/balances.js';
+export {lockOpenItems,advanceOpenItems,type GuardLock} from './core/cash-allocation/guards.js';
+
+export {PaperInvoices} from './core/invoice-reconcile/register.js';
+export {FinanceCounterparties} from './core/finance-counterparties.js';
+export {InvoiceMatches} from './core/invoice-reconcile/matches.js';
+export {ProjectInvoiceLedger} from './core/invoice-reconcile/ledger.js';
+export {hasInvoiceSchema,activeInvoiceMatched,matchedForItem} from './core/invoice-reconcile/facts.js';
+export type {InvoiceFinanceSources} from './core/invoice-reconcile/finance.js';
+export {invoiceFinanceSources} from './core/invoice-reconcile/adapter.js';
+
+// Local domain-service integration. HTTP registration still requires explicit fixture sessions.
+export {DeliveryTerms,type ProposedTerms} from './delivery/order-draft/price-store.js';
+export {ProxyDrafts} from './delivery/order-draft/proxy-store.js';
+export {DraftAccessError} from './delivery/order-draft/capability.js';
+export {type Selection} from './delivery/order-draft/scoped-plan.js';
+
+export {DraftRuleError} from '@xph/domain';
+
+export {DeliveryPriceLifecycle} from './delivery/order-draft/price-lifecycle.js';
+export {DraftFrontContract} from './delivery/order-draft/front-contract.js';
+
+export {TextIntakeCapture} from './smart/intake-confirm/text-store.js';
+export {TextOrderConfirmation,type TextReviewInput} from './smart/intake-confirm/text-confirm.js';
+export {ApprovedAliases,type AliasEdit} from './smart/intake-confirm/alias-store.js';

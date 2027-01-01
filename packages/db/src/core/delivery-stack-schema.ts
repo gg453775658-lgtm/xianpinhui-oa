@@ -1,0 +1,20 @@
+import type {Transaction} from '../connection.js';
+import {sql} from '../sql.js';
+import {d2fail,d2n} from './compliance-rule.js';
+/** Recognize only explicitly registered complete later schemas, not arbitrary future prefixes. */
+export const DELIVERY_DRAFT_SCHEMA='20261230002400_delivery_price_and_order_draft';
+export const SMART_TEXT_SCHEMA='20261230002500_smart_text_intake';
+export function isDeliveryEra(latest:string){return latest===DELIVERY_DRAFT_SCHEMA||latest===SMART_TEXT_SCHEMA;}
+const deliveryTables="'delivery_price_terms','delivery_price_decision','delivery_order_source','delivery_proxy_intent','delivery_order_line_price','delivery_price_end_request','delivery_price_end_decision'";
+const smartTables="'ai_intake_job','ai_intake_line','smart_alias_request','smart_alias_decision','customer_alias','sku_alias','ai_intake_review_line','ai_intake_confirmation'";
+const known=new WeakMap<Transaction,boolean>();
+export async function requireDeliveryEra(tx:Transaction,latest:string){
+ if(!isDeliveryEra(latest))d2fail(503);if(known.get(tx))return true;
+ const [m]=await tx.query(sql`SELECT COUNT(*) AS n FROM _prisma_migrations WHERE migration_name=${DELIVERY_DRAFT_SCHEMA} AND finished_at IS NOT NULL AND rolled_back_at IS NULL`);
+ const head='SELECT COUNT(*) AS n FROM ';
+ const count=async(t:string)=>{const [r]=await tx.query({sqlite:head+"sqlite_master WHERE type='table' AND name IN ("+t+")",postgres:head+"information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name IN ("+t+")",values:[]});return r?d2n(r,'n'):-1n;};
+ const [smart]=await tx.query(sql`SELECT COUNT(*) AS n FROM _prisma_migrations WHERE migration_name=${SMART_TEXT_SCHEMA} AND finished_at IS NOT NULL AND rolled_back_at IS NULL`);
+ const expected=latest===SMART_TEXT_SCHEMA?1n:0n;
+ if(!m||!smart||d2n(m,'n')!==1n||d2n(smart,'n')!==expected||await count(deliveryTables)!==7n||await count(smartTables)!==8n*expected)d2fail(503);
+ known.set(tx,true);return true;
+}

@@ -1,7 +1,10 @@
 import {createHash,randomUUID} from 'node:crypto';
+import {scopeDraft,type Target,type Selection} from '../delivery/order-draft/scoped-plan.js';
+import {DraftAccessError} from '../delivery/order-draft/capability.js';
+import {DraftRuleError} from '@xph/domain';
 import {fieldBigInt,isUniqueViolation,type Transaction} from '../connection.js';
 import {sql} from '../sql.js';
-import {authorize,projectAuthorizedRecord,type AuthenticatedSubject,type AccessGrant} from '../authorization.js';
+import {authorize,loadEnabledSubject,projectAuthorizedRecord,type AuthenticatedSubject,type AccessGrant} from '../authorization.js';
 import {AuthSessions,type SessionChannel} from '../session.js';
 import {d2moment,type TrustedD2Moment} from './compliance-rule.js';
 
@@ -96,7 +99,8 @@ function order(row:Row):Order{
   const lastRejectReason=lastEvent==='REJECT'&&status==='DRAFT'?reason(row.last_reason):null;
   return {orgId:id(row.org_id),projectId:id(row.project_id),id:id(row.id),makerId:id(row.maker_id),source:asString(row.source),channel:asString(row.channel),docNo:asString(row.doc_no),status,headerVersion:n(row,'version'),lastEvent,lastRejectReason,approvedBy,lastContentVersion:n(row,'last_content_version')};
 }
-function snapshotHeader(r:Row):FrozenHeader{return {basisReference:decoded(()=>basis(r.basis_reference)),projectKind:asString(r.project_kind),projectName:asString(r.project_name),projectVersion:n(r,'project_version'),
+function savedBasis(value:unknown):string { if(typeof value==='string'&&value.startsWith('SO-SRC-')&&UUID.test(value.slice(7)))return value;return basis(value);}
+function snapshotHeader(r:Row):FrozenHeader{return {basisReference:decoded(()=>savedBasis(r.basis_reference)),projectKind:asString(r.project_kind),projectName:asString(r.project_name),projectVersion:n(r,'project_version'),
   customerId:id(r.customer_id),customerName:asString(r.customer_name),customerVersion:n(r,'customer_version'),customerLinkVersion:n(r,'customer_link_version'),
   plannedWarehouseId:id(r.warehouse_id),warehouseName:asString(r.warehouse_name),warehouseVersion:n(r,'warehouse_version'),warehouseLinkVersion:n(r,'warehouse_link_version'),plannedDeliveryDate:asString(r.planned_delivery_date)};}
 function snapshot(r:Row):Snapshot{return {...snapshotHeader(r),contentVersion:n(r,'content_version'),createdHeaderVersion:n(r,'created_header_version'),lineCount:n(r,'line_count'),grossCents:n(r,'gross_cents'),netCents:n(r,'net_cents'),taxCents:n(r,'tax_cents')};}
@@ -116,7 +120,7 @@ async function grant(tx:Transaction,s:AuthenticatedSubject,project:string,action
   const g=await authorize(tx,s,{action,orgId:s.orgId,projectIds:[project],...(makerId===undefined?{}:{makerId})});
   if(!g)fail(404);return g;
 }
-async function makerWarehouse(tx:Transaction,s:AuthenticatedSubject,project:string,warehouses:readonly string[]):Promise<void>{
+export async function makerWarehouse(tx:Transaction,s:AuthenticatedSubject,project:string,warehouses:readonly string[]):Promise<void>{
   // Both SALES and the independent warehouse grant must be the actual same SALESPERSON role.
   const p=await grant(tx,s,project,'sales.create');
   for(const action of ['master.project.read','master.customer.read','master.sku.read'] as const){const read=await authorize(tx,s,{action,orgId:s.orgId,projectIds:[project]});if(!read?.roles.includes('SALESPERSON'))fail(404);}
@@ -149,7 +153,7 @@ async function getSnapshot(tx:Transaction,o:Order,version:bigint|null):Promise<F
   const h=decoded(()=>snapshot(r)),rows=await tx.query(sql`SELECT * FROM sales_order_revision_line WHERE org_id=${o.orgId} AND project_id=${o.projectId} AND header_id=${o.id} AND content_version=${h.contentVersion} ORDER BY position`);
   const loaded=decoded(()=>rows.map(line)),sum=decoded(()=>totals(loaded));if(!loaded.length||BigInt(rows.length)!==h.lineCount||sum.grossCents!==h.grossCents||sum.netCents!==h.netCents||sum.taxCents!==h.taxCents)fail(503);return {...h,lines:loaded};
 }
-async function resolveHeader(tx:Transaction,o:Pick<Order,'orgId'|'projectId'>,c:Pick<ContentInput,'basisReference'|'customerId'|'plannedWarehouseId'|'plannedDeliveryDate'>,day:string):Promise<FrozenHeader>{
+export async function resolveHeader(tx:Transaction,o:Pick<Order,'orgId'|'projectId'>,c:Pick<ContentInput,'basisReference'|'customerId'|'plannedWarehouseId'|'plannedDeliveryDate'>,day:string):Promise<FrozenHeader>{
   if(c.plannedDeliveryDate<day)fail(422);
   const row=(await tx.query(sql`SELECT p.kind AS project_kind,p.name AS project_name,p.version AS project_version,
       s.id AS customer_id,s.name AS customer_name,s.version AS customer_version,ps.version AS customer_link_version,
@@ -166,7 +170,7 @@ async function resolveHeader(tx:Transaction,o:Pick<Order,'orgId'|'projectId'>,c:
   if(!row)fail(404);return snapshotHeader({...row,basis_reference:c.basisReference,planned_delivery_date:c.plannedDeliveryDate});
 }
 function halfUp(numerator:bigint,denominator:bigint):bigint{return (numerator+denominator/2n)/denominator;}
-async function resolveLine(tx:Transaction,o:Pick<Order,'orgId'|'projectId'>,l:LineInput,anchor:{lineId:string;lineNo:bigint;position:bigint},day:string):Promise<FrozenLine>{
+export async function pricedUnitRow(tx:Transaction,o:Pick<Order,'orgId'|'projectId'>,l:Pick<LineInput,'skuId'|'unitId'>,day:string):Promise<Row>{
   const r=(await tx.query(sql`SELECT s.id AS sku_id,s.name AS sku_name,s.version AS sku_version,ps.version AS sku_link_version,
       u.id AS unit_id,u.name AS unit_name,u.identity_version AS unit_identity_version,v.version AS unit_version,v.effective_from AS unit_effective_from,v.numerator,v.denominator,
       s.base_unit_id,b.name AS base_unit_name,s.base_version AS base_unit_version
@@ -179,6 +183,10 @@ async function resolveLine(tx:Transaction,o:Pick<Order,'orgId'|'projectId'>,l:Li
     WHERE ps.org_id=${o.orgId} AND ps.project_id=${o.projectId} AND ps.sku_id=${l.skuId}
       AND ps.status='ACTIVE' AND ps.valid_from<=${day} AND (ps.valid_until_exclusive IS NULL OR ps.valid_until_exclusive>${day}) AND s.status='ACTIVE' AND u.status='ACTIVE' AND b.status='ACTIVE'`))[0];
   if(!r)fail(404);
+  return r;
+}
+async function resolveLine(tx:Transaction,o:Pick<Order,'orgId'|'projectId'>,l:LineInput,anchor:{lineId:string;lineNo:bigint;position:bigint},day:string):Promise<FrozenLine>{
+  const r=await pricedUnitRow(tx,o,l,day);
   const unitVersion=n(r,'unit_version');if(unitVersion!==l.expectedUnitVersion)fail(409);
   const numerator=n(r,'numerator'),denominator=n(r,'denominator'),mult=l.qtyE3*numerator;
   if(numerator<=0n||denominator<=0n||mult%denominator!==0n)fail(422);
@@ -207,7 +215,42 @@ async function freeze(tx:Transaction,o:Order,c:ContentInput,prev:FullSnapshot|nu
   }
   return {...header,contentVersion:prev?next(prev.contentVersion):1n,createdHeaderVersion:hv,...totals(lines),lines};
 }
-async function revalidate(tx:Transaction,o:Order,old:FullSnapshot,day:string):Promise<void>{
+/** Re-price only an actual persisted linked draft, never edit the historic
+ * price or substitute a manual order. This shares the original approved
+ * pricing adapter and the actual maker's current feature/project/warehouse
+ * authorization at the normal submit and independent approve boundaries. */
+async function revalidateLinkedPrice(tx:Transaction,o:Order,old:FullSnapshot,moment:TrustedD2Moment){
+ if(o.source==='MANUAL')return;
+ if(o.source!=='INTERNAL_PROXY'&&o.source!=='SMART_TEXT')fail(503);
+ const rows=await tx.query(sql`SELECT d.source_kind,d.source_object_id,d.source_version,d.actor_id,d.customer_id,d.warehouse_id FROM delivery_order_source d
+  JOIN sales_order a ON a.org_id=d.org_id AND a.project_id=d.project_id AND a.id=d.header_id AND a.source=d.source_kind AND a.source_object_id=d.source_object_id AND a.source_version=d.source_version
+  WHERE d.org_id=${o.orgId} AND d.project_id=${o.projectId} AND d.header_id=${o.id}`);
+ const link=rows[0];if(rows.length!==1||!link||link.source_kind!==o.source||link.actor_id!==o.makerId||link.customer_id!==old.customerId||link.warehouse_id!==old.plannedWarehouseId||old.basisReference!=='SO-SRC-'+link.source_object_id)fail(503);
+ const sourceId=decoded(()=>id(link.source_object_id)),version=n(link,'source_version').toString();
+ const bound=await tx.query(sql`SELECT line_id,line_ref,rule_id,rule_version FROM delivery_order_line_price WHERE org_id=${o.orgId} AND project_id=${o.projectId} AND header_id=${o.id} AND content_version=${old.contentVersion}`);
+ if(bound.length!==old.lines.length)fail(503);const byId=new Map(bound.map(r=>[decoded(()=>id(r.line_id)),r]));if(byId.size!==bound.length)fail(503);
+ const maker=await loadEnabledSubject(tx,o.orgId,o.makerId);if(!maker)fail(409);
+ // Same ordinary project/SKU coordination point as effective-price approval.
+ if(tx.dialect==='postgres')for(const sku of [...new Set(old.lines.map(l=>l.skuId))].sort()){
+  if((await tx.query(sql`SELECT sku_id FROM project_sku WHERE org_id=${o.orgId} AND project_id=${o.projectId} AND sku_id=${sku} FOR UPDATE`)).length!==1)fail(409);
+ }
+ const picks=old.lines.map(l=>{const b=byId.get(l.lineId);if(!b)fail(503);return {lineRef:decoded(()=>id(b.line_ref)),skuId:l.skuId,unitId:l.unitId,qtyE3:l.qtyE3.toString()};});
+ let plan:Awaited<ReturnType<typeof scopeDraft>>['plan'];
+ try{({plan}=await scopeDraft(tx,maker,o.source,sourceId,version,{projectId:o.projectId,warehouseId:old.plannedWarehouseId,customerId:old.customerId,deliveryDate:old.plannedDeliveryDate},picks,moment));}
+ catch(e){if(e instanceof DraftRuleError||e instanceof DraftAccessError&&e.statusCode!==503)fail(409);throw e;}
+ if(plan.lines.length!==old.lines.length||plan.grossCents!==old.grossCents.toString()||plan.netCents!==old.netCents.toString()||plan.taxCents!==old.taxCents.toString())fail(409);
+ for(const [i,l] of old.lines.entries()){
+  const q=plan.lines[i]!,b=byId.get(l.lineId)!,v=q.quote;
+  if(q.lineRef!==b.line_ref||v.ruleId!==b.rule_id||v.ruleVersion!==n(b,'rule_version').toString()||
+   q.skuId!==l.skuId||q.skuVersion!==l.skuVersion.toString()||q.unitId!==l.unitId||q.unitVersion!==l.unitVersion.toString()||
+   q.qtyE3!==l.qtyE3.toString()||q.unitNumerator!==l.numerator.toString()||q.unitDenominator!==l.denominator.toString()||
+   v.baseUnitId!==l.baseUnitId||v.baseUnitVersion!==l.baseUnitVersion.toString()||v.baseQtyE3!==l.baseQtyE3.toString()||
+   v.priceE4!==l.salesPriceE4.toString()||v.taxRateBps!==l.taxRateBps.toString()||v.grossCents!==l.grossCents.toString()||
+   v.netCents!==l.netCents.toString()||v.taxCents!==l.taxCents.toString())fail(409);
+ }
+}
+async function revalidate(tx:Transaction,o:Order,old:FullSnapshot,moment:TrustedD2Moment):Promise<void>{
+  const day=moment.day;
   const h=await resolveHeader(tx,o,old,day),lines:FrozenLine[]=[];
   for(const l of old.lines){
     lines.push(await resolveLine(tx,o,{lineId:l.lineId,skuId:l.skuId,unitId:l.unitId,expectedUnitVersion:l.unitVersion,qtyE3:l.qtyE3,
@@ -215,8 +258,9 @@ async function revalidate(tx:Transaction,o:Order,old:FullSnapshot,day:string):Pr
   }
   const ref={...h,contentVersion:old.contentVersion,createdHeaderVersion:old.createdHeaderVersion,...totals(lines),lines};
   if(canonical(ref)!==canonical(old))fail(409);
+  await revalidateLinkedPrice(tx,o,old,moment);
 }
-interface Receipt{readonly id:string;readonly event:EventOp;readonly status:State;readonly headerVersion:string;readonly contentVersion:string;readonly replayed:boolean}
+export interface Receipt{readonly id:string;readonly event:EventOp;readonly status:State;readonly headerVersion:string;readonly contentVersion:string;readonly replayed:boolean}
 function receipt(o:Order,ev:EventOp,status:State,hv:bigint,cv:bigint,replayed:boolean):Receipt{
   return {id:o.id,event:ev,status,headerVersion:hv.toString(),contentVersion:cv.toString(),replayed};
 }
@@ -261,23 +305,43 @@ async function appendEvent(tx:Transaction,s:AuthenticatedSubject,c:Command,o:Ord
   if(!row||row.status!==after||n(row,'version')!==hv)fail(503);
   return receipt(o,op,after,hv,cv,false);
 }
+interface SourceEvidence{readonly kind:'INTERNAL_PROXY'|'SMART_TEXT';readonly id:string;readonly version:bigint;readonly fingerprint:string;
+ readonly rows:readonly {ref:string;ruleId:string;ruleVersion:string;grossCents:string;netCents:string;taxCents:string}[]}
+async function createCoreDraft(tx:Transaction,s:AuthenticatedSubject,c:Command,requestId:string,channel:SessionChannel,moment:TrustedD2Moment,hash:string,external:SourceEvidence|null){
+ const content=c.content!,day=moment.day;
+    const soId=randomUUID(),o:Order={orgId:s.orgId,projectId:c.projectId,id:soId,makerId:s.userId,source:external?.kind??'MANUAL',channel,docNo:'SO-'+soId,status:'DRAFT',headerVersion:1n,lastEvent:'CREATED',lastRejectReason:null,approvedBy:null,lastContentVersion:1n};
+    const snap=await freeze(tx,o,content,null,1n,day);
+    // Insert typed identity before a fresh technical anchor, never claim an old untyped header.
+    if(external){
+      await tx.execute(sql`INSERT INTO sales_order(id,org_id,project_id,doc_type,maker_id,initial_header_version,source,channel,source_object_id,source_version)
+        VALUES(${o.id},${o.orgId},${o.projectId},'SALES_ORDER',${o.makerId},1,${external.kind},${channel},${external.id},${external.version})`);
+    }else await tx.execute(sql`INSERT INTO sales_order(id,org_id,project_id,doc_type,maker_id,initial_header_version,source,channel) VALUES(${o.id},${o.orgId},${o.projectId},'SALES_ORDER',${o.makerId},1,'MANUAL',${channel})`);
+    await tx.execute(sql`INSERT INTO doc_header(id,org_id,project_id,doc_type,doc_no,status,version,maker_id,approver_id)
+       VALUES(${o.id},${o.orgId},${o.projectId},'SALES_ORDER',${o.docNo},'DRAFT',1,${o.makerId},NULL)`);
+    await insertSnapshot(tx,o,snap,'CREATED');
+    if(external){
+      await tx.execute(sql`INSERT INTO delivery_order_source(org_id,project_id,source_kind,source_object_id,source_version,header_id,actor_id,warehouse_id,customer_id,fingerprint,created_ms)
+        VALUES(${o.orgId},${o.projectId},${external.kind},${external.id},${external.version},${o.id},${s.userId},${snap.plannedWarehouseId},${snap.customerId},${external.fingerprint},${moment.ms})`);
+      for(const [i,l] of external.rows.entries()){
+        const actual=snap.lines[i];if(!actual||l.grossCents!==actual.grossCents.toString()||l.netCents!==actual.netCents.toString()||l.taxCents!==actual.taxCents.toString())fail(409);
+        await tx.execute(sql`INSERT INTO delivery_order_line_price(org_id,project_id,header_id,content_version,line_id,line_ref,rule_id,rule_version)
+        VALUES(${o.orgId},${o.projectId},${o.id},1,${actual.lineId},${l.ref},${l.ruleId},${BigInt(l.ruleVersion)})`);
+      }
+    }
+    return appendEvent(tx,s,c,o,1n,1n,'NONE','DRAFT',hash,requestId,moment);
+}
 async function command(tx:Transaction,s:AuthenticatedSubject,c:Command,requestId:string,channel:SessionChannel,moment:TrustedD2Moment,replayError?:unknown):Promise<Receipt>{
   await grant(tx,s,c.projectId,'sales.read');
   if(moment.ms<946656000000n)fail(422);const hash=requestHash(s,c),day=moment.day;
   if(c.op==='CREATE'){
     const content=c.content!;await makerWarehouse(tx,s,c.projectId,[content.plannedWarehouseId]);
     const replay=await prior(tx,s,c,hash);if(replay)return replay;if(replayError!==undefined)throw replayError;
-    const soId=randomUUID(),o:Order={orgId:s.orgId,projectId:c.projectId,id:soId,makerId:s.userId,source:'MANUAL',channel,docNo:'SO-'+soId,status:'DRAFT',headerVersion:1n,lastEvent:'CREATED',lastRejectReason:null,approvedBy:null,lastContentVersion:1n};
-    const snap=await freeze(tx,o,content,null,1n,day);
-    // Insert typed identity before a fresh technical anchor, never claim an old untyped header.
-    await tx.execute(sql`INSERT INTO sales_order(id,org_id,project_id,doc_type,maker_id,initial_header_version,source,channel) VALUES(${o.id},${o.orgId},${o.projectId},'SALES_ORDER',${o.makerId},1,'MANUAL',${channel})`);
-    await tx.execute(sql`INSERT INTO doc_header(id,org_id,project_id,doc_type,doc_no,status,version,maker_id,approver_id)
-       VALUES(${o.id},${o.orgId},${o.projectId},'SALES_ORDER',${o.docNo},'DRAFT',1,${o.makerId},NULL)`);
-    await insertSnapshot(tx,o,snap,'CREATED');return appendEvent(tx,s,c,o,1n,1n,'NONE','DRAFT',hash,requestId,moment);
+    return createCoreDraft(tx,s,c,requestId,channel,moment,hash,null);
   }
   const o=await getOrder(tx,s,c.projectId,c.soId!),cur=await getSnapshot(tx,o,null);
   if(c.op==='REVISE'||c.op==='SUBMIT'){
     await grant(tx,s,c.projectId,'sales.create');if(o.makerId!==s.userId)fail(404);
+    if(c.op==='REVISE'&&o.source!=='MANUAL')fail(409); // A manual price override cannot replace scoped approved price terms.
     if(c.op==='REVISE')await makerWarehouse(tx,s,c.projectId,[c.content!.plannedWarehouseId]);
   }else await grant(tx,s,c.projectId,'sales.approve',o.makerId);
   const checkCurrent=()=>makerWarehouse(tx,s,c.projectId,[cur.plannedWarehouseId,...(c.content?[c.content.plannedWarehouseId]:[])]);
@@ -292,12 +356,12 @@ async function command(tx:Transaction,s:AuthenticatedSubject,c:Command,requestId
     return appendEvent(tx,s,c,o,hv,snap.contentVersion,'DRAFT','DRAFT',hash,requestId,moment);
   }
   if(c.op==='SUBMIT'){
-    if(o.status!=='DRAFT'||o.lastEvent==='REJECT')fail(409);await revalidate(tx,o,cur,day);
+    if(o.status!=='DRAFT'||o.lastEvent==='REJECT')fail(409);await revalidate(tx,o,cur,moment);
     return appendEvent(tx,s,c,o,hv,cur.contentVersion,'DRAFT','SUBMITTED',hash,requestId,moment);
   }
   if(o.status!=='SUBMITTED')fail(409);
   if(c.op==='APPROVE'){
-    await makerEligible(tx,o,cur.plannedWarehouseId);await revalidate(tx,o,cur,day);
+    await makerEligible(tx,o,cur.plannedWarehouseId);await revalidate(tx,o,cur,moment);
     return appendEvent(tx,s,c,o,hv,cur.contentVersion,'SUBMITTED','APPROVED',hash,requestId,moment);
   }
   // Safe rejection is possible even if a parent or the maker became inactive. No custody or money changes.
@@ -310,7 +374,7 @@ function headerDto(tx:Transaction,g:AccessGrant,o:Order,v:Snapshot,latestVersion
     ...(historical?{currentStatus:o.status,currentHeaderVersion:o.headerVersion}:{status:o.status,headerVersion:o.headerVersion}),
     contentVersion:v.contentVersion,createdHeaderVersion:v.createdHeaderVersion,isLatestContentVersion:v.contentVersion===latestVersion,
     projectKind:v.projectKind,projectName:v.projectName,projectVersion:v.projectVersion,customerId:v.customerId,customerName:v.customerName,customerVersion:v.customerVersion,customerLinkVersion:v.customerLinkVersion,
-    plannedWarehouseId:v.plannedWarehouseId,warehouseName:v.warehouseName,warehouseVersion:v.warehouseVersion,warehouseLinkVersion:v.warehouseLinkVersion,basisType:'MANUAL_ORDER_TERMS',basisReference:v.basisReference,plannedDeliveryDate:v.plannedDeliveryDate,
+    plannedWarehouseId:v.plannedWarehouseId,warehouseName:v.warehouseName,warehouseVersion:v.warehouseVersion,warehouseLinkVersion:v.warehouseLinkVersion,basisType:o.source==='MANUAL'?'MANUAL_ORDER_TERMS':'APPROVED_PRICE_RULES',basisReference:v.basisReference,plannedDeliveryDate:v.plannedDeliveryDate,
     lineCount:v.lineCount,grossCents:v.grossCents,netCents:v.netCents,taxCents:v.taxCents,notReserved:true,notDispatched:true,notPosted:true});
 }
 function lineDto(tx:Transaction,g:AccessGrant,o:Order,l:FrozenLine){
@@ -367,4 +431,21 @@ export class SalesOrders{
       return detailDto(tx,g,o,v,latest,true);
     });
   }
+}
+
+/** Internal only: no source/actor/price/status field is exposed on the manual HTTP route.
+ * Re-resolve all inputs in this same transaction before making exactly one normal Core DRAFT.
+ */
+export async function createLinkedDraft(tx:Transaction,s:AuthenticatedSubject,channel:SessionChannel,moment:TrustedD2Moment,requestId:string,
+ kind:'INTERNAL_PROXY'|'SMART_TEXT',sourceId:string,version:string,target:Target,picks:readonly Selection[],fingerprint:string,expectedPlanDigest:string){
+ if(typeof fingerprint!=='string'||!/^[0-9a-f]{64}$/.test(fingerprint))fail(400);
+ const {plan}=await scopeDraft(tx,s,kind,sourceId,version,target,picks,moment);
+ const planDigest=createHash('sha256').update(JSON.stringify(plan)).digest('hex');if(planDigest!==expectedPlanDigest)fail(409);
+ const old=(await tx.query(sql`SELECT actor_id,fingerprint,header_id FROM delivery_order_source WHERE org_id=${s.orgId} AND project_id=${target.projectId} AND source_kind=${kind} AND source_object_id=${sourceId} AND source_version=${BigInt(version)}`))[0];
+ if(old){if(old.actor_id!==s.userId)fail(404);if(old.fingerprint!==fingerprint)fail(409);return {id:id(old.header_id),event:'CREATED' as const,status:'DRAFT' as const,headerVersion:'1',contentVersion:'1',replayed:true};}
+ const content:ContentInput={basisReference:'SO-SRC-'+sourceId,customerId:target.customerId,plannedWarehouseId:target.warehouseId,plannedDeliveryDate:target.deliveryDate,
+ lines:plan.lines.map(l=>({lineId:null,skuId:l.skuId,unitId:l.unitId,expectedUnitVersion:BigInt(l.unitVersion),qtyE3:BigInt(l.qtyE3),salesPriceE4:BigInt(l.quote.priceE4),taxRateBps:BigInt(l.quote.taxRateBps)}))};
+ const c:Command={op:'CREATE',projectId:target.projectId,soId:null,expectedVersion:null,content,reason:null,key:kind+':'+sourceId+':'+version};
+ return createCoreDraft(tx,s,c,id(requestId),channel,moment,fingerprint,{id:sourceId,version:BigInt(version),fingerprint,kind,rows:plan.lines.map(l=>({ref:l.lineRef,ruleId:l.quote.ruleId,
+ ruleVersion:l.quote.ruleVersion,grossCents:l.quote.grossCents,netCents:l.quote.netCents,taxCents:l.quote.taxCents}))});
 }
