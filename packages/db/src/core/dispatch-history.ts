@@ -13,7 +13,7 @@ export async function hasDispatchSchema(tx:Transaction){
  const postgres="SELECT COUNT(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND ((c.relkind='r' AND c.relname IN ("+tables+")) OR (c.relkind='v' AND c.relname IN ("+views+")))";
  const base='SELECT (SELECT MAX(migration_name) FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) AS latest, (';
  const [row]=await tx.query({sqlite:base+sqlite+') AS present',postgres:base+postgres+') AS present',values:[]});if(!row||typeof row.latest!=='string')d2fail(503);
- const present=d2n(row,'present');if(row.latest<DISPATCH_SCHEMA&&present===0n)return false;if(row.latest!==DISPATCH_SCHEMA||present!==7n)d2fail(503);return true;
+ const present=d2n(row,'present');if(row.latest<DISPATCH_SCHEMA&&present===0n)return false;if((row.latest!==DISPATCH_SCHEMA&&row.latest!=='20261230001900_core_delivery_signature_receivable')||present!==7n)d2fail(503);return true;
 }
 type Move={id:string;transit:string;pos:number;layer:string;lot:string;qty:bigint;cost:bigint};
 export type VerifiedDispatch={id:string;reservation:string;version:bigint;ms:bigint;qty:bigint;cost:bigint;hash:string;key:string;actor:string;trace:string;day:string;moves:Move[]};

@@ -70,6 +70,10 @@ test('PostgreSQL actual populated 14→15 read eligibility and unchanged V3 rest
 
 import {runSalesSuite} from './core/sales-order-suite.mjs';
 test('PostgreSQL 016 manual sales source, independent approvals and zero fulfillment/financial side effects',async t=>runSalesSuite(t,await createPostgresFixture()));
+import {runSignatures} from './core/signature-suite.mjs';
+import {runSignatureExtremes} from './core/signature-extremes.mjs';
+test('PostgreSQL 01900 actual independent signature and receivable',async t=>runSignatures(t,await createPostgresFixture({throughStockDispatch:true}),createPostgresFixture));
+test('PostgreSQL 01900 actual signed-int64 sale/transit boundaries',async t=>runSignatureExtremes(t,await createPostgresFixture()));
 import {runDispatches} from './core/dispatch-suite.mjs';
 test('PostgreSQL 01800 formal dispatch and in-transit inventory',async t=>runDispatches(t,await createPostgresFixture({throughStockReservation:true}),createPostgresFixture));
 import {runReservations} from './core/reservation-suite.mjs';

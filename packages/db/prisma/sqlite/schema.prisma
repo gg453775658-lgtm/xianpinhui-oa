@@ -2364,3 +2364,166 @@ model StockDispatchProof {
   @@id([move_id,slot])
   @@map("stock_dispatch_proof")
 }
+
+
+model DeliverySignatureRequest {
+  id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  dispatch_id String
+  reservation_id String
+  sale_id String
+  sale_line_id String
+  customer_id String
+  sku_id String
+  base_unit_id String
+  maker_id String
+  sale_approval_version BigInt
+  sale_content_version BigInt
+  expected_settlement_version BigInt
+  actual_receipt_date String
+  proof_kind String
+  proof_reference String
+  line_count BigInt
+  qty_e3 BigInt
+  created_ms BigInt
+  trace String
+  request_version BigInt @default(1)
+  @@index([dispatch_id, id], map:"s19_requests_dispatch")
+  @@index([org_id, project_id, warehouse_id, sku_id, id], map:"s19_requests_scope")
+  @@unique([org_id, project_id, warehouse_id, id])
+  @@unique([trace])
+  @@map("delivery_signature_request")
+}
+
+model DeliverySignatureRequestLine {
+  signature_id String
+  transit_line_id String
+  position BigInt
+  qty_e3 BigInt
+  @@id([signature_id, transit_line_id])
+  @@unique([signature_id, transit_line_id, qty_e3])
+  @@unique([signature_id, position])
+  @@map("delivery_signature_request_line")
+}
+
+model DeliverySignatureEvent {
+  signature_id String
+  version BigInt
+  actor_id String
+  operation String
+  reason String?
+  manual_reviewed BigInt
+  occurred_ms BigInt
+  business_day String
+  trace String
+  @@id([signature_id, version])
+  @@unique([signature_id, version, actor_id, operation, trace])
+  @@unique([trace])
+  @@map("delivery_signature_event")
+}
+
+model DeliverySignatureCommand {
+  org_id String
+  project_id String
+  warehouse_id String
+  signature_id String
+  version BigInt
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  trace String
+  @@id([org_id, project_id, warehouse_id, actor_id, operation, idem_key])
+  @@unique([trace])
+  @@unique([signature_id, version, actor_id, operation, trace])
+  @@unique([signature_id, version])
+  @@map("delivery_signature_command")
+}
+
+model DeliverySignaturePosting {
+  request_id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  dispatch_id String
+  sale_line_id String
+  proof_reference String
+  posting_id String
+  source_line_id String
+  actor_id String
+  settlement_version BigInt
+  recognition_version BigInt
+  qty_e3 BigInt
+  before_qty BigInt
+  after_qty BigInt
+  gross_before BigInt
+  gross_after BigInt
+  net_before BigInt
+  net_after BigInt
+  gross_cents BigInt
+  net_cents BigInt
+  tax_cents BigInt
+  cost_cents BigInt
+  business_day String
+  occurred_ms BigInt
+  trace String
+  request_hash String
+  event_version BigInt @default(3)
+  @@index([org_id, project_id, sale_line_id, recognition_version], map:"s19_post_sales")
+  @@unique([org_id, project_id, dispatch_id, proof_reference])
+  @@unique([org_id, project_id, sale_line_id, recognition_version])
+  @@unique([dispatch_id, settlement_version])
+  @@unique([org_id, project_id, posting_id])
+  @@unique([trace])
+  @@unique([source_line_id])
+  @@unique([posting_id])
+  @@map("delivery_signature_posting")
+}
+
+model DeliverySignaturePostLine {
+  request_id String
+  transit_line_id String
+  out_move_id String
+  lot_id String
+  qty_e3 BigInt
+  before_qty BigInt
+  after_qty BigInt
+  before_cost BigInt
+  after_cost BigInt
+  cost_cents BigInt
+  @@id([request_id, transit_line_id])
+  @@unique([transit_line_id, before_qty])
+  @@map("delivery_signature_post_line")
+}
+
+model ReceivableOpenItem {
+  id String @id
+  org_id String
+  project_id String
+  customer_id String
+  signature_id String
+  posting_id String
+  original_gross_cents BigInt
+  direction String
+  currency String
+  due_date String?
+  due_date_state String
+  @@index([org_id, project_id, id], map:"s19_ar_scope")
+  @@unique([posting_id])
+  @@unique([signature_id])
+  @@map("receivable_open_item")
+}
+
+model SignatureGuard {
+  org_id String
+  project_id String
+  sale_line_id String
+  generation BigInt
+  last_event_ms BigInt
+  last_trace String
+  @@id([org_id, project_id, sale_line_id])
+  @@unique([last_trace])
+  @@map("signature_guard")
+}

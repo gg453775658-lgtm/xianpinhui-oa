@@ -49,3 +49,5 @@ export {allocateGoodsReceipt,GoodsAllocationError,type GoodsAllocationInput,type
 export {planFefoCandidate,FefoCandidateError,FEFO_MAX_LAYERS,type FefoCandidateScope,type FefoCandidateLayer,type FefoCandidateResult} from './core/fefo-candidate.js';
 
 export {dispatchLayerCost,dispatchPrefix,type ReservedPick,type DispatchPick} from './core/stock-dispatch.js';
+
+export {signatureSaleAmount,signatureTransitAmount,signatureJournal,SignatureAmountError} from './core/delivery-signature.js';

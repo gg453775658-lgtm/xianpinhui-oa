@@ -249,7 +249,7 @@ jobs:
             ((needs.plan-main.outputs.mode == 'MAIN_PROOF_DOCS' && needs.post-smoke.result == 'skipped') ||
              (needs.plan-main.outputs.mode == 'MAIN_PROOF_CODE' && needs.post-smoke.result == 'success')))) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     outputs:
       identity: ${{ steps.seal.outputs.identity }}
     env:
