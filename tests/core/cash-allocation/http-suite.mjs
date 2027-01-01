@@ -43,7 +43,7 @@ export async function cashHttp(t,fixture){
    const rest=H.ok(await C.get('FINANCE',path+'&partyKind=SUPPLIER&limit=25&after='+suppliers.nextAfter));
    assert.equal(rest.nextAfter,null);
    const actual=[...suppliers.items,...rest.items];assert.deepEqual(actual.map(r=>r.id).sort(),[p.supplier.s1,p.supplier.s2].sort());
-   for(const r of [...customers.items,...actual]){assert.deepEqual(Object.keys(r).sort(),['id','name','code','status']);assert.equal(r.status,'ACTIVE');}
+   for(const r of [...customers.items,...actual]){assert.deepEqual(Object.keys(r).sort(),['code','id','name','status']);assert.equal(r.status,'ACTIVE');}
    await H.expect(C.get('OWNER',path+'&partyKind=CUSTOMER'),404);
    await H.expect(C.get('ONLY_PROJECT','/api/v1/core/projects/'+p.project.p2+'/finance-counterparties?purpose='+purpose+'&partyKind=SUPPLIER'),404);
   }
@@ -79,8 +79,14 @@ export async function cashHttp(t,fixture){
   assert.deepEqual([(await apRead(ap)).outstandingCents,(await partRead(pay.id)).remainingCents],['3000','3000']);
   // Both current list projections reconcile to the existing scalar read on actual sealed receipts.
   for(const [kind,path,field] of [['AR','receivables','cashAllocatedCents'],['AP','payables','paidCents']]){
-   const rows=H.ok(await C.get('FINANCE',base+'/'+path+'?limit=200')).items,ids=rows.map(r=>r.id),scope={orgId:p.org,projectId:pid},now=BigInt(Date.now());
+   const page=H.ok(await C.get('FINANCE',base+'/'+path+'?limit=200')),rows=page.items,ids=rows.map(r=>r.id),scope={orgId:p.org,projectId:pid},now=BigInt(Date.now());
    assert.ok(ids.length>0);
+   const empty=H.ok(await C.get('FINANCE',base+'/'+path+'?limit=200&after='+ids.at(-1)));
+   assert.deepEqual(empty.items,[]);assert.equal(empty.total,page.total);
+   const detail=H.ok(await C.get('FINANCE',base+'/'+path+'/'+ids[0]));
+   assert.equal(typeof detail.requestId,'string');
+   if(kind==='AR')assert.deepEqual(detail.item,rows[0]);
+   else{const business={...detail};delete business.requestId;assert.deepEqual(business,rows[0]);}
    await db.transaction(async tx=>{
     const batch=await netCashAllocatedForItems(tx,scope,kind,ids,now);
     for(const r of rows){const exact=await netCashAllocated(tx,scope,kind,r.id,now);assert.equal(batch.get(r.id),exact);assert.equal(r[field],exact.toString());}

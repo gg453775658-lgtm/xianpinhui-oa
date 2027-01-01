@@ -82,12 +82,33 @@ export class SignatureReads {
   d2id(pid);if(id)d2id(id);if(after)d2id(after);d2page(limit);
   return this.sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
    const g=await authorize(tx,s,{action:'receivable.read',orgId:s.orgId,projectIds:[pid]});if(!g||!await hasSignatureSchema(tx))d2fail(404);
-   const base=sql`SELECT id FROM receivable_open_item WHERE org_id=${s.orgId} AND project_id=${pid}`;
-   const list=id?{rows:await tx.query(one(base,id)),total:'1'}:await page(tx,base,after,limit);
-   if(id&&!list.rows.length)d2fail(404);
-   const ids=list.rows.map(r=>d2id(r.id));if(!ids.length)return {items:[],total:list.total};
-   const rows=await tx.query(boundIds(sql`SELECT z.id,z.signature_id,z.customer_id,z.original_gross_cents,r.warehouse_id,r.sku_id FROM receivable_open_item z LEFT JOIN delivery_signature_request r ON r.id=z.signature_id AND r.org_id=z.org_id AND r.project_id=z.project_id WHERE z.org_id=${s.orgId} AND z.project_id=${pid} AND z.id IN (/*BOUND_IDS*/)`,ids));
-   if(rows.length!==ids.length)d2fail(503);
+   // Select the authorized project page and its true entire-project total in one
+   // snapshot query. Limit before joining the source, preserve a missing source
+   // for the integrity checks, and retain the total even past the final cursor.
+   let rows:readonly Row[],total:string;
+   if(id){
+    rows=await tx.query(sql`SELECT z.id,z.signature_id,z.customer_id,z.original_gross_cents,r.warehouse_id,r.sku_id
+     FROM receivable_open_item z LEFT JOIN delivery_signature_request r ON r.id=z.signature_id AND r.org_id=z.org_id AND r.project_id=z.project_id
+     WHERE z.org_id=${s.orgId} AND z.project_id=${pid} AND z.id=${id}`);
+    if(!rows.length)d2fail(404);if(rows.length!==1)d2fail(503);total='1';
+   }else{
+    const data=await tx.query(sql`WITH totals AS (
+      SELECT COUNT(*) AS n FROM receivable_open_item WHERE org_id=${s.orgId} AND project_id=${pid}
+     ), page_rows AS (
+      SELECT z.id,z.org_id,z.project_id,z.signature_id,z.customer_id,z.original_gross_cents FROM receivable_open_item z
+      WHERE z.org_id=${s.orgId} AND z.project_id=${pid} AND z.id>${after} ORDER BY z.id LIMIT ${limit}
+     )
+     SELECT totals.n AS page_total,z.id,z.signature_id,z.customer_id,z.original_gross_cents,r.warehouse_id,r.sku_id
+     FROM totals LEFT JOIN page_rows z ON TRUE LEFT JOIN delivery_signature_request r
+       ON r.id=z.signature_id AND r.org_id=z.org_id AND r.project_id=z.project_id ORDER BY z.id`);
+    if(!data.length)d2fail(503);const count=d2n(data[0]!,'page_total');if(count<0n)d2fail(503);
+    if(data.some(r=>d2n(r,'page_total')!==count))d2fail(503);
+    total=count.toString();
+    if(data[0]!.id===null){if(data.length!==1)d2fail(503);return {items:[],total};}
+    if(data.length>limit||BigInt(data.length)>count||data.some(r=>r.id===null))d2fail(503);rows=data;
+   }
+   const ids=rows.map(r=>d2id(r.id));
+   if(new Set(ids).size!==rows.length||rows.some(r=>r.warehouse_id===null||r.sku_id===null))d2fail(503);
    const scopes=new Map<string,Set<string>>(),byId=new Map<string,Row>();for(const row of rows){const w=d2id(row.warehouse_id),k=d2id(row.sku_id),group=scopes.get(w)??new Set<string>();group.add(k);scopes.set(w,group);byId.set(d2id(row.id),row);}
    const books=new Map<string,SignatureBook>();for(const [warehouse,keys] of scopes)books.set(warehouse,await signatureHistory(tx,{orgId:s.orgId,projectId:pid,warehouseId:warehouse},[...keys]));
    const adjusted=await hasSignedReturns(tx),credits=await creditsForAr(tx,s.orgId,pid,ids);
@@ -101,7 +122,7 @@ export class SignatureReads {
     const a=allocatedPage?.get(k),i=matchedPage?.get(k);if((cash&&a===undefined)||(invoice&&i===undefined))d2fail(503);
     const v=p.plan.sale.gross,c=credits.get(k)??{physical:0n,value:0n,ms:0n},recognized=v-c.physical-c.value,allocated=a??0n,outstanding=recognized-allocated,invoiced=i?.grossCents??0n;
     if(outstanding<0n||invoiced>recognized)d2fail(503);if(c.ms>now.ms)d2fail(409);return projectAuthorizedRecord(tx,g,{profile:'RECEIVABLE',orgId:s.orgId,projectId:pid,id:k,signatureId:p.request.id,dispatchId:p.request.source.id,customerId:p.request.source.sale.customer,originalGrossCents:v,...(adjusted?{physicalReturnGrossCents:c.physical,valueCorrectionGrossCents:c.value,recognizedNetCents:recognized,cashAllocatedCents:allocated}:{}),outstandingCents:outstanding,...(invoice?{invoicedCents:invoiced,uninvoicedCents:recognized-invoiced}:{}),direction:'AR',currency:'CNY',status:outstanding===0n?'CLOSED':'OPEN',dueDate:null,dueDateState:'UNCONFIRMED',settlementCapability:false,cashAllocationCapability:cash&&g.roles.some(r=>r==='OWNER'||r==='FINANCE'),actualReceiptDate:p.request.actualDate,businessDay:p.event.day,postedAt:stamp(p.event.ms)});
-   });return id?{item:items[0]}:{items,total:list.total};
+   });return id?{item:items[0]}:{items,total};
   });
  }
 }

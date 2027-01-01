@@ -46,6 +46,7 @@ export async function runSignatureExtremes(t,fixture){
  for(const [url,total] of [[signs,quantities.length+1],[base+'/receivables',quantities.length]]){
   const metrics={};for(const limit of [1,50,200]){
    const result=await measure(db,()=>C.get('OWNER',url+'?limit='+limit));const value=H.ok(result.response);metrics[limit]=result.metrics;
+   t.diagnostic('[示例] '+db.dialect+' actual '+url.split('/').at(-1)+' limit '+limit+' '+JSON.stringify(result.metrics));
    assert.equal(value.total,String(total));assert.equal(value.items.length,limit);assert.equal(result.metrics.writes,0);assert(result.metrics.queries<=40);
    if(limit===200){const after=H.ok(await C.get('OWNER',url+'?limit=200&after='+value.items.at(-1).id));assert.equal(after.items.length,total-200);assert.equal(new Set([...value.items,...after.items].map(r=>r.id)).size,total);}
   }assert(metrics[200].queries<=metrics[1].queries+8);t.diagnostic('[示例] '+db.dialect+' actual '+url.split('/').at(-1)+' 1/50/200 queries/ms '+JSON.stringify(metrics));

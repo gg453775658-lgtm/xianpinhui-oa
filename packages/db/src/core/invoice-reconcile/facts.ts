@@ -60,18 +60,17 @@ export async function matchedForItems(tx:Transaction,w:Scope,kind:ItemKind,ids:r
  await requireInvoiceSchema(tx);
  if(ids.length>200||new Set(ids).size!==ids.length)d2fail(503);
  const amounts=new Map(ids.map(id=>[d2id(id),{g:0n,n:0n,t:0n}]));
- const byAr=kind==='AR',column=byAr?'ar_id':'ap_id';
- const base=byAr?sql`l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.ar_id IN (/*BOUND_IDS*/)`:
-  sql`l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.ap_id IN (/*BOUND_IDS*/)`;
- const select=(table:'invoice_match_post_line'|'invoice_match_reversal')=>{
-  // Table and typed item column are fixed internal choices, never request text.
-  const head='SELECT l.'+column+' AS item_id,l.gross_cents,l.net_cents,l.tax_cents FROM '+table+' b JOIN invoice_match_posting p ON p.request_id=b.request_id JOIN invoice_match_line l ON l.id=b.line_id WHERE ';
-  return boundIds({sqlite:head+base.sqlite,postgres:head+base.postgres,values:base.values},ids);
- };
- const forward=await tx.query(select('invoice_match_post_line')),back=await tx.query(select('invoice_match_reversal'));
- for(const [rows,sign] of [[forward,1n],[back,-1n]] as const)for(const r of rows){
-  const id=d2id(r.item_id),v=amounts.get(id),a=rowAmount(r);if(!v)d2fail(503);
-  v.g+=sign*a.grossCents;v.n+=sign*a.netCents;v.t+=sign*a.taxCents;
+ const chosen=boundIds(kind==='AR'?sql`SELECT l.id,l.ar_id AS item_id,l.gross_cents,l.net_cents,l.tax_cents FROM invoice_match_line l
+  WHERE l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.ar_id IN (/*BOUND_IDS*/)`:
+  sql`SELECT l.id,l.ap_id AS item_id,l.gross_cents,l.net_cents,l.tax_cents FROM invoice_match_line l
+  WHERE l.org_id=${w.orgId} AND l.project_id=${w.projectId} AND l.ap_id IN (/*BOUND_IDS*/)`,ids);
+ const tail=") SELECT l.item_id,l.gross_cents,l.net_cents,l.tax_cents,'FORWARD' AS fact_kind FROM invoice_match_post_line b JOIN invoice_match_posting p ON p.request_id=b.request_id JOIN chosen l ON l.id=b.line_id"+
+  " UNION ALL SELECT l.item_id,l.gross_cents,l.net_cents,l.tax_cents,'REVERSAL' AS fact_kind FROM invoice_match_reversal b JOIN invoice_match_posting p ON p.request_id=b.request_id JOIN chosen l ON l.id=b.line_id";
+ const rows=await tx.query({sqlite:'WITH chosen AS ('+chosen.sqlite+tail,postgres:'WITH chosen AS ('+chosen.postgres+tail,values:chosen.values});
+ for(const r of rows){
+  const id=d2id(r.item_id),v=amounts.get(id),a=rowAmount(r);
+  if(!v||(r.fact_kind!=='FORWARD'&&r.fact_kind!=='REVERSAL'))d2fail(503);
+  const sign=r.fact_kind==='FORWARD'?1n:-1n;v.g+=sign*a.grossCents;v.n+=sign*a.netCents;v.t+=sign*a.taxCents;
  }
  return new Map([...amounts].map(([id,v])=>{try{return [id,invoiceAmount(v.g,v.n,v.t,true)] as const;}catch{d2fail(503);}}));
 }
