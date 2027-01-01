@@ -72,13 +72,14 @@ async function setupMaterials(C,ep,p,project=p.project.p1){
   const supplier=await D.evidence(C,ep,p,'SUPPLIER_BUSINESS_LICENSE',{project}),factory=await D.evidence(C,ep,p,'MANUFACTURER_SC_LICENSE',{project}),title=await D.upload(C,ep,p,project);
   return {supplier,factory,title,refs:[supplier.ref,factory.ref]};
 }
-async function source(C,ep,p,materials,{tag,qty,days=20,target='READY_OWNED_QUALIFIED',sku=p.sku.k1,unit=p.unit.kg1,project=p.project.p1,warehouse=p.warehouse.w1,price='20000'}){
+export async function preparedFefoReceipt(C,ep,p,materials,{tag,qty,days=20,target='READY_OWNED_QUALIFIED',sku=p.sku.k1,unit=p.unit.kg1,project=p.project.p1,warehouse=p.warehouse.w1,price='20000'}){
   const batchNo='[示例]FEFO-'+tag,po=await purchase(C,p,qty,{sku,unit,project,warehouse,price});
   const a=await D.arrival(C,p,po,String(qty),String(qty),'0',{batchNo,endDate:D.day(days)});
   const report=target==='READY_OWNED_QUARANTINE'?null:await D.evidence(C,ep,p,'BATCH_INSPECTION_REPORT',{project,extra:{batchNo,skuId:sku}});
   const d=await disposition(C,a,qty,[...materials.refs,...(report?[report.ref]:[])],materials.title,target);
   return {a,d,report,batchNo,qty,po};
 }
+const source=preparedFefoReceipt;
 export async function runFefoSuite(t,fixture){
   const {db,evidenceStore:store}=fixture,p=H.plan(),rate=randomBytes(32),tokens={};let authClock=Date.now();
   const svc=AuthSessions.fixture(db,CONFIRM,rate,()=>authClock),fork=fixture.fork(),secondSvc=AuthSessions.fixture(fork,CONFIRM,rate,()=>authClock);
@@ -87,7 +88,7 @@ export async function runFefoSuite(t,fixture){
   const mini=r=>({channel:'MINI',token:tokens[r+':MINI']});
   t.after(async()=>{try{if(ep)await ep.app.close();if(other)await other.app.close();}finally{await fixture.close();}});
   await t.test('[示例] schema15 exact fresh, real six-role/two-channel login, default health-only, actual posted batches',async()=>{
-    const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);assert.equal(h.length,19);assert.equal(h[18].migration_name,'20261230001900_core_delivery_signature_receivable');assert.equal(h[16].migration_name,'20261230001700_core_stock_reservation');assert.equal(h[17].migration_name,'20261230001800_core_stock_dispatch_transit');assert.equal(h[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');
+    const h=await db.read(sql`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`);assert.equal(h.length,20);assert.equal(h[19].migration_name,'20261230002000_core_delivery_reject_return_quarantine');assert.equal(h[18].migration_name,'20261230001900_core_delivery_signature_receivable');assert.equal(h[16].migration_name,'20261230001700_core_stock_reservation');assert.equal(h[17].migration_name,'20261230001800_core_stock_dispatch_transit');assert.equal(h[15].migration_name,'20261230001600_core_manual_sales_order');assert.equal(h[14].migration_name,'20261230001500_core_customer_grade');
     assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(x=>x.code),[...ACTION_CODES].sort());
     assert.deepEqual((await db.read(sql`SELECT role_code,permission_code FROM role_permission ORDER BY role_code,permission_code`)).map(x=>x.role_code+':'+x.permission_code),ACTION_CODES.flatMap(x=>definition(x).roles.map(r=>r+':'+x)).sort());
     const plain=buildApp();try{assert.equal((await plain.inject({method:'GET',url:plan(1)})).statusCode,404);}finally{await plain.close();}

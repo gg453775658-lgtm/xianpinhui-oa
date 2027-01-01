@@ -43,3 +43,7 @@
 ## 01900 S4A 外层预算兼容注记（总框架师批准）
 
 上文保留25分钟是当时原契约。依据 #32 真实官方 PostgreSQL 作业约20分31秒与18分04秒及01900新增实际全量压力，现仅 PG 原完整作业外层上限45分钟，verify/post-smoke 仍25分钟，plan-pr/plan-main/post-proof/gate 仍10分钟。详见 [OA-CI-BUDGET 01900 同包追加](contract-change-OA-CI-BUDGET.md)。本次不修改 `ci_plan.py` / `ci_proof.py`、真实latest-run/attempt/同树/step/log证明、FULL/FULL_POST/fallback、等待/重试/取消、runner/服务健康、原完整命令或任何测试覆盖；超时取消不得当成成功。本包官方用时须待最终 SHA 的真实运行，不能以本地或旧SHA耗时宣称通过。不新增付费服务或试验CI。
+
+## 02000 C-B1 最终候选预算注记（总框架师批准）
+
+上述25/45分钟历史记载不改写。#33 PR 官方 PostgreSQL 约36分16秒成功，[主干原运行](https://github.com/gg453775658-lgtm/xianpinhui-oa/actions/runs/53110415178) 第一次45分钟取消（36/38组），第二次真实完整304项成功约31分50秒；取消不计通过。02000 R2 本地 PostgreSQL 17.9 新业务定点10/10用时476.996秒，独立于最终全量证据。考虑同一历史版本的真实时长波动与本包完整新增覆盖，慢速全量60–64分钟仅为有界工程估算，不是已测结果；现唯一PG外层上限45→65分钟，verify/post-smoke仍25，其余仍10。见 [运行预算](contract-change-OA-CI-BUDGET.md)。其他触发、runner、服务、命令、测试/压力数量、实际证明和原完整前后置、取消策略均保持。本包尚无最终官方耗时或全量通过结论，必须实际运行；65仍超时则评估，不自动增时、不分拆弱化测试。仍执行最终候选一次正式CI策略与原有三门禁，不新增付费或试验CI。

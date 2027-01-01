@@ -7,8 +7,10 @@ import {sql} from '../sql.js';
 import type {ActionCode} from '../role-catalog.js';
 import {d2fail,d2id,d2key,d2moment,d2n,type D2Session} from './compliance-rule.js';
 import {signatureHistory} from './signature-history.js';
-import {SIG_KIND,hasSignatureSchema,requestCommand,decisionCommand,canonicalPicks,commandHash,validReceiptDate,acceptedQuantity,calcPlan,checkTime,last,status,type SignatureBook,type SignatureSource,type SigRequest,type SigEvent,type SignatureOp,type SignaturePlan} from './signature-facts.js';
+import {SIG_KIND,hasSignatureSchema,requestCommand,decisionCommand,canonicalPicks,commandHash,validReceiptDate,acceptedQuantity,currentPlan,matchesResolution,checkTime,last,status,type SignatureBook,type SignatureSource,type SigRequest,type SigEvent,type SignatureOp,type SignaturePlan} from './signature-facts.js';
 import {stamp} from './reservation-policy.js';
+import {lockOutcome} from './outcome-schema.js';
+import {outcomeCurrent,transitCurrent} from './outcome-facts.js';
 import type {WarehouseScope} from './reservation-ledger.js';
 import type {EvidenceFixtureStore} from './evidence-storage.js';
 
@@ -56,10 +58,10 @@ function ensureProofUnique(b:SignatureBook,q:SigRequest){
 }
 function ensureRemaining(q:SigRequest){
  const source=q.source;
- if(q.qty>source.qty-source.signed||q.qty>source.sale.qty-source.sale.signed||q.picks.some(p=>{const t=source.transits.get(p.transitLineId);return !t||p.qty>t.qty-t.signed;}))d2fail(422);
+ if(q.qty>source.qty-source.signed-(source.outcome?.rejected??0n)||q.qty>source.sale.qty-source.sale.signed||q.picks.some(p=>{const t=source.transits.get(p.transitLineId);return !t||p.qty>t.qty-t.signed-transitCurrent(t).rejected;}))d2fail(422);
 }
 function planFor(q:SigRequest){
- ensureRemaining(q);try{return calcPlan(q.source,q.picks);}catch{d2fail(422);}
+ ensureRemaining(q);try{return currentPlan(q.source,q.picks);}catch{d2fail(422);}
 }
 async function writePosted(tx:Transaction,w:WarehouseScope,b:SignatureBook,q:SigRequest,e:SigEvent,plan:SignaturePlan){
  const post=randomUUID(),line=randomUUID(),ar=plan.sale.gross>0n?randomUUID():null,s=q.source,sale=s.sale,a=plan.sale,reviewer=q.events[1]!.actor;
@@ -102,19 +104,20 @@ export class DeliverySignatures {
    const old=await priorCommand(tx,w,s,op,key,hash,q?.id??null,b);if(old)return old;
    if(op==='POSTED'&&(await tx.query(sql`SELECT posting_id FROM idempotency WHERE org_id=${w.orgId} AND project_id=${pid} AND actor_id=${s.userId} AND operation=${SIG_KIND} AND idem_key=${key}`)).length)d2fail(409);
    if(previousError)throw previousError;
+   if(source.outcome)await lockOutcome(tx,source.id,source.outcome.version);
    const now=d2moment(this.clock);checkTime(source,now,q?last(q):undefined);
    const event=(v:bigint,reason:SigEvent['reason']):SigEvent=>({version:v,op,actor:s.userId,trace,ms:now.ms,day:now.day,reason,key,hash});
    if(input&&'picks' in args){
-    if(input.settlement!==source.version)d2fail(409);validReceiptDate(source,input.actualDate,now.day,args.picks);
-    const newRequest:SigRequest={id:randomUUID(),source,settlement:input.settlement,actualDate:input.actualDate,proof:input.proof,maker:s.userId,created:now.ms,trace,qty:acceptedQuantity(args.picks),lineCount:args.picks.length,picks:args.picks,events:[]};
+    if(input.settlement!==source.version||!matchesResolution(source,input.resolution??0n))d2fail(409);validReceiptDate(source,input.actualDate,now.day,args.picks);
+    const newRequest:SigRequest={id:randomUUID(),source,settlement:input.settlement,resolution:input.resolution??0n,actualDate:input.actualDate,proof:input.proof,maker:s.userId,created:now.ms,trace,qty:acceptedQuantity(args.picks),lineCount:args.picks.length,picks:args.picks,events:[]};
     ensureProofUnique(b,newRequest);ensureRemaining(newRequest);const e=event(1n,null);await this.create(tx,w,newRequest,e);return receipt(newRequest,e,b,false);
    }
    if(!q||!decision)d2fail(503);const before=last(q);
    if(decision.version!==before.version||(op==='VOIDED'||op==='POSTED'?before.op!=='APPROVED':before.op!=='REQUESTED'))d2fail(409);
    const e=event(before.version+1n,decision.reason);
    if(op==='APPROVED'||op==='POSTED'){
-    if(q.settlement!==source.version)d2fail(409);
-    if(op==='POSTED'&&(decision.settlement!==source.version||decision.recognition!==source.sale.version))d2fail(409);
+    if(q.settlement!==source.version||!matchesResolution(source,q.resolution))d2fail(409);
+    if(op==='POSTED'&&(decision.settlement!==source.version||decision.recognition!==source.sale.version||(decision.resolution??0n)!==outcomeCurrent(source)))d2fail(409);
     if(!await signatureActorsCurrent(tx,w,q,op==='POSTED'))d2fail(422);ensureProofUnique(b,q);validReceiptDate(source,q.actualDate,now.day,q.picks);
     ensureRemaining(q);if(op==='POSTED')return writePosted(tx,w,b,q,e,planFor(q));
    }
@@ -124,8 +127,10 @@ export class DeliverySignatures {
  }
  private async create(tx:Transaction,w:WarehouseScope,q:SigRequest,e:SigEvent){
   const d=q.source,s=d.sale;
-  await tx.execute(sql`INSERT INTO delivery_signature_request(id,org_id,project_id,warehouse_id,dispatch_id,reservation_id,sale_id,sale_line_id,customer_id,sku_id,base_unit_id,maker_id,sale_approval_version,sale_content_version,expected_settlement_version,actual_receipt_date,proof_kind,proof_reference,line_count,qty_e3,created_ms,trace)
- VALUES(${q.id},${w.orgId},${w.projectId},${w.warehouseId},${d.id},${d.reservation},${s.order},${s.id},${s.customer},${s.sku},${s.unit},${q.maker},${s.approval},${s.content},${q.settlement},${q.actualDate},'MANUAL_CUSTOMER_ACK',${q.proof},${q.lineCount},${q.qty},${q.created},${q.trace})`);
+  const request=sql`INSERT INTO delivery_signature_request(id,org_id,project_id,warehouse_id,dispatch_id,reservation_id,sale_id,sale_line_id,customer_id,sku_id,base_unit_id,maker_id,sale_approval_version,sale_content_version,expected_settlement_version,actual_receipt_date,proof_kind,proof_reference,line_count,qty_e3,created_ms,trace)
+ VALUES(${q.id},${w.orgId},${w.projectId},${w.warehouseId},${d.id},${d.reservation},${s.order},${s.id},${s.customer},${s.sku},${s.unit},${q.maker},${s.approval},${s.content},${q.settlement},${q.actualDate},'MANUAL_CUSTOMER_ACK',${q.proof},${q.lineCount},${q.qty},${q.created},${q.trace})`;
+  if(d.outcome){const column='trace)',add='trace,expected_resolution_version)';await tx.execute({sqlite:request.sqlite.replace(column,add).replace(/\)$/,',?)'),postgres:request.postgres.replace(column,add).replace(/\)$/,',$'+(request.values.length+1)+')'),values:[...request.values,q.resolution]});}
+  else await tx.execute(request);
   for(const p of q.picks)await tx.execute(sql`INSERT INTO delivery_signature_request_line(signature_id,transit_line_id,position,qty_e3) VALUES(${q.id},${p.transitLineId},${d.transits.get(p.transitLineId)!.position},${p.qty})`);
   await append(tx,w,q,e);
  }

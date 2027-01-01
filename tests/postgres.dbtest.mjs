@@ -78,3 +78,8 @@ import {runDispatches} from './core/dispatch-suite.mjs';
 test('PostgreSQL 01800 formal dispatch and in-transit inventory',async t=>runDispatches(t,await createPostgresFixture({throughStockReservation:true}),createPostgresFixture));
 import {runReservations} from './core/reservation-suite.mjs';
 test('PostgreSQL 01700 real customer policy, reservations, explicit terminal, nonempty upgrade and conservation',async t=>runReservations(t,await createPostgresFixture({throughManualSalesOrder:true}),createPostgresFixture));
+import {runRejectedReturns} from './core/rejected-return-suite.mjs';
+test('PostgreSQL 02000 actual refusal, return and quarantine',async t=>runRejectedReturns(t,await createPostgresFixture({throughDeliverySignature:true}),createPostgresFixture));
+import {runReturnPressure,runReturnExtremes} from './core/rejected-return-pressure.mjs';
+test('PostgreSQL 02000 real wide return and more than 200 source pages',async t=>runReturnPressure(t,await createPostgresFixture()));
+test('PostgreSQL 02000 actual int64 return cost',async t=>runReturnExtremes(t,await createPostgresFixture()));

@@ -137,7 +137,7 @@ export async function runDispatches(t,fixture,create){
  await t.test('[示例] existing zero-cost dispatch and >2048 physical evidence references survive exact 18→19 without automatic recognition; actual source pages',async()=>{
   const before=await buildEvidenceManifest(db,store,CONFIRM),zero=await db.read(sql`SELECT id FROM stock_dispatch WHERE cost_cents=0 ORDER BY id`);assert(zero.length>=2);assert(before.dispatchProofBindings.length>2048);
   const oldIds=(await db.read(sql`SELECT id FROM stock_dispatch ORDER BY id`)).map(r=>r.id);
-  await fixture.migrate({});phase++;await D.login(ep,p,tokens,roles);
+  await fixture.migrate({throughDeliverySignature:true});phase++;await D.login(ep,p,tokens,roles);
   const after=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(after.schema.length,19);assert.deepEqual(after.schema.slice(0,18),before.schema);
   for(const k of ['objects','bindings','titleProofBindings','dispatchProofBindings'])assert.deepEqual(after[k],before[k]);
   assert.deepEqual((await db.read(sql`SELECT id FROM stock_dispatch ORDER BY id`)).map(r=>r.id),oldIds);
@@ -148,5 +148,12 @@ export async function runDispatches(t,fixture,create){
   const actual=H.ok(await C.get('WAREHOUSE',wh+'/signature-sources/'+sample.id)).item;assert.equal(actual.pendingRequests,1);
   const metrics={};for(const limit of [1,50,200]){const p=await measure(db,()=>C.get('WAREHOUSE',wh+'/signature-sources?limit='+limit));const page=H.ok(p.response);assert.equal(page.total,String(oldIds.length));assert.equal(page.items.length,limit);assert.equal(p.metrics.writes,0);assert(p.metrics.queries<=40);metrics[limit]=p.metrics;if(limit===200){const next=H.ok(await C.get('WAREHOUSE',wh+'/signature-sources?limit=200&after='+page.items.at(-1).id));assert.equal(next.items.length,200);assert.equal(new Set([...page.items,...next.items].map(x=>x.id)).size,400);}}
   assert(metrics[200].queries<=metrics[1].queries+8);t.diagnostic('[示例] '+db.dialect+' real source pages 513+ with pending event '+JSON.stringify(metrics));
+ });
+ await t.test('[示例] actual 513+ old dispatch sources migrate 19→20 and remain fully queryable as unconfirmed outcomes',async()=>{
+  const before=await buildEvidenceManifest(db,store,CONFIRM),oldIds=(await db.read(sql`SELECT id FROM stock_dispatch ORDER BY id`)).map(r=>r.id);assert(oldIds.length>513);assert.equal(before.schema.length,19);
+  await fixture.migrate({});phase++;await D.login(ep,p,tokens,roles);const after=await buildEvidenceManifest(db,store,CONFIRM);assert.equal(after.schema.length,20);assert.deepEqual(after.schema.slice(0,19),before.schema);for(const k of ['objects','bindings','titleProofBindings','dispatchProofBindings'])assert.deepEqual(after[k],before[k]);
+  const counts=await db.read(sql`SELECT (SELECT COUNT(*) FROM transit_outcome_guard) AS guards,(SELECT COUNT(*) FROM transit_outcome_order) AS outcomes,(SELECT COUNT(*) FROM rejected_return_posting) AS returns`);assert.equal(String(counts[0].guards),String(oldIds.length));assert.equal(String(counts[0].outcomes),'0');assert.equal(String(counts[0].returns),'0');
+  const metrics={};for(const limit of [1,50,200]){const result=await measure(db,()=>C.get('WAREHOUSE',wh+'/refusal-sources?limit='+limit));const page=H.ok(result.response);assert.equal(page.total,String(oldIds.length));assert.equal(page.items.length,limit);assert.equal(result.metrics.writes,0);assert(result.metrics.queries<=40);assert(page.items.every(r=>r.resolutionVersion==='0'&&r.rejectedBaseQtyE3==='0'&&r.returnedBaseQtyE3==='0'));metrics[limit]=result.metrics;if(limit===200){const next=H.ok(await C.get('WAREHOUSE',wh+'/refusal-sources?limit=200&after='+page.items.at(-1).id));assert.equal(next.items.length,200);assert.equal(new Set([...page.items,...next.items].map(r=>r.id)).size,400);}}
+  assert(metrics[200].queries<=metrics[1].queries+8);t.diagnostic('[示例] '+db.dialect+' real 020 refusal source pages 513+ '+JSON.stringify(metrics));
  });
 }

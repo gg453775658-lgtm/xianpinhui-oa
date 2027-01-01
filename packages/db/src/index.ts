@@ -34,4 +34,7 @@ export {StockDispatches} from './core/stock-dispatch.js';
 export {StockDispatchReader} from './core/dispatch-read.js';
 export {DeliverySignatures} from './core/signature-write.js';
 export {SignatureReads} from './core/signature-read.js';
+export {DeliveryOutcomes} from './core/outcome-write.js';
+export {DeliveryOutcomeReads} from './core/outcome-read.js';
+export {ReturnInventoryReads} from './core/return-inventory.js';
 export {StockReservations} from './core/stock-reservation.js';

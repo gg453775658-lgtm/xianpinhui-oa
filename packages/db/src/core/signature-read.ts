@@ -8,8 +8,9 @@ import {boundIds} from './reservation-ledger.js';
 import {page} from './stock-reservation.js';
 import {signatureHistory} from './signature-history.js';
 import {signatureGate,signatureVisible,signatureActorsCurrent} from './signature-write.js';
-import {calcPlan,checkTime,hasSignatureSchema,last,status,type SignatureBook,type SigRequest,type SignatureSource,type Posted} from './signature-facts.js';
+import {currentPlan,checkTime,hasSignatureSchema,last,status,type SignatureBook,type SigRequest,type SignatureSource,type Posted} from './signature-facts.js';
 import {stamp} from './reservation-policy.js';
+import {outcomeCurrent,sourceQuantities,transitShape} from './outcome-facts.js';
 
 function one(b:SqlStatement,id:string){return {sqlite:'SELECT id FROM ('+b.sqlite+') a WHERE id=?',postgres:'SELECT id FROM ('+b.postgres+') a WHERE id=$'+(b.values.length+1),values:[...b.values,id]};}
 const dto=(tx:Transaction,g:AccessGrant,w:WarehouseScope,v:Record<string,unknown>)=>projectAuthorizedRecord(tx,g,{profile:'DELIVERY_SIGNATURE',...w,...v});
@@ -26,20 +27,20 @@ function sourceSummaries(b:SignatureBook){
 }
 function shapeSource(tx:Transaction,g:AccessGrant,w:WarehouseScope,d:SignatureSource,summary:SourceSummary|undefined,now:TrustedD2Moment){
  checkTime(d,now);if(summary&&summary.lastEventMs>now.ms)d2fail(409);const pending=summary?.pending??0;
- return {...dto(tx,g,w,{...common(d),id:d.id,dispatchSettlementVersion:d.version,saleRecognitionVersion:d.sale.version,dispatchedBaseQtyE3:d.qty,signedBaseQtyE3:d.signed,remainingInTransitBaseQtyE3:d.qty-d.signed,pendingRequests:pending,status:d.signed===0n?'IN_TRANSIT':d.signed===d.qty?'FULLY_SIGNED':'PARTIALLY_SIGNED'}),
-  allocations:[...d.transits.values()].map(t=>dto(tx,g,w,{transitLineId:t.id,outMoveId:t.out,lotId:t.lot,position:t.position,dispatchedBaseQtyE3:t.qty,signedBaseQtyE3:t.signed,remainingInTransitBaseQtyE3:t.qty-t.signed}))};
+ return {...dto(tx,g,w,{...common(d),id:d.id,dispatchSettlementVersion:d.version,saleRecognitionVersion:d.sale.version,dispatchedBaseQtyE3:d.qty,signedBaseQtyE3:d.signed,remainingInTransitBaseQtyE3:d.qty-d.signed,...(d.outcome?{...sourceQuantities(d),expectedResolutionVersion:d.outcome.resolution}:{}),pendingRequests:pending,status:d.signed===0n?'IN_TRANSIT':d.signed===d.qty?'FULLY_SIGNED':'PARTIALLY_SIGNED'}),
+  allocations:[...d.transits.values()].map(t=>dto(tx,g,w,{transitLineId:t.id,outMoveId:t.out,lotId:t.lot,position:t.position,dispatchedBaseQtyE3:t.qty,signedBaseQtyE3:t.signed,remainingInTransitBaseQtyE3:t.qty-t.signed,...(d.outcome?transitShape(t):{})}))};
 }
 function recognition(p:Posted|undefined){return p?(p.receivableId?'RECEIVABLE_RECOGNIZED':'ZERO_VALUE_NO_RECEIVABLE'):'NOT_POSTED';}
 function shapeRequest(tx:Transaction,g:AccessGrant,w:WarehouseScope,q:SigRequest,b:SignatureBook,now:TrustedD2Moment){
  const e=last(q),p=b.postings.get(q.id);checkTime(q.source,now,e);
- return {...dto(tx,g,w,{...common(q.source),id:q.id,signatureId:q.id,version:e.version,status:status(e.op),lastOperation:e.op,reason:e.reason,proofKind:'MANUAL_CUSTOMER_ACK',proofReference:q.proof,actualReceiptDate:q.actualDate,expectedSettlementVersion:q.settlement,dispatchSettlementVersion:q.source.version,saleRecognitionVersion:q.source.sale.version,acceptedBaseQtyE3:q.qty,makerId:q.maker,reviewerId:q.events[1]?.op==='APPROVED'?q.events[1].actor:null,requestedAt:stamp(q.created),postedAt:p?stamp(e.ms):null,businessDay:p?e.day:null,receivableCreated:!!p?.receivableId,receivableId:p?.receivableId??null,recognitionState:recognition(p)}),
+ return {...dto(tx,g,w,{...common(q.source),id:q.id,signatureId:q.id,version:e.version,status:status(e.op),lastOperation:e.op,reason:e.reason,proofKind:'MANUAL_CUSTOMER_ACK',proofReference:q.proof,actualReceiptDate:q.actualDate,expectedSettlementVersion:q.settlement,...(q.source.outcome?{expectedResolutionVersion:q.resolution,...sourceQuantities(q.source)}:{}),dispatchSettlementVersion:q.source.version,saleRecognitionVersion:q.source.sale.version,acceptedBaseQtyE3:q.qty,makerId:q.maker,reviewerId:q.events[1]?.op==='APPROVED'?q.events[1].actor:null,requestedAt:stamp(q.created),postedAt:p?stamp(e.ms):null,businessDay:p?e.day:null,receivableCreated:!!p?.receivableId,receivableId:p?.receivableId??null,recognitionState:recognition(p)}),
  allocations:q.picks.map(m=>{const t=q.source.transits.get(m.transitLineId)!;return dto(tx,g,w,{transitLineId:t.id,outMoveId:t.out,position:t.position,lotId:t.lot,acceptedBaseQtyE3:m.qty});})};
 }
 function preview(q:SigRequest,p:Posted|undefined,eligibleFinance:boolean,actorsCurrent:boolean){
- const d=q.source,e=last(q),versions={expectedVersion:e.version.toString(),expectedSettlementVersion:(p?p.settlement-1n:d.version).toString(),expectedSaleRecognitionVersion:(p?p.recognition-1n:d.sale.version).toString()};
+ const d=q.source,e=last(q),versions={expectedVersion:e.version.toString(),expectedSettlementVersion:(p?p.settlement-1n:d.version).toString(),expectedSaleRecognitionVersion:(p?p.recognition-1n:d.sale.version).toString(),...(d.outcome?{expectedResolutionVersion:(p?q.resolution:outcomeCurrent(d)).toString()}: {})};
  const basic={signatureId:q.id,actualReceiptDate:q.actualDate,...versions,recognitionState:recognition(p),isPreview:!p,notPostingPermission:true};
- if(!p&&(e.op!=='APPROVED'||q.settlement!==d.version))return {...basic,status:e.op!=='APPROVED'?status(e.op):'STALE_SOURCE',canPost:false};
- let plan;try{plan=p?.plan??calcPlan(d,q.picks);}catch{return {...basic,status:'QUANTITY_OR_AMOUNT_REVIEW_REQUIRED',canPost:false};}
+ if(!p&&(e.op!=='APPROVED'||q.settlement!==d.version||q.resolution!==outcomeCurrent(d)))return {...basic,status:e.op!=='APPROVED'?status(e.op):'STALE_SOURCE',canPost:false};
+ let plan;try{plan=p?.plan??currentPlan(d,q.picks);}catch{return {...basic,status:'QUANTITY_OR_AMOUNT_REVIEW_REQUIRED',canPost:false};}
  return {...basic,status:p?'POSTED':actorsCurrent?'READY_FOR_FINANCE':'PARTICIPANT_REVIEW_REQUIRED',canPost:!p&&eligibleFinance&&actorsCurrent,grossCents:plan.sale.gross.toString(),netCents:plan.sale.net.toString(),taxCents:plan.sale.tax.toString(),costCents:plan.cost.toString(),receivableId:p?.receivableId??null};
 }
 export class SignatureReads {
@@ -66,7 +67,7 @@ export class SignatureReads {
     if(!q)d2fail(503);
     if(mode==='PREVIEW'){
      const e=last(q),p=b.postings.get(q.id);checkTime(d,now,e);
-     const ready=!!p||e.op!=='APPROVED'||q.settlement!==d.version||await signatureActorsCurrent(tx,w,q,true);
+     const ready=!!p||e.op!=='APPROVED'||q.settlement!==d.version||q.resolution!==outcomeCurrent(d)||await signatureActorsCurrent(tx,w,q,true);
      items.push(preview(q,p,g.roles.includes('FINANCE')&&q.maker!==s.userId&&q.events[1]?.actor!==s.userId,ready));
     }else items.push(shapeRequest(tx,g,w,q,b,now));
    }return id?{item:items[0]}:{items,total:list.total};

@@ -48,3 +48,6 @@
 - [core｜正式出库与在途库存](contract-change-OA-015-core-S3.md)：01800 按实际批次部分或全量出库；签收前不确认应收、收入或销售成本。[隔离验收与恢复边界](qa-OA-015-core-S3-fixture.md)。
 
 - [core｜正向签收、在途核销及项目应收（S4A）](contract-change-OA-015-core-S4A.md)：01900 独立登记/审核/财务确认，拒收、返仓、红冲和现金核销另包。[验收与旧幂等兼容](qa-OA-015-core-S4A.md)。
+
+- [core｜C-B1 未签拒收、实际返仓与隔离库存](contract-change-OA-CB1-reject-return-quarantine.md)：02000 已冻结，候选范围；仅实际独立过账返仓转隔离资产，原019正向已签应收保留。
+- [业务闭环大包路线](roadmap-business-bundles.md)、[两线可复用架构路线](roadmap-cross-project-reuse.md)：正式路线原件，不代表已实现跨项目互联。

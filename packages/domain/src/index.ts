@@ -51,3 +51,5 @@ export {planFefoCandidate,FefoCandidateError,FEFO_MAX_LAYERS,type FefoCandidateS
 export {dispatchLayerCost,dispatchPrefix,type ReservedPick,type DispatchPick} from './core/stock-dispatch.js';
 
 export {signatureSaleAmount,signatureTransitAmount,signatureJournal,SignatureAmountError} from './core/delivery-signature.js';
+
+export {rejectedReturnCost,transitQuantities,outcomeStatus} from "./core/rejected-return.js";

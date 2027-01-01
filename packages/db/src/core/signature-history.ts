@@ -4,11 +4,13 @@ import {d2date,d2fail,d2id,d2n,type Row} from './compliance-rule.js';
 import {heldLedgers,boundIds,sameTransactionStockBook,type WarehouseScope} from './reservation-ledger.js';
 import type {StockBook} from './dispatch-history.js';
 import {stamp} from './reservation-policy.js';
-import {SIG_KIND,canonicalPicks,commandHash,proofReference,eventFromRow,acceptedQuantity,validReceiptDate,calcPlan,last,type SignatureBook,type Sale,type Transit} from './signature-facts.js';
+import {hasOutcomeSchema} from './outcome-schema.js';
+import {loadOutcomeHistory} from './outcome-history.js';
+import {SIG_KIND,canonicalPicks,commandHash,proofReference,eventFromRow,acceptedQuantity,validReceiptDate,calcPlan,last,resolutionArg,type SignatureBook,type Sale,type Transit} from './signature-facts.js';
 const n=d2n,id=d2id;
 
 export async function signatureHistory(tx:Transaction,w:WarehouseScope,skuIds:readonly string[],verified?:Map<string,StockBook>):Promise<SignatureBook>{
- const keys=[...new Set(skuIds)],book:SignatureBook={sales:new Map(),sources:new Map(),requests:new Map(),postings:new Map()};if(!keys.length)return book;
+ const keys=[...new Set(skuIds)],book:SignatureBook={sales:new Map(),sources:new Map(),requests:new Map(),postings:new Map(),outcomes:null};if(!keys.length)return book;
  const stocks=verified??await heldLedgers(tx,w,keys);
  try{
   for(const k of keys)sameTransactionStockBook(tx,{...w,skuId:k},stocks.get(k)!);
@@ -24,10 +26,11 @@ export async function signatureHistory(tx:Transaction,w:WarehouseScope,skuIds:re
    const min=n(r,'minimum_remaining_days');if(min<0n||min>3660n||book.sources.has(did))d2fail(503);
    const transits=new Map<string,Transit>();for(const m of d.moves){const a=hold.allocations[m.pos-1];if(!a||a.layer_id!==m.layer||a.lot_id!==m.lot||transits.has(m.transit))d2fail(503);
     transits.set(m.transit,{id:m.transit,out:m.id,layer:m.layer,lot:m.lot,position:m.pos,expiry:d2date(a.expiry_exclusive),qty:m.qty,cost:m.cost,signed:0n,signedCost:0n});}
-   book.sources.set(did,{id:did,reservation:rid,sale,requester:hold.source.requester,day:d.day,planned:d2date(r.planned_day),ms:d.ms,qty:d.qty,minimum:min,version:0n,signed:0n,cost:d.cost,signedCost:0n,grossRecognized:0n,transits});
+   book.sources.set(did,{id:did,reservation:rid,sale,requester:hold.source.requester,day:d.day,planned:d2date(r.planned_day),ms:d.ms,trace:d.trace,qty:d.qty,minimum:min,version:0n,signed:0n,cost:d.cost,signedCost:0n,grossRecognized:0n,transits});
   }
   const expected=[...stocks.values()].reduce((s,b)=>s+b.dispatches.size,0);if(expected!==book.sources.size)d2fail(503);
   await requests(tx,w,keys,book);await postings(tx,w,keys,book);await guards(tx,w,keys,book);
+  if(await hasOutcomeSchema(tx))book.outcomes=await loadOutcomeHistory(tx,w,keys,book);
   return book;
  }catch{d2fail(503);}
 }
@@ -42,10 +45,10 @@ async function requests(tx:Transaction,w:WarehouseScope,keys:string[],b:Signatur
   if(!q){
    const picks=(groups.get(key)??[]).map(l=>{const transitLineId=id(l.transit_line_id),t=source.transits.get(transitLineId),qty=n(l,'qty_e3');if(!t||qty<=0n||qty>t.qty||BigInt(t.position)!==n(l,'position'))d2fail(503);return {transitLineId,qty};});
    if(!picks.length||picks.length>200||picks.length!==Number(n(row,'line_count'))||new Set(picks.map(x=>x.transitLineId)).size!==picks.length||row.proof_kind!=='MANUAL_CUSTOMER_ACK')d2fail(503);
-   q={id:key,source,settlement:n(row,'expected_settlement_version'),actualDate:d2date(row.actual_receipt_date),proof:proofReference(row.proof_reference),maker:id(row.maker_id),created:n(row,'created_ms'),trace:id(row.trace),qty:n(row,'qty_e3'),lineCount:picks.length,picks,events:[]};
-   if(q.created<source.ms||v.op!=='REQUESTED'||v.version!==1n||v.actor!==q.maker||v.trace!==q.trace||v.ms!==q.created||q.settlement<0n||q.qty!==acceptedQuantity(picks)||q.qty>source.qty)d2fail(503);
+   q={id:key,source,settlement:n(row,'expected_settlement_version'),resolution:row.expected_resolution_version===undefined?0n:n(row,'expected_resolution_version'),actualDate:d2date(row.actual_receipt_date),proof:proofReference(row.proof_reference),maker:id(row.maker_id),created:n(row,'created_ms'),trace:id(row.trace),qty:n(row,'qty_e3'),lineCount:picks.length,picks,events:[]};
+   if(q.created<source.ms||v.op!=='REQUESTED'||v.version!==1n||v.actor!==q.maker||v.trace!==q.trace||v.ms!==q.created||(q.settlement<0n||q.resolution<0n)||q.qty!==acceptedQuantity(picks)||q.qty>source.qty)d2fail(503);
    validReceiptDate(source,q.actualDate,v.day,picks);
-   if(v.hash!==commandHash(w,v.actor,v.op,source.id,null,{settlement:q.settlement,actualDate:q.actualDate,proof:q.proof,picks:canonicalPicks(source,picks)}))d2fail(503);
+   if(v.hash!==commandHash(w,v.actor,v.op,source.id,null,{settlement:q.settlement,...resolutionArg(q.resolution),actualDate:q.actualDate,proof:q.proof,picks:canonicalPicks(source,picks)}))d2fail(503);
    b.requests.set(key,q);
   }else{
    const prev=last(q);if(v.version!==prev.version+1n||v.ms<prev.ms||v.version===2n&&(!['APPROVED','REJECTED','CANCELLED'].includes(v.op)||prev.op!=='REQUESTED')||v.version===3n&&(!['VOIDED','POSTED'].includes(v.op)||prev.op!=='APPROVED')||v.version>3n||v.op==='CANCELLED'&&v.actor!==q.maker||v.op!=='CANCELLED'&&v.actor===q.maker||v.op==='POSTED'&&v.actor===prev.actor)d2fail(503);
@@ -72,7 +75,7 @@ async function postings(tx:Transaction,w:WarehouseScope,keys:string[],b:Signatur
   const q=b.requests.get(id(h.request_id));if(!q)d2fail(503);const source=q.source,s=source.sale,e=last(q),settlement=n(h,'settlement_version'),recognition=n(h,'recognition_version');
   if(e.op!=='POSTED'||h.org_id!==w.orgId||h.project_id!==w.projectId||h.warehouse_id!==w.warehouseId||h.dispatch_id!==source.id||h.sale_line_id!==s.id||h.proof_reference!==q.proof||seenProof.has(source.id+q.proof)||h.actor_id!==e.actor||h.trace!==e.trace||n(h,'occurred_ms')!==e.ms||e.ms<s.lastMs||e.day!==h.business_day||h.request_hash!==e.hash||settlement!==source.version+1n||q.settlement!==source.version||recognition!==s.version+1n||b.postings.has(q.id))d2fail(503);
   seenProof.add(source.id+q.proof);
-  if(e.hash!==commandHash(w,e.actor,e.op,source.id,q.id,{version:2n,reason:null,manual:true,settlement:source.version,recognition:s.version}))d2fail(503);
+  if(e.hash!==commandHash(w,e.actor,e.op,source.id,q.id,{version:2n,reason:null,manual:true,settlement:source.version,recognition:s.version,...resolutionArg(q.resolution)}))d2fail(503);
   const plan=calcPlan(source,q.picks),a=plan.sale,pid=id(h.posting_id),lid=id(h.source_line_id);
   const numbers={qty_e3:plan.qty,before_qty:a.before,after_qty:a.after,gross_before:a.grossBefore,gross_after:a.grossAfter,net_before:a.netBefore,net_after:a.netAfter,gross_cents:a.gross,net_cents:a.net,tax_cents:a.tax,cost_cents:plan.cost};
   if(Object.entries(numbers).some(([k,v])=>n(h,k)!==v)||h.event_kind!==SIG_KIND||h.occurrence!==q.id||h.event_line!==lid||h.event_actor!==e.actor||h.event_day!==e.day||h.posted_at!==stamp(e.ms)||h.posting_hash!==e.hash||h.doc_type!=='DELIVERY_SIGNATURE'||h.doc_no!=='SIGN-'+q.id||h.doc_status!=='APPROVED'||h.maker_id!==q.maker||h.approver_id!==q.events[1]!.actor||h.header_id!==q.id||h.idem_key!==e.key||h.idem_operation!==SIG_KIND||h.idem_hash!==e.hash||h.idem_actor!==e.actor||h.topic!=='POSTING_RECORDED')d2fail(503);

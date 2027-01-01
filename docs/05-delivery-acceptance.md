@@ -31,3 +31,6 @@
 
 ## 最新三区与独立三线门禁
 用户最新决定以 [三区统一路线](roadmap-zones-and-references.md) 为准，core 保持手工销售→实际签收→财务与打印原闭环优先；OA-021-core 先独立验收（关闭 delivery、smart），再按各区已批准范围执行 OA-021-delivery、OA-021-smart。原金样/退回/备份/角色验收不得弱化；文件导入、分拣排线、AI/竞品智能增强的测试按各独立启用区执行，不阻塞 core。补充验收 [GM-T](roadmap-delivery-reference.md)、[AI-T](spec-ai-intake.md)、[CMP-T](spec-competitor-enhancements.md)。每模块 PR 按 core/delivery/smart 标注。共享接口/事件、目录归属、迁移号及单点审查/测试串行合并执行 [三线冻结单](three-line-freeze.md)。所有实际子代理统一 gpt-6.2-astra · Ultra，不降档；新导航与页面待 [Muse/agy 补稿](muse-design-addendum.md) 审批，既有 v1 原件保持不变。每轮回报 U01–U21 吸收情况、实际同SHA证据、未验收及后置原因，不把 docs 实现计划当已交付。
+
+## C-B1 业务闭环候选（02000）
+按[冻结合同](contract-change-OA-CB1-reject-return-quarantine.md)的A–G卡实跑：同合法项目仓[示例]发A10+B2、实签A10+B1→AR5500分、成本2300分，B余1拒收后仍在途300分；实际独立返仓入隔离后仓14件/3200分、在途0、原AP5500分不变。该例不声称公共池调拨已实现。原测试、原压力子测、SQL查询、两方言真实完整回归均保留。进度按[大包路线](roadmap-business-bundles.md)的 M/F/P/N 表达。现行实际分档：框架、独立审查、独立QA固定Ultra；常规开发High，库存/资金/并发/架构难点Ultra。本包实际Ultra。旧统一档位为历史指令。审查新门禁见[双量表](review-thermos.md)，独立真实全量及正式CI不减少。

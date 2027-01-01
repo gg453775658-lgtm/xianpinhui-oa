@@ -2382,6 +2382,7 @@ model DeliverySignatureRequest {
   sale_approval_version BigInt
   sale_content_version BigInt
   expected_settlement_version BigInt
+  expected_resolution_version BigInt @default(0)
   actual_receipt_date String
   proof_kind String
   proof_reference String
@@ -2526,4 +2527,242 @@ model SignatureGuard {
   @@id([org_id, project_id, sale_line_id])
   @@unique([last_trace])
   @@map("signature_guard")
+}
+
+
+model DeliveryRefusalCommand {
+  org_id String
+  project_id String
+  warehouse_id String
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  trace String
+  @@id([org_id, project_id, warehouse_id, actor_id, operation, idem_key])
+  @@unique([request_id, version, actor_id, operation, trace])
+  @@unique([request_id, version])
+  @@unique([trace])
+  @@map("delivery_refusal_command")
+}
+
+model DeliveryRefusalEvent {
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  reason String?
+  manual_reviewed BigInt
+  occurred_ms BigInt
+  business_day String
+  trace String
+  @@id([request_id, version])
+  @@unique([request_id, version, actor_id, operation, trace])
+  @@unique([trace])
+  @@map("delivery_refusal_event")
+}
+
+model DeliveryRefusalRequest {
+  id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  dispatch_id String
+  reservation_id String
+  sale_id String
+  sale_line_id String
+  customer_id String
+  sku_id String
+  base_unit_id String
+  maker_id String
+  expected_settlement_version BigInt
+  expected_resolution_version BigInt
+  actual_date String
+  proof_kind String
+  proof_reference String
+  line_count BigInt
+  qty_e3 BigInt
+  created_ms BigInt
+  trace String
+  request_version BigInt @default(1)
+  @@index([dispatch_id, id], map:"s20_delivery_refusal_dispatch")
+  @@index([org_id, project_id, warehouse_id, sku_id, id], map:"s20_delivery_refusal_scope")
+  @@unique([org_id, project_id, warehouse_id, id])
+  @@unique([trace])
+  @@map("delivery_refusal_request")
+}
+
+model DeliveryRefusalRequestLine {
+  id String @id
+  request_id String
+  transit_line_id String
+  position BigInt
+  qty_e3 BigInt
+  reason String
+  @@index([transit_line_id, request_id], map:"s20_delivery_refusal_transit")
+  @@unique([request_id, position])
+  @@unique([request_id, transit_line_id])
+  @@map("delivery_refusal_request_line")
+}
+
+model RejectedReturnCommand {
+  org_id String
+  project_id String
+  warehouse_id String
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  idem_key String
+  request_hash String
+  trace String
+  @@id([org_id, project_id, warehouse_id, actor_id, operation, idem_key])
+  @@unique([request_id, version, actor_id, operation, trace])
+  @@unique([request_id, version])
+  @@unique([trace])
+  @@map("rejected_return_command")
+}
+
+model RejectedReturnEvent {
+  request_id String
+  version BigInt
+  actor_id String
+  operation String
+  reason String?
+  manual_reviewed BigInt
+  occurred_ms BigInt
+  business_day String
+  trace String
+  @@id([request_id, version])
+  @@unique([request_id, version, actor_id, operation, trace])
+  @@unique([trace])
+  @@map("rejected_return_event")
+}
+
+model RejectedReturnPostLine {
+  returned_layer_id String @id
+  request_id String
+  refusal_line_id String
+  transit_line_id String
+  out_move_id String
+  lot_id String
+  original_layer_id String
+  goods_receipt_id String
+  qty_e3 BigInt
+  before_qty BigInt
+  after_qty BigInt
+  before_cost BigInt
+  after_cost BigInt
+  cost_cents BigInt
+  bucket String
+  movement_kind String
+  @@index([refusal_line_id, request_id], map:"s20_post_refline")
+  @@unique([request_id, refusal_line_id])
+  @@unique([transit_line_id, before_qty])
+  @@map("rejected_return_post_line")
+}
+
+model RejectedReturnPosting {
+  request_id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  refusal_id String
+  dispatch_id String
+  posting_id String
+  source_line_id String
+  actor_id String
+  proof_reference String
+  qty_e3 BigInt
+  cost_cents BigInt
+  occurred_ms BigInt
+  business_day String
+  trace String
+  request_hash String
+  event_version BigInt @default(3)
+  @@unique([dispatch_id, proof_reference])
+  @@unique([org_id, project_id, posting_id])
+  @@unique([posting_id])
+  @@unique([source_line_id])
+  @@unique([trace])
+  @@map("rejected_return_posting")
+}
+
+model RejectedReturnRequest {
+  id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  dispatch_id String
+  reservation_id String
+  sale_id String
+  sale_line_id String
+  customer_id String
+  sku_id String
+  base_unit_id String
+  maker_id String
+  refusal_id String
+  expected_settlement_version BigInt
+  expected_resolution_version BigInt
+  actual_date String
+  proof_kind String
+  proof_reference String
+  line_count BigInt
+  qty_e3 BigInt
+  created_ms BigInt
+  trace String
+  request_version BigInt @default(1)
+  @@index([dispatch_id, id], map:"s20_rejected_return_dispatch")
+  @@index([org_id, project_id, warehouse_id, sku_id, id], map:"s20_rejected_return_scope")
+  @@index([refusal_id, id], map:"s20_ret_refusal")
+  @@unique([org_id, project_id, warehouse_id, id])
+  @@unique([trace])
+  @@map("rejected_return_request")
+}
+
+model RejectedReturnRequestLine {
+  id String @id
+  request_id String
+  transit_line_id String
+  position BigInt
+  qty_e3 BigInt
+  refusal_line_id String
+  lot_id String
+  @@index([refusal_line_id, request_id], map:"s20_ret_refline")
+  @@index([transit_line_id, request_id], map:"s20_rejected_return_transit")
+  @@unique([request_id, position])
+  @@unique([request_id, refusal_line_id, qty_e3])
+  @@unique([request_id, refusal_line_id])
+  @@unique([request_id, transit_line_id])
+  @@map("rejected_return_request_line")
+}
+
+model TransitOutcomeGuard {
+  dispatch_id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  generation BigInt
+  last_event_ms BigInt
+  last_trace String
+  @@map("transit_outcome_guard")
+}
+
+model TransitOutcomeOrder {
+  dispatch_id String
+  seq BigInt
+  event_type String
+  signature_id String?
+  refusal_id String?
+  return_id String?
+  occurred_ms BigInt
+  trace String
+  @@id([dispatch_id, seq])
+  @@unique([refusal_id])
+  @@unique([return_id])
+  @@unique([signature_id])
+  @@unique([trace])
+  @@map("transit_outcome_order")
 }
