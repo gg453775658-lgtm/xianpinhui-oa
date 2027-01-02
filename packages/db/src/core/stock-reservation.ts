@@ -27,10 +27,13 @@ async function gate(tx:Transaction,s:AuthenticatedSubject,w:W,action:RequestActi
 /** Independent scope-safe frontier: a damaged approval event cannot erase an
  * otherwise identifiable in-warehouse approved line from the selector. Never
  * consult or report any foreign, withdrawn, draft or superseded line. */
-function currentLines(w:W){return sql`SELECT l.line_id AS id FROM sales_order s JOIN doc_header h ON h.org_id=s.org_id AND h.project_id=s.project_id AND h.id=s.id AND h.doc_type='SALES_ORDER' AND h.status='APPROVED'
+export function currentLines(w:W,filter?:Readonly<{skuId:string;throughDay:string}>){const frontier=sql`SELECT l.line_id AS id FROM sales_order s JOIN doc_header h ON h.org_id=s.org_id AND h.project_id=s.project_id AND h.id=s.id AND h.doc_type='SALES_ORDER' AND h.status='APPROVED'
  JOIN sales_order_revision v ON v.org_id=s.org_id AND v.project_id=s.project_id AND v.header_id=s.id AND v.content_version=(SELECT MAX(b.content_version) FROM sales_order_revision b WHERE b.org_id=s.org_id AND b.project_id=s.project_id AND b.header_id=s.id)
  JOIN sales_order_revision_line l ON l.org_id=v.org_id AND l.project_id=v.project_id AND l.header_id=v.header_id AND l.content_version=v.content_version
- WHERE s.org_id=${w.orgId} AND s.project_id=${w.projectId} AND v.warehouse_id=${w.warehouseId}`;}
+ WHERE s.org_id=${w.orgId} AND s.project_id=${w.projectId} AND v.warehouse_id=${w.warehouseId}`;
+ if(!filter)return frontier;const n=frontier.values.length;
+ return {sqlite:frontier.sqlite+' AND l.sku_id=? AND v.planned_delivery_date<=?',postgres:frontier.postgres+' AND l.sku_id=$'+(n+1)+' AND v.planned_delivery_date<=$'+(n+2),values:[...frontier.values,d2id(filter.skuId),d2date(filter.throughDay)]};
+}
 async function knownCurrentLine(tx:Transaction,w:W,line:string){const x=currentLines(w);return (await tx.query({sqlite:'SELECT id FROM ('+x.sqlite+') a WHERE id=?',postgres:'SELECT id FROM ('+x.postgres+') a WHERE id=$4',values:[...x.values,line]})).length>0;}
 export async function sources(tx:Transaction,w:W,ids:readonly string[],now:TrustedD2Moment,single=false){
  if(!ids.length)return [];const rows=await tx.query(boundIds(sql`SELECT h.id AS sale_id,h.maker_id,h.approver_id,h.version AS approval_version,e.operation,e.after_state,e.content_version,e.occurred_ms,e.actor_id,cmd.request_hash,dl.id AS stable_line,dl.line_no AS stable_no,l.line_no AS actual_no,base.id AS actual_base,sk.base_unit_id AS sku_base,sk.base_version AS sku_base_v,bu.numerator AS base_n,bu.denominator AS base_d,bu.effective_from AS base_from,v.warehouse_id,v.customer_id,v.planned_delivery_date,l.line_id,l.sku_id,l.base_unit_id,l.base_unit_version,l.base_qty_e3,l.qty_e3,l.unit_id,l.unit_version,l.numerator,l.denominator,u.numerator AS old_num,u.denominator AS old_denom,u.effective_from AS old_from,l.unit_effective_from,

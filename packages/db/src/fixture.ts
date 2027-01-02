@@ -162,3 +162,6 @@ async function postgresFixture(options:FixtureOptions,cloneFrom?:{control:string
   } catch(error) { await close(); throw error; }
 }
 export { setFixturePassword } from './session.js';
+
+// D-B3a candidate: explicit fixture test only; no default registration.
+export {DemandBoardCandidate} from './delivery/demand-board/read.js';
