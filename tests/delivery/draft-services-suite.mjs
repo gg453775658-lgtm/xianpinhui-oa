@@ -90,7 +90,7 @@ export async function runDraftServicesSuite(t,f){
  const revoked=await alias.request(owner,project,{...ax,aliasId:a2.aliasId,expectedVersion:'1',status:'INACTIVE'},u());await alias.decide(reviewer,project,revoked.requestId,'APPROVED',u());
  await assert.rejects(()=>ss.review(seller,q));
  await currentPriceApproval({db,app,login,seller,owner,reviewer,project,target,picks,ds,terms,proposal,staleSmart:eo});
- await mediaIntake028({app,db,project,customer,wh,request,accept,owner,reviewer,seller,p,login});
+ await mediaIntake028({app,db,project,customer,wh,request,accept,owner,reviewer,seller,p,login,terms});
  const off=await request('delivery.prices',1,'DISABLED',['OWNER','SALESPERSON']);await accept(reviewer,'delivery.prices',off.id,1);
  const historical=await app.inject({method:'GET',url:'/api/v1/core/projects/'+project+'/sales-orders/'+eo.id,headers:auth});
  assert.equal(historical.statusCode,200,historical.body);assert.equal(historical.json().source,'SMART_TEXT');assert.equal(historical.json().basisType,'APPROVED_PRICE_RULES');

@@ -1,0 +1,55 @@
+group	manifest_ordinal	source_path	source_line	test_name
+G01	1	tests/postgres.dbtest.mjs	11	PostgreSQL actual Prisma migration and same posting invariants
+G01	2	tests/postgres.dbtest.mjs	13	PostgreSQL actual RBAC migration and same live policy/scope invariants
+G02	3	tests/postgres.dbtest.mjs	15	PostgreSQL actual session migration, same loopback auth/RBAC/revocation
+G02	4	tests/postgres.dbtest.mjs	16	PostgreSQL actual previous-two-migration populated DB upgrade to core session
+G03	5	tests/postgres.dbtest.mjs	18	PostgreSQL actual project/customer master migration, same Web/Mini scoped commands/reads
+G03	6	tests/postgres.dbtest.mjs	19	PostgreSQL actual previous-three-migration populated DB upgrade and role session invalidation
+G03	7	tests/postgres.dbtest.mjs	21	PostgreSQL fixed fresh-fixture login rate concurrency hardening
+G04	8	tests/postgres.dbtest.mjs	24	PostgreSQL actual 00500 SKU immutable unit and project master, real scoped Web/Mini and precise conversion
+G04	9	tests/postgres.dbtest.mjs	25	PostgreSQL actual populated previous-four-migration upgrade to SKU, six-role old sessions revoked
+G05	10	tests/postgres.dbtest.mjs	28	PostgreSQL actual 00600 supplier/manufacturer canonical and scoped two-channel procurement choices
+G05	11	tests/postgres.dbtest.mjs	29	PostgreSQL actual populated 00500 to 00600 upgrade, OWNER-only session invalidation and preserved SKU/ledger
+G06	12	tests/postgres.dbtest.mjs	32	PostgreSQL actual 00700 warehouse profiles on original anchors and same-role double scoped picker
+G06	13	tests/postgres.dbtest.mjs	33	PostgreSQL actual populated 00600 to 00700 upgrade, old scope/parties/SKU/ledger preserved
+G07	14	tests/postgres.dbtest.mjs	36	PostgreSQL actual 00800 immutable safe evidence originals, scoped two-channel HTTP and offline copied references
+G07	15	tests/postgres.dbtest.mjs	37	PostgreSQL actual isolated bounded evidence store
+G07	16	tests/postgres.dbtest.mjs	38	PostgreSQL actual nonempty 00700 upgrade: existing records and precise OWNER/PURCHASER invalidation
+G08	17	tests/postgres.dbtest.mjs	41	PostgreSQL actual 00900 evidence register, independent review and verified version-bound original
+G08	18	tests/postgres.dbtest.mjs	42	PostgreSQL populated 00800 to 00900 preservation and true 8/9 attachment manifest recovery
+G09	19	tests/postgres.dbtest.mjs	45	PostgreSQL actual 01000 purchase order immutable plan, exact price/tax and independent review
+G09	20	tests/postgres.dbtest.mjs	46	PostgreSQL real populated 00900 to 01000 purchase migration, historic evidence/ledger and old six-role sessions
+G10	21	tests/postgres.dbtest.mjs	49	PostgreSQL actual 01100 disabled-only feature catalogue and independent current OWNER approvals
+G10	22	tests/postgres.dbtest.mjs	50	PostgreSQL actual populated 01000 to 01100 migration, precise OWNER session revocation and evidence recovery
+G11	23	tests/postgres.dbtest.mjs	53	PostgreSQL actual 01200 physical receipt, independently confirmed facts and nonprice scoped reads
+G11	24	tests/postgres.dbtest.mjs	54	PostgreSQL actual populated 011→012 upgrade, true evidence-reference preservation and scoped session
+G12	25	tests/postgres.dbtest.mjs	57	PostgreSQL actual 01300 independently reviewed quantity disposition, explicit policy and V3 attachment references
+G12	26	tests/postgres.dbtest.mjs	58	PostgreSQL genuine populated 12→13 migration preserving D1/11/09/ledger and exact affected login tokens
+G12	27	tests/postgres.dbtest.mjs	59	PostgreSQL actual R2 trusted causal clock bounds and stable historical receipts
+G13	28	tests/postgres.dbtest.mjs	62	PostgreSQL actual OA014 goods receipt atomic posting plus real private ledger
+G13	29	tests/postgres.dbtest.mjs	63	PostgreSQL actual populated 13→14 keeps actual independent approvals, V3 originals and existing sessions
+G14	30	tests/postgres.dbtest.mjs	66	PostgreSQL actual 015 grade independent current role approvals
+G14	31	tests/postgres.dbtest.mjs	67	PostgreSQL populated 14→15 retains actual GR/AP, scoped role sessions and V3 originals
+G15	32	tests/postgres.dbtest.mjs	70	PostgreSQL actual OA014-B scoped current quality and FEFO candidate reads
+G15	33	tests/postgres.dbtest.mjs	71	PostgreSQL actual populated 14→15 read eligibility and unchanged V3 restore
+G16	34	tests/postgres.dbtest.mjs	74	PostgreSQL 016 manual sales source, independent approvals and zero fulfillment/financial side effects
+G17	35	tests/postgres.dbtest.mjs	77	PostgreSQL 01900 actual independent signature and receivable
+G17	36	tests/postgres.dbtest.mjs	78	PostgreSQL 01900 actual signed-int64 sale/transit boundaries
+G18	37	tests/postgres.dbtest.mjs	80	PostgreSQL 01800 formal dispatch and in-transit inventory
+G19	38	tests/postgres.dbtest.mjs	82	PostgreSQL 01700 real customer policy, reservations, explicit terminal, nonempty upgrade and conservation
+G20	39	tests/postgres.dbtest.mjs	84	PostgreSQL 02000 actual refusal, return and quarantine
+G20	40	tests/postgres.dbtest.mjs	86	PostgreSQL 02000 real wide return and more than 200 source pages
+G20	41	tests/postgres.dbtest.mjs	87	PostgreSQL 02000 actual int64 return cost
+G21	42	tests/postgres.dbtest.mjs	90	PostgreSQL 02100 signed physical return and evidenced value correction
+G21	43	tests/postgres.dbtest.mjs	93	[示例] PostgreSQL022 real internal cash registration/partial and reversal approvals/actual journal
+G21	44	tests/postgres.dbtest.mjs	96	[示例] PostgreSQL 02300 actual independent paper invoice matching and project ledger
+G22	45	tests/postgres.dbtest.mjs	99	024 [示例] actual PostgreSQL role-scoped delivery draft, no posting
+G22	46	tests/postgres.dbtest.mjs	101	024/025 [示例] actual PostgreSQL role-scoped delivery and text drafts, no posting
+G22	47	tests/postgres.dbtest.mjs	104	[示例] PostgreSQL populated 023→024→025 retains manual sale and prior feature decision
+G23	48	tests/postgres.dbtest.mjs	107	PostgreSQL actual ADMIN quality task discovery and original independent review
+G24	49	tests/postgres.dbtest.mjs	110	PostgreSQL 02600 [示例] 真实隔离实物、三类来源、多轮独立复核、账与资产不变
+G25	50	tests/postgres.dbtest.mjs	112	PostgreSQL 02700 [示例] 两人盲盘、逐层差异与水位，不改库存/成本/账
+G26	51	tests/postgres.dbtest.mjs	115	PostgreSQL [示例] C-B6a independent fixture recovery, whole data/evidence, fresh roles and incomplete package rejection
+G27	52	tests/postgres.dbtest.mjs	122	PostgreSQL [示例] 02900 manual picking and actual delivery outcome
+G28	53	tests/delivery/demand-board-postgres.mjs	7	D-B3a [示例] actual PostgreSQL approval, held, dispatch, shared FEFO, no ledger change and scope isolation
+G29	54	tests/postgres.dbtest.mjs	127	PostgreSQL [示例] supplier receipt facts: date denominator, independent disposition, scope and immutable history

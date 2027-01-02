@@ -120,3 +120,8 @@ test('PostgreSQL [示例] C-B6a independent fixture recovery, whole data/evidenc
 });
 import {runDeliveryFulfillment} from './delivery/fulfillment-db4-suite.mjs';
 test('PostgreSQL [示例] 02900 manual picking and actual delivery outcome',async t=>runDeliveryFulfillment(t,await createPostgresFixture({throughIntakeSource:true})));
+
+// Final-product registrations, each with its own full actual PostgreSQL fixture.
+import './delivery/demand-board-postgres.mjs';
+import {runSupplierReceiptPerformance} from './core/supplier-receipt-performance-suite.mjs';
+test('PostgreSQL [示例] supplier receipt facts: date denominator, independent disposition, scope and immutable history',async t=>runSupplierReceiptPerformance(t,await createPostgresFixture()));
