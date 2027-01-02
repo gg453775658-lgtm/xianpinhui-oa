@@ -34,7 +34,7 @@ with sync_playwright() as p:
         for r in ['FINANCE','OWNER']:
             c,t=open_stage(r,'实际到货验收');t.get_by_role('button',name='本仓确权处置记录').click();t.get_by_role('button',name='核对处置明细').click()
             if r=='FINANCE':
-                t.get_by_label('货权凭据类型').select_option('SIGNED_DELIVERY_ACCEPTANCE');t.get_by_label('内部货权凭据编号').fill('EXAMPLE-UI-DOCUMENT-1');t.get_by_label('已登记的实际凭据附件编号').fill(cfg['title'])
+                t.get_by_label('货权凭据类型').select_option('SIGNED_DELIVERY_ACCEPTANCE');t.get_by_label('内部货权凭据编号').fill('EXAMPLE-UI-DOCUMENT-1');t.get_by_label('采购员实际上传货权凭据后交接的附件编号',exact=True).fill(cfg['title'])
             t.get_by_role('checkbox',name=re.compile('本人已逐项核实')).check();t.get_by_role('button',name='确认货权与成本依据' if r=='FINANCE' else '独立批准本处置').click();expect(t.get_by_role('status').filter(has_text='服务器已确认')).to_be_visible();t.close()
         print('PASS approved UI original PO and arrival → warehouse requested custody disposition → ADMIN real inbox independently quality-reviewed → distinct FINANCE confirmed title → independent OWNER approved (no stock yet)',flush=True);cfg['readyDisposition']=did
     c,t=choose('WAREHOUSE2','批次库存','正式入库',cfg['readyDisposition']);t.get_by_label('本次数量（基本单位）').fill('5');complete(c,t,'正式入库','06-actual-inbound.png')
