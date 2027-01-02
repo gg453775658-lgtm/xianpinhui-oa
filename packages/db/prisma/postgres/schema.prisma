@@ -3589,3 +3589,76 @@ model QuarantineRecheckEvidence {
   @@id([case_id,event_version,slot])
   @@map("quarantine_recheck_evidence")
 }
+
+model InventoryCountTask {
+  id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  title String
+  creator_id String
+  primary_id String
+  secondary_id String
+  snapshot_ms BigInt
+  business_day String
+  line_count Int
+  first_version BigInt @default(1)
+  @@unique([org_id,project_id,warehouse_id,id])
+  @@index([org_id,project_id,warehouse_id,id],map:"count27_scope_idx")
+  @@map("inventory_count_task")
+}
+
+model InventoryCountTaskLine {
+  id String @id
+  task_id String
+  org_id String
+  project_id String
+  warehouse_id String
+  source_kind String
+  source_layer_id String
+  source_round BigInt
+  original_layer_id String
+  lot_id String
+  sku_id String
+  base_unit_id String
+  base_unit_version BigInt
+  bucket String
+  expected_qty_e3 BigInt
+  watermark String
+  @@unique([task_id,id])
+  @@unique([task_id,source_kind,source_layer_id])
+  @@unique([org_id,project_id,warehouse_id,source_kind,source_layer_id,source_round],map:"ic27_layer_round_key")
+  @@map("inventory_count_task_line")
+}
+
+model InventoryCountEvent {
+  task_id String
+  version BigInt
+  org_id String
+  project_id String
+  warehouse_id String
+  state String
+  actor_id String
+  occurred_ms BigInt
+  business_day String
+  reason_code String?
+  idem_key String
+  request_hash String
+  trace_id String
+  @@id([task_id,version])
+  @@unique([org_id,project_id,warehouse_id,actor_id,idem_key],map:"ic27_event_key")
+  @@map("inventory_count_event")
+}
+
+model InventoryCountObservation {
+  task_id String
+  line_id String
+  org_id String
+  event_version BigInt
+  stage String
+  actor_id String
+  actual_count_day String
+  observed_qty_e3 BigInt
+  @@id([task_id,line_id,stage])
+  @@map("inventory_count_observation")
+}

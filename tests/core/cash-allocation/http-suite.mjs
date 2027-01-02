@@ -126,7 +126,7 @@ export async function cashHttp(t,fixture){
   }finally{await peer.app.close();}
  });
  await t.test('[示例] offline true cloned target with actual cash, allocation and recovery waterpoint',async()=>{
-  const manifest=await buildEvidenceManifest(db,fixture.evidenceStore,confirm);assert.equal(manifest.schema.length,26);assert.equal(manifest.schema[25].name,'20261230002600_core_quarantine_recheck');assert.equal(manifest.schema[24].name,'20261230002500_smart_text_intake');assert.equal(manifest.schema[23].name,'20261230002400_delivery_price_and_order_draft');assert.equal(manifest.schema[22].name,'20261230002300_core_invoice_matching_project_ledger');assert.match(manifest.cashWaterpoint,/^[0-9a-f]{64}$/);assert.match(manifest.invoiceWaterpoint,/^[0-9a-f]{64}$/);
+  const manifest=await buildEvidenceManifest(db,fixture.evidenceStore,confirm);assert.equal(manifest.schema.length,27);assert.equal(manifest.schema[26].name,'20261230002700_core_inventory_count');assert.equal(manifest.schema[25].name,'20261230002600_core_quarantine_recheck');assert.equal(manifest.schema[24].name,'20261230002500_smart_text_intake');assert.equal(manifest.schema[23].name,'20261230002400_delivery_price_and_order_draft');assert.equal(manifest.schema[22].name,'20261230002300_core_invoice_matching_project_ledger');assert.match(manifest.cashWaterpoint,/^[0-9a-f]{64}$/);assert.match(manifest.invoiceWaterpoint,/^[0-9a-f]{64}$/);
   const target=await fixture.cloneDatabaseForDispatchRestore(confirm);try{
    await restoreEvidenceFixture(db,fixture.evidenceStore,target.db,target.evidenceStore,manifest,confirm);
    const stable=rows=>JSON.stringify(rows,(_k,v)=>typeof v==='bigint'?v.toString():v);

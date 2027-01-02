@@ -1,3 +1,4 @@
+import {registerInventoryCounts} from './modules/core/inventory-count-routes.js';
 import {registerQuarantineRechecks} from './modules/core/quarantine-recheck-routes.js';
 import {registerFixturePaperInvoiceRoutes,registerFixtureInvoiceMatchingRoutes} from './modules/core/invoice-reconcile/routes.js';
 import {invoiceFinanceSources} from '@xph/db';
@@ -64,6 +65,7 @@ export function buildApp(options:Readonly<{fixtureAuth?:FixtureAuthConfig;fixtur
     registerFixtureReceiptArrivalRoutes(app,options.fixtureAuth);
     if(options.fixtureEvidence){
       registerQuarantineRechecks(app,options.fixtureAuth,options.fixtureEvidence);
+      registerInventoryCounts(app,options.fixtureAuth);
       registerFixtureEvidenceRoutes(app,options.fixtureAuth,options.fixtureEvidence);
       registerFixtureEvidenceRegisterRoutes(app,options.fixtureAuth,options.fixtureEvidence);
       registerFixtureComplianceRuleRoutes(app,options.fixtureAuth);

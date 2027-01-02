@@ -5,7 +5,9 @@ import {d2fail,d2n} from './compliance-rule.js';
 export const DELIVERY_DRAFT_SCHEMA='20261230002400_delivery_price_and_order_draft';
 export const SMART_TEXT_SCHEMA='20261230002500_smart_text_intake';
 export const QUARANTINE_RECHECK_SCHEMA='20261230002600_core_quarantine_recheck';
-export function isDeliveryEra(latest:string){return latest===DELIVERY_DRAFT_SCHEMA||latest===SMART_TEXT_SCHEMA||latest===QUARANTINE_RECHECK_SCHEMA;}
+export const INVENTORY_COUNT_SCHEMA='20261230002700_core_inventory_count';
+export const isRecheckEra=(latest:unknown):latest is string=>latest===QUARANTINE_RECHECK_SCHEMA||latest===INVENTORY_COUNT_SCHEMA;
+export function isDeliveryEra(latest:string){return latest===DELIVERY_DRAFT_SCHEMA||latest===SMART_TEXT_SCHEMA||isRecheckEra(latest);}
 const deliveryTables="'delivery_price_terms','delivery_price_decision','delivery_order_source','delivery_proxy_intent','delivery_order_line_price','delivery_price_end_request','delivery_price_end_decision'";
 const smartTables="'ai_intake_job','ai_intake_line','smart_alias_request','smart_alias_decision','customer_alias','sku_alias','ai_intake_review_line','ai_intake_confirmation'";
 const known=new WeakMap<Transaction,boolean>();
@@ -18,6 +20,8 @@ export async function requireDeliveryEra(tx:Transaction,latest:string){
  const expected=latest!==DELIVERY_DRAFT_SCHEMA?1n:0n;
  if(!m||!smart||d2n(m,'n')!==1n||d2n(smart,'n')!==expected||await count(deliveryTables)!==7n||await count(smartTables)!==8n*expected)d2fail(503);
  const recheck=await count("'quarantine_recheck_case','quarantine_recheck_event','quarantine_recheck_evidence'");
- if(recheck!==(latest===QUARANTINE_RECHECK_SCHEMA?3n:0n))d2fail(503);
+ if(recheck!==(isRecheckEra(latest)?3n:0n))d2fail(503);
+ const inventory=await count("'inventory_count_task','inventory_count_task_line','inventory_count_observation','inventory_count_event'");
+ if(inventory!==(latest===INVENTORY_COUNT_SCHEMA?4n:0n))d2fail(503);
  known.set(tx,true);return true;
 }

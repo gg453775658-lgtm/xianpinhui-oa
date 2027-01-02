@@ -61,3 +61,5 @@
 - [core｜成品正常材料选择与中性软件发运预览](contract-change-OA-core-closure-read-projections.md)：无DDL，真实原业务授权，不声称食安放行、正式票据或设备打印。
 
 - [core｜C-B5A-01 隔离实存的现场复检和独立复核](contract-change-OA-CB5A01-quarantine-recheck.md)：02600，待独立放行≠可售，不改库存或账。
+
+- [C-B5B-01 基础库存盲盘冻结契约与后续质量边界](contract-change-OA-CB5B01-inventory-count-and-CB5A02-boundary.md)；[02700 开发候选实施与成品验收手册](inventory-count-02700.md)。

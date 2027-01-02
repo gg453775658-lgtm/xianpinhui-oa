@@ -69,3 +69,5 @@ export {TextOrderConfirmation,type TextReviewInput} from './smart/intake-confirm
 export {ApprovedAliases,type AliasEdit} from './smart/intake-confirm/alias-store.js';
 export {QuarantineRechecks} from './core/quarantine-recheck/service.js';
 export {kinds as recheckKinds,physicalResults as recheckPhysicalResults,reasons as recheckReasons} from './core/quarantine-recheck/facts.js';
+
+export { InventoryCounts } from './core/inventory-count/service.js';

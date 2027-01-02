@@ -44,6 +44,7 @@ Page({
       this.setData({
         role: me.roles.map((r) => names[r] || "内部员工").join(" / "),
         allowProjects,
+        allowCount: me.roles.some(r=>['OWNER','FINANCE','WAREHOUSE'].includes(r)),
         allowRecheck: me.roles.some(r=>['OWNER','ADMIN','WAREHOUSE'].includes(r)),
         allowDispatch: me.roles.includes("WAREHOUSE"),
         allowSign: me.roles.some((r) =>
@@ -88,6 +89,7 @@ Page({
       if (this.alive) this.setData({ loading: false });
     }
   },
+  openCount(){if(this.data.allowCount)wx.navigateTo({url:'/pages/inventory-count/index'});},
   openRecheck(){if(this.data.allowRecheck)wx.navigateTo({url:'/pages/recheck/index'});},
   openReceipt(e) {
     const id = e.currentTarget.dataset.id;

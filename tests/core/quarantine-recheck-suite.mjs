@@ -22,7 +22,7 @@ export async function runRechecks(t,f){
   const before25=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`),refs25=await buildEvidenceManifest(db,f.evidenceStore,confirm);
   assert.equal(before25.length,25);assert.equal(refs25.schema.length,25);
   assert.equal((await C.get('WAREHOUSE',base)).status,404);const oldBooks=await books(db);
-  await f.migrate({});const after26=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);assert.deepEqual(after26.slice(0,25),before25);assert.equal(after26[25].migration_name,'20261230002600_core_quarantine_recheck');
+  await f.migrate({throughQuarantineRecheck:true});const after26=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);assert.deepEqual(after26.slice(0,25),before25);assert.equal(after26[25].migration_name,'20261230002600_core_quarantine_recheck');
   assert.deepEqual(await books(db),oldBooks);await x.relogin();
   const actualRoles=await db.read(sql`SELECT permission_code,role_code FROM role_permission WHERE permission_code LIKE 'quarantine.recheck.%'`);
   assert.deepEqual(actualRoles.map(r=>r.permission_code+':'+r.role_code).sort(),Object.entries(roles26).flatMap(([k,rs])=>rs.map(r=>k+':'+r)).sort());

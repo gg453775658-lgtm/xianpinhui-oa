@@ -4,7 +4,7 @@ import {authorize,type AuthenticatedSubject} from '../../authorization.js';
 import type {AuthSessions} from '../../session.js';
 import {sql} from '../../sql.js';
 import {d2date,d2enum,d2fail,d2id,d2int,d2json,d2key,d2moment,d2n,d2object,d2page,POLICY_SLOTS,type D2Session,type Row} from '../compliance-rule.js';
-import {QUARANTINE_RECHECK_SCHEMA,requireDeliveryEra} from '../delivery-stack-schema.js';
+import {isRecheckEra,requireDeliveryEra} from '../delivery-stack-schema.js';
 import {EvidenceError,type EvidenceFixtureStore} from '../evidence-storage.js';
 import type {WarehouseScope} from '../reservation-ledger.js';
 import {assess,physicalLayer,kinds,physicalResults,reasons,type Kind,type Ref} from './facts.js';
@@ -14,7 +14,7 @@ type Scope=WarehouseScope;
 type Gate='quarantine.recheck.read'|'quarantine.recheck.record'|'quarantine.recheck.review';
 async function scopeGate(tx:Transaction,s:AuthenticatedSubject,w:Scope,action:Gate,makerId?:string){
  const [head]=await tx.query(sql`SELECT MAX(migration_name) AS latest FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`);
- if(head?.latest!==QUARANTINE_RECHECK_SCHEMA)d2fail(404);await requireDeliveryEra(tx,QUARANTINE_RECHECK_SCHEMA);
+ if(!isRecheckEra(head?.latest))d2fail(404);await requireDeliveryEra(tx,head.latest);
  if(!await authorize(tx,s,{action,orgId:w.orgId,projectIds:[w.projectId],warehouseIds:[w.warehouseId],...(makerId?{makerId}:{})})||
   !(await tx.query(sql`SELECT project_id FROM project_warehouse WHERE org_id=${w.orgId} AND project_id=${w.projectId} AND warehouse_id=${w.warehouseId}`)).length)d2fail(404);
 }
@@ -102,7 +102,7 @@ export class QuarantineRechecks{
  async scopes(a:D2Session,after='',count=40){
   const limit=d2page(count);let pid='',wid='';if(after){const pair=after.split(':');if(pair.length!==2)d2fail(400);pid=d2id(pair[0]);wid=d2id(pair[1]);}
   return this.sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
-   const [head]=await tx.query(sql`SELECT MAX(migration_name) AS latest FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`);if(head?.latest!==QUARANTINE_RECHECK_SCHEMA)d2fail(404);
+   const [head]=await tx.query(sql`SELECT MAX(migration_name) AS latest FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`);if(!isRecheckEra(head?.latest))d2fail(404);
    const rows=await tx.query(sql`SELECT w.project_id,w.warehouse_id,p.name AS project_name,h.name AS warehouse_name
     FROM project_warehouse w JOIN project_profile p ON p.org_id=w.org_id AND p.project_id=w.project_id JOIN warehouse_profile h ON h.org_id=w.org_id AND h.warehouse_id=w.warehouse_id
     WHERE w.org_id=${s.orgId} AND p.kind IN ('BUSINESS','COMMON_POOL') AND (w.project_id>${pid} OR (w.project_id=${pid} AND w.warehouse_id>${wid}))

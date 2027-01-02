@@ -5,7 +5,8 @@
     "pages/project-ar/index",
     "pages/sign/index",
     "pages/receipt/index",
-    "pages/recheck/index"
+    "pages/recheck/index",
+    "pages/inventory-count/index"
   ],
   "window": {
     "navigationBarTitleText": "鲜品荟 OA",

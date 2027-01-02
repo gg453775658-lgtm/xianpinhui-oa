@@ -1,3 +1,4 @@
+import {runInventoryCounts} from './core/inventory-count-suite.mjs';
 import test from 'node:test';
 import { createPostgresFixture } from '../packages/db/dist/fixture.js';
 import { runDatabaseSuite } from './db-suite.mjs';
@@ -106,3 +107,5 @@ test('PostgreSQL actual ADMIN quality task discovery and original independent re
 
 import {runRechecks} from './core/quarantine-recheck-suite.mjs';
 test('PostgreSQL 02600 [示例] 真实隔离实物、三类来源、多轮独立复核、账与资产不变',async t=>runRechecks(t,await createPostgresFixture({throughSmartIntake:true})));
+
+test('PostgreSQL 02700 [示例] 两人盲盘、逐层差异与水位，不改库存/成本/账',async t=>runInventoryCounts(t,await createPostgresFixture({throughQuarantineRecheck:true})));
