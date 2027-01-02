@@ -1,3 +1,4 @@
+import {supplierReceiptPerformance} from './supplier-receipt-performance.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {ArrivalPlanningError,ARRIVAL_REJECTION_REASONS,ARRIVAL_REVIEW_RETURN_REASONS,normalizeReviewReturnReason,
   normalizeArrivalObservation,normalizeArrivalReportIdentity,shanghaiCaptureDay,evaluateReceiptSplitCandidate,evaluateSourceQuotaCandidate,
@@ -454,6 +455,9 @@ function commandRace(e:unknown):boolean{
 export class ReceiptArrivals{
   readonly #sessions:AuthSessions;readonly #clock:()=>number;
   constructor(sessions:AuthSessions,clock:()=>number=Date.now){if(!(sessions instanceof AuthSessions)||typeof clock!=='function')throw new Error('Isolated receipt session service required');this.#sessions=sessions;this.#clock=clock;}
+  async supplierPerformance(a:ReceiptArrivalSession,pid:string,wid:string,from:unknown,through:unknown,supplier:unknown){
+    return this.#sessions.withReadSession(a.channel,a.token,(tx,s)=>supplierReceiptPerformance(tx,s,pid,wid,from,through,supplier,this.#clock));
+  }
   async mutate(a:ReceiptArrivalSession,op:ReceiptArrivalOperation,pid:string,wid:string,rid:unknown,body:unknown,idem:unknown,requestId:string):Promise<Receipt>{
     id(requestId);const c=normalize(op,pid,wid,rid,body,idem);
     const epoch=this.#clock();if(!Number.isSafeInteger(epoch)||epoch<0||epoch>253402185599999)throw new Error('Invalid trusted clock');

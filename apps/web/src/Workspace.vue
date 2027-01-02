@@ -12,6 +12,7 @@ import QualityInbox from "./QualityInbox.vue";
 import FlowBoard from "./FlowBoard.vue";
 import DispositionWork from "./DispositionWork.vue";
 import Arrival from "./Arrival.vue";
+import SupplierReceiptPerformance from "./SupplierReceiptPerformance.vue";
 import OrderDetail from "./OrderDetail.vue";
 import OrderComposer from "./OrderComposer.vue";
 import { api, decimal, messageFor } from "./api.js";
@@ -463,6 +464,13 @@ function cell(item, c) {
           "
           @expired="emit('expired')"
           @changed="loadRows()"
+        />
+        <SupplierReceiptPerformance
+          v-if="selected.key === 'arrival' && pid && wid && identity.roles.some(r => ['OWNER','PURCHASER','FINANCE'].includes(r))"
+          :key="pid + wid"
+          :base="scopePath(selected, pid, wid).replace(/\/receipts$/, '')"
+          @expired="emit('expired')"
+          @receipt="arrivalPanel = $event"
         />
         <Arrival
           v-if="arrivalPanel && selected.key === 'arrival' && wid"

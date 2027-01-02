@@ -34,6 +34,9 @@ export function registerFixtureReceiptArrivalRoutes(app:FastifyInstance,config:F
       scope.get<{Params:Record<string,string>;Querystring:Record<string,string>}>(prefix+suffix,{exposeHeadRoute:false,schema},async r=>({...await work(r,session(r,config,false),val(r,'projectId'),val(r,'warehouseId')),requestId:r.id}));
     };
     const paging=obj({limit:LIMIT,after:UUID});
+    read('/supplier-receipt-performance',{params:params('scope'),querystring:obj({fromDay:DATE,throughDay:DATE,supplierId:UUID},['fromDay','throughDay'])},
+      (r,a,p,w)=>service.supplierPerformance(a,p,w,r.query.fromDay,r.query.throughDay,r.query.supplierId));
+
     read('/receipt-sources',{params:params('scope'),querystring:paging},(r,a,p,w)=>service.sources(a,p,w,pageLimit(r.query.limit),r.query.after??''));
     read('/receipt-sources/:poId',{params:params('po'),querystring:EMPTY},(r,a,p,w)=>service.source(a,p,w,val(r,'poId')));
     read('/receipt-sources/:poId/lines/:sourceLineId/manufacturer-options',{
