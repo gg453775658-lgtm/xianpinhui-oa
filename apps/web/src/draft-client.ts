@@ -6,7 +6,8 @@ export type Cap = {
   proxyDraft: boolean;
   manageAliases: boolean;
   textDraft: boolean;
-  imageIntake: false;
+  imageIntake: boolean;
+  fileImport: boolean;
   cloudIntake: false;
 };
 export const blankCap = (): Cap => ({
@@ -15,6 +16,7 @@ export const blankCap = (): Cap => ({
   manageAliases: false,
   textDraft: false,
   imageIntake: false,
+  fileImport: false,
   cloudIntake: false,
 });
 export type Row = {

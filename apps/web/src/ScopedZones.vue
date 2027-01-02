@@ -4,6 +4,7 @@ import { api } from "./api.js";
 import { friendly } from "./ScopedCommand";
 import { blankCap, type Cap } from "./draft-client";
 import { pageOptions, type Pick } from "./order-entry";
+import MediaIntake from "./MediaIntake.vue";
 import DraftComposer from "./DraftComposer.vue";
 import PriceDesk from "./PriceDesk.vue";
 const p = defineProps<{ projects: Pick[]; uid: string }>(),
@@ -69,11 +70,11 @@ watch(wid, async (v) => {
       !["proxyDraft", "textDraft", "managePrices", "manageAliases"].every(
         (k) => typeof data[k] === "boolean",
       ) ||
-      data.imageIntake !== false ||
+      typeof data.imageIntake !== 'boolean' || (data.fileImport!==undefined&&typeof data.fileImport !== 'boolean') ||
       data.cloudIntake !== false
     )
       throw Error("能力清单版本不匹配，未启用模块。");
-    caps.value = data;
+    caps.value = {...data,fileImport:data.fileImport===true};
     checked.value = true;
   } catch (e) {
     if (!a.signal.aborted) fail(e);
@@ -130,6 +131,8 @@ onUnmounted(() => {
           智能工具 · 文字录单
         </button>
       </div>
+      <div class="filters"><button class="btn" v-if="caps.fileImport" @click="mode='file'">配送中心 · CSV 录单</button><button class="btn" v-if="caps.imageIntake" @click="mode='image'">智能工具 · 图片录单</button></div>
+      <MediaIntake v-if="mode==='file'&&caps.fileImport||mode==='image'&&caps.imageIntake" :key="pid+wid+mode" :pid="pid" :wid="wid" :uid="uid" :image="mode==='image'" @expired="emit('expired')" />
       <PriceDesk
         v-if="mode === 'price' && caps.managePrices"
         :key="pid + wid"

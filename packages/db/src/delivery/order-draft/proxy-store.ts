@@ -16,7 +16,7 @@ export function canonicalSelection(target:Target,picks:readonly Selection[]){
   picks:picks.map((p:Selection)=>({lineRef:p.lineRef,skuId:p.skuId,unitId:p.unitId,qtyE3:p.qtyE3}))};
 }
 function bad():never{throw new DraftAccessError(404);}
-export async function boundReceipt(tx:Transaction,s:AuthenticatedSubject,project:string,kind:'INTERNAL_PROXY'|'SMART_TEXT',objectId:string,version:string,fingerprint:string){
+export async function boundReceipt(tx:Transaction,s:AuthenticatedSubject,project:string,kind:'INTERNAL_PROXY'|'SMART_TEXT'|'DELIVERY_FILE'|'SMART_IMAGE',objectId:string,version:string,fingerprint:string){
  const r=(await tx.query(sql`SELECT header_id,actor_id,fingerprint FROM delivery_order_source
  WHERE org_id=${s.orgId} AND project_id=${project} AND source_kind=${kind} AND source_object_id=${objectId} AND source_version=${BigInt(version)}`))[0];
  if(!r)return null;if(r.actor_id!==s.userId)return bad();if(r.fingerprint!==fingerprint)throw new DraftAccessError(409);

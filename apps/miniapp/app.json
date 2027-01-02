@@ -6,7 +6,8 @@
     "pages/sign/index",
     "pages/receipt/index",
     "pages/recheck/index",
-    "pages/inventory-count/index"
+    "pages/inventory-count/index",
+    "pages/media-intake/index"
   ],
   "window": {
     "navigationBarTitleText": "鲜品荟 OA",

@@ -19,7 +19,7 @@ const SMART_KEYS = Object.freeze([
   'smart.foodSafetyExport', 'smart.analytics',
 ] as const);
 export const FEATURE_PLANNING_KEYS = Object.freeze([...CORE_KEYS, ...DELIVERY_KEYS, ...SMART_KEYS]);
-export type FeaturePlanningKey = typeof FEATURE_PLANNING_KEYS[number];
+export type FeaturePlanningKey = typeof FEATURE_PLANNING_KEYS[number] | 'delivery.fileImport' | 'smart.imageIntake';
 type Zone = 'core' | 'delivery' | 'smart';
 type FrozenPrerequisites = Readonly<{
   featureKeys: readonly FeaturePlanningKey[];
@@ -45,6 +45,8 @@ function frozenPrerequisites(key: FeaturePlanningKey): FrozenPrerequisites | nul
     case 'smart.aiIntake': return prerequisites(['delivery.orders', 'delivery.prices'], [
       'core.safe-attachment-service', 'smart.ai-intake-service',
     ]);
+    case 'delivery.fileImport': return prerequisites(['delivery.orders','delivery.prices'],['intake.private-original','intake.human-confirm']);
+    case 'smart.imageIntake': return prerequisites(['smart.aiIntake','delivery.orders','delivery.prices'],['intake.private-original','intake.local-image','intake.human-confirm']);
     case 'smart.aiCloudFree': return prerequisites(['smart.aiIntake'], ['smart.cloud-free-hard-gate']);
     default: return null;
   }
@@ -59,6 +61,9 @@ function entries(zone: Zone, keys: readonly FeaturePlanningKey[]): FeaturePlanni
 export const FEATURE_PLANNING_CATALOG: readonly FeaturePlanningEntry[] = Object.freeze([
   ...entries('core', CORE_KEYS), ...entries('delivery', DELIVERY_KEYS), ...entries('smart', SMART_KEYS),
 ]);
+
+// Keep the original 011 planning-only snapshot stable. 028 extends the real versioned registry.
+export const FEATURE_RUNTIME_CATALOG:readonly FeaturePlanningEntry[]=Object.freeze([...FEATURE_PLANNING_CATALOG,...entries('delivery',['delivery.fileImport']),...entries('smart',['smart.imageIntake'])]);
 
 // These are names for isolated planning examples only. Not a role catalogue,
 // identity, scope lookup, permission definition, or actual grant.

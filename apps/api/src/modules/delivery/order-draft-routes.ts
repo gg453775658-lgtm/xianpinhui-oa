@@ -1,5 +1,5 @@
 import type {FastifyInstance,FastifyRequest} from 'fastify';
-import {ApprovedAliases,DeliveryPriceLifecycle,DraftFrontContract,type AliasEdit,AuthorizationDenied,DraftRuleError,DeliveryTerms,ProxyDrafts,TextIntakeCapture,TextOrderConfirmation,DraftAccessError,type ProposedTerms,type Selection,type TextReviewInput} from '@xph/db';
+import {MediaDraftIntake,type MediaConfirmation,type MediaCapture,type MediaReview,ApprovedAliases,DeliveryPriceLifecycle,DraftFrontContract,type AliasEdit,AuthorizationDenied,DraftRuleError,DeliveryTerms,ProxyDrafts,TextIntakeCapture,TextOrderConfirmation,DraftAccessError,type ProposedTerms,type Selection,type TextReviewInput} from '@xph/db';
 import {channelOf,csrf,webOrigin,requireJson,type FixtureAuthConfig} from '../core/auth-routes.js';
 
 const uuid={type:'string',pattern:'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'} as const;
@@ -34,12 +34,25 @@ export function registerDraftServices(app:FastifyInstance,c:FixtureAuthConfig){
   const life=new DeliveryPriceLifecycle(c.sessions),aliases=new ApprovedAliases(c.sessions),front=new DraftFrontContract(c.sessions);
   type Work=(r:Req,a:ReturnType<typeof session>)=>Promise<unknown>;
   function wire(method:'GET'|'POST',path:string,parameters:Record<string,unknown>,body:object|null,run:Work,query:object=obj({})){
-   sub.route<{Params:Record<string,string>;Body:Record<string,unknown>;Querystring:Record<string,string>}>({method,url:base+path,bodyLimit:200*1024,
+   sub.route<{Params:Record<string,string>;Body:Record<string,unknown>;Querystring:Record<string,string>}>({method,url:base+path,bodyLimit:method==='POST'&&/\/(file|image)-intake$/.test(path)?5900000:method==='POST'&&/\/(file|image)-intake\//.test(path)?1600000:200*1024,
     ...(method==='POST'?{onRequest:async(r:Req)=>{requireJson(r);}}:{}),schema:{querystring:query,params:obj(parameters),...(body?{body}: {})},handler:async(r:Req)=>{
      try{return await run(r,session(r,c,method==='POST'));}catch(e){if(e instanceof DraftRuleError)throw new DraftAccessError(422);throw e;}
     }});
   }
   const d='/delivery/projects/:projectId',sm='/smart/projects/:projectId/text-intake',par={projectId:uuid},pr={...par,ruleId:uuid},job={...par,taskId:uuid};
+  const media=new MediaDraftIntake(c.sessions);
+  const region={type:'array',minItems:4,maxItems:4,items:{type:'integer',minimum:0,maximum:4096}};
+  for(const k of ['DELIVERY_FILE','SMART_IMAGE'] as const){
+   const m=k==='DELIVERY_FILE'?d+'/file-intake':'/smart/projects/:projectId/image-intake';
+   const file={warehouseId:uuid,customerId:uuid,mediaType:{enum:k==='DELIVERY_FILE'?['text/csv']:['image/png','image/jpeg']},originalBase64:str(4,k==='DELIVERY_FILE'?349528:5592408),
+    namespace:nil(str(1,80)),externalRef:nil(str(1,120)),supersedes:nil(obj({id:uuid,version:ver}))};
+   const up={...obj(file),properties:{...file,manualRows:arr(obj({text:str(1,2048),region}),1,500)}};
+   wire('POST',m,par,up,(r,a)=>media.capture(a,val(r,'projectId'),k,r.body as unknown as MediaCapture,requestKey(r)));
+   wire('GET',m+'/:taskId/:version',{...job,version:ver},null,(r,a)=>media.read(a,val(r,'projectId'),k,val(r,'taskId'),val(r,'version')));
+   const drow=obj({ref:uuid,action:{enum:['KEEP','DROP','NOTE']},reason:str(1,256),corrected:str(0,2048),skuId:nil(uuid),unitId:nil(uuid),unitVersion:nil(ver),qtyE3:nil(ver)});
+   wire('POST',m+'/:taskId/review',job,obj({version:ver,deliveryDate:day,decisions:arr(drow,1,500)}),(r,a)=>media.review(a,val(r,'projectId'),k,val(r,'taskId'),r.body as unknown as MediaReview));
+   wire('POST',m+'/:taskId/confirm',job,obj({version:ver,fingerprint:sha,totalsChecked:{const:true},reviewedLineRefs:arr(uuid,1,500)}),(r,a)=>media.confirm(a,val(r,'projectId'),k,val(r,'taskId'),r.body as unknown as MediaConfirmation,requestKey(r)));
+  }
   const as='/smart/projects/:projectId/aliases/requests',ps={...par,requestId:uuid};
   const listQuery=(props:Record<string,unknown>,required:string[])=>({type:'object',additionalProperties:false,required,properties:props});
   const max={type:'string',pattern:'^[1-9][0-9]{0,2}$'};

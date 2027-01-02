@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {formatInt64,parseNonNegativeInt64} from '@xph/contracts';
-import {FEATURE_PLANNING_CATALOG,FEATURE_CONFIGURATION_ROLE_ORDER,normalizeFeatureRoles,normalizeFeatureConfiguration,exactFeatureObject,type FeaturePlanningEntry,type FeaturePlanningKey,type FeatureConfigurationRole} from '@xph/domain';
+import {FEATURE_RUNTIME_CATALOG,FEATURE_CONFIGURATION_ROLE_ORDER,normalizeFeatureRoles,normalizeFeatureConfiguration,exactFeatureObject,type FeaturePlanningEntry,type FeaturePlanningKey,type FeatureConfigurationRole} from '@xph/domain';
 import {fieldBigInt,isUniqueViolation,type Transaction} from '../connection.js';
 import {authorize,projectAuthorizedRecord,type AccessGrant,type AuthenticatedSubject} from '../authorization.js';
 import {ROLE_CODES} from '../role-catalog.js';
@@ -22,7 +22,7 @@ function n(x:unknown):bigint{return fieldBigInt(x);}
 function version(x:unknown):bigint{
   try{return parseNonNegativeInt64(x);}catch(error){if(!(error instanceof TypeError||error instanceof RangeError))throw error;return fail(422);}
 }
-function item(key:unknown):FeaturePlanningEntry{const v=FEATURE_PLANNING_CATALOG.find(x=>x.key===key);if(!v)fail(404);return v;}
+function item(key:unknown):FeaturePlanningEntry{const v=FEATURE_RUNTIME_CATALOG.find(x=>x.key===key);if(!v)fail(404);return v;}
 function configurable(key:unknown):FeaturePlanningEntry{const v=item(key);if(v.status!=='NOT_IMPLEMENTED')fail(422);return v;}
 function reason(x:unknown):string{if(typeof x!=='string'||!(FEATURE_REJECT_REASONS as readonly string[]).includes(x))fail(422);return x;}
 function utc(x:unknown):string{return new Date(Number(n(x))).toISOString();}
@@ -33,14 +33,17 @@ type Config={readonly state:ConfigState;readonly version:bigint;readonly allowed
 type RequestRecord={readonly state:ConfigState;readonly id:string;readonly key:FeaturePlanningKey;readonly makerId:string;readonly expected:bigint;readonly requestedAt:string;readonly roles:readonly FeatureConfigurationRole[];readonly decision:null|Readonly<{id:string;operation:'APPROVED'|'REJECTED';reviewerId:string;decidedAt:string;reason:string|null;resultVersion:bigint|null}>};
 type Command={readonly state?:ConfigState;readonly key:FeaturePlanningKey;readonly op:FeatureOperation;readonly expected:bigint;readonly allowedRoles:readonly FeatureConfigurationRole[]|null;readonly target:string|null;readonly reason:string|null;readonly idem:string};
 
-async function registry(tx:Transaction):Promise<void>{
+async function registry(tx:Transaction){
   if(!(await tx.query(sql`SELECT migration_name FROM _prisma_migrations WHERE migration_name=${MIGRATION} AND finished_at IS NOT NULL AND rolled_back_at IS NULL`)).length)fail(404);
   const rows=await tx.query(sql`SELECT key,zone,status,prerequisites_json FROM feature_catalog ORDER BY key`);
-  if(rows.length!==FEATURE_PLANNING_CATALOG.length||ROLE_CODES.join(',')!==FEATURE_CONFIGURATION_ROLE_ORDER.join(','))throw new Error('Feature registry schema mismatch');
+  const upgraded=(await tx.query(sql`SELECT 1 AS ready FROM _prisma_migrations WHERE migration_name='20261230002800_intake_source_and_confirmed_drafts' AND finished_at IS NOT NULL AND rolled_back_at IS NULL`)).length===1;
+  const entries=FEATURE_RUNTIME_CATALOG.filter(e=>upgraded||e.key!=='smart.imageIntake'&&e.key!=='delivery.fileImport');
+  if(rows.length!==entries.length||ROLE_CODES.join(',')!==FEATURE_CONFIGURATION_ROLE_ORDER.join(','))throw new Error('Feature registry schema mismatch');
   for(const row of rows){
-    const entry=FEATURE_PLANNING_CATALOG.find(x=>x.key===row.key);
+    const entry=entries.find(x=>x.key===row.key);
     if(!entry||entry.zone!==row.zone||entry.status!==row.status||row.prerequisites_json!==(entry.prerequisites===null?null:JSON.stringify(entry.prerequisites)))throw new Error('Feature registry data mismatch');
   }
+  return entries;
 }
 async function grant(tx:Transaction,s:AuthenticatedSubject,action:'feature.config.read'|'feature.config.request'|'feature.config.review',makerId?:string):Promise<AccessGrant>{
   const g=await authorize(tx,s,{action,orgId:s.orgId,...(makerId===undefined?{}:{makerId})});
@@ -51,7 +54,7 @@ async function roles(tx:Transaction,org:string,key:FeaturePlanningKey,requestId:
   const list=normalizeFeatureRoles(rows.map(x=>x.role_code));if(list===null)throw new Error('Invalid sealed roles');return list;
 }
 async function implemented(tx:Transaction,key:unknown):Promise<boolean>{
-  const stamp=key==='smart.aiIntake'?'20261230002500_smart_text_intake':key==='delivery.orders'||key==='delivery.prices'?'20261230002400_delivery_price_and_order_draft':null;
+  const stamp=(key==='smart.imageIntake'||key==='delivery.fileImport')?'20261230002800_intake_source_and_confirmed_drafts':key==='smart.aiIntake'?'20261230002500_smart_text_intake':key==='delivery.orders'||key==='delivery.prices'?'20261230002400_delivery_price_and_order_draft':null;
   return stamp!==null&&(await tx.query(sql`SELECT 1 AS installed FROM _prisma_migrations WHERE migration_name=${stamp} AND finished_at IS NOT NULL AND rolled_back_at IS NULL`)).length===1;
 }
 async function current(tx:Transaction,s:AuthenticatedSubject,key:FeaturePlanningKey):Promise<Config>{
@@ -198,16 +201,16 @@ async function command(tx:Transaction,s:AuthenticatedSubject,c:Command,eventId:s
 export class FeatureConfiguration{
   readonly #sessions:AuthSessions;
   constructor(sessions:AuthSessions){if(!(sessions instanceof AuthSessions))throw new Error('Isolated feature session required');this.#sessions=sessions;}
-  async me(a:FeatureSession){return this.#sessions.withReadSession(a.channel,a.token,async tx=>{await registry(tx);return {items:FEATURE_PLANNING_CATALOG.map(catalogueDto)};});}
+  async me(a:FeatureSession){return this.#sessions.withReadSession(a.channel,a.token,async tx=>{const entries=await registry(tx);return {items:entries.map(catalogueDto)};});}
   async list(a:FeatureSession,key?:unknown){return this.#sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
-    await registry(tx);const g=await grant(tx,s,'feature.config.read');
-    if(key!==undefined)return ownerDto(tx,s,g,item(key));
-    const items=[];for(const entry of FEATURE_PLANNING_CATALOG)items.push(await ownerDto(tx,s,g,entry));return {items,total:String(items.length)};
+    const entries=await registry(tx);const g=await grant(tx,s,'feature.config.read');
+    if(key!==undefined){const e=item(key);if(!entries.includes(e))fail(404);return ownerDto(tx,s,g,e);}
+    const items=[];for(const entry of entries)items.push(await ownerDto(tx,s,g,entry));return {items,total:String(items.length)};
   });}
   async requests(a:FeatureSession,key:unknown,limit:number,after:string,requestId?:unknown){
     if(!Number.isInteger(limit)||limit<1||limit>200)fail(400);if(after)uuid(after);
     return this.#sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
-      await registry(tx);const g=await grant(tx,s,'feature.config.read'),entry=item(key);
+      const entries=await registry(tx);const g=await grant(tx,s,'feature.config.read'),entry=item(key);if(!entries.includes(entry))fail(404);
       if(requestId!==undefined)return requestDto(tx,s,g,await record(tx,s,entry.key,uuid(requestId)));
       const total=n((await tx.query(sql`SELECT COUNT(*) AS n FROM feature_flag_request WHERE org_id=${s.orgId} AND feature_key=${entry.key}`))[0]?.n);
       const rows=await tx.query(sql`SELECT id FROM feature_flag_request WHERE org_id=${s.orgId} AND feature_key=${entry.key} AND id>${after} ORDER BY id LIMIT ${limit}`);
@@ -219,7 +222,7 @@ export class FeatureConfiguration{
     uuid(eventId);
     // Authentication and schema authorization precede interpretation of any private key or command.
     const write=(replayError?:unknown)=>this.#sessions.withWriteSession(a.channel,a.token,a.csrfToken,async(tx,s)=>{
-      await registry(tx);await grant(tx,s,'feature.config.read');
+      const entries=await registry(tx);await grant(tx,s,'feature.config.read');if(!entries.some(e=>e.key===key))fail(404);
       return command(tx,s,normalize(op,key,target,body,idem,await implemented(tx,key)),eventId,replayError);
     });
     try{return await write();}catch(error){if(!isUniqueViolation(error))throw error;return write(error);}

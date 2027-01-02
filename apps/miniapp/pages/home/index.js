@@ -50,6 +50,7 @@ Page({
         allowSign: me.roles.some((r) =>
           ["WAREHOUSE", "SALESPERSON"].includes(r),
         ),
+        mediaWorkspace:me.roles.includes("SALESPERSON"),
         allowAR: me.roles.some((r) =>
           ["OWNER", "FINANCE", "SALESPERSON"].includes(r),
         ),
@@ -89,6 +90,7 @@ Page({
       if (this.alive) this.setData({ loading: false });
     }
   },
+  openMedia(e){const id=e.currentTarget.dataset.id;if(this.data.mediaWorkspace&&this.data.projects.some(p=>p.id===id))wx.navigateTo({url:"/pages/media-intake/index?projectId="+encodeURIComponent(id)});},
   openCount(){if(this.data.allowCount)wx.navigateTo({url:'/pages/inventory-count/index'});},
   openRecheck(){if(this.data.allowRecheck)wx.navigateTo({url:'/pages/recheck/index'});},
   openReceipt(e) {

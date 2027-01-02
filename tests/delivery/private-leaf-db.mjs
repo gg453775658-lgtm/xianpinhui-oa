@@ -7,7 +7,7 @@ export function privateLeafDb(){
  db.exec('PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;');
  const root=new URL('../../packages/db/prisma/sqlite/migrations/',import.meta.url);
  const history=readdirSync(root).filter(d=>/^20261230[0-9]{6}_/.test(d)).sort();
- if(history.length!==27||history[26]!=='20261230002700_core_inventory_count'||history[24]!=='20261230002500_smart_text_intake'||history[25]!=='20261230002600_core_quarantine_recheck'||history.some((n,i)=>!n.startsWith('20261230'+String((i+1)*100).padStart(6,'0')+'_')))throw Error('Expected continuous actual 001–027 migration names');
+ if(history.length!==28||history[27]!=='20261230002800_intake_source_and_confirmed_drafts'||history[26]!=='20261230002700_core_inventory_count'||history[24]!=='20261230002500_smart_text_intake'||history[25]!=='20261230002600_core_quarantine_recheck'||history.some((n,i)=>!n.startsWith('20261230'+String((i+1)*100).padStart(6,'0')+'_')))throw Error('Expected continuous actual 001–028 migration names');
  for(const d of history){
   db.exec(readFileSync(new URL(d+'/migration.sql',root),'utf8'));
  }

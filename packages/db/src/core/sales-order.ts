@@ -221,7 +221,7 @@ async function freeze(tx:Transaction,o:Order,c:ContentInput,prev:FullSnapshot|nu
  * authorization at the normal submit and independent approve boundaries. */
 async function revalidateLinkedPrice(tx:Transaction,o:Order,old:FullSnapshot,moment:TrustedD2Moment){
  if(o.source==='MANUAL')return;
- if(o.source!=='INTERNAL_PROXY'&&o.source!=='SMART_TEXT')fail(503);
+ if(o.source!=='INTERNAL_PROXY'&&o.source!=='SMART_TEXT'&&o.source!=='DELIVERY_FILE'&&o.source!=='SMART_IMAGE')fail(503);
  const rows=await tx.query(sql`SELECT d.source_kind,d.source_object_id,d.source_version,d.actor_id,d.customer_id,d.warehouse_id FROM delivery_order_source d
   JOIN sales_order a ON a.org_id=d.org_id AND a.project_id=d.project_id AND a.id=d.header_id AND a.source=d.source_kind AND a.source_object_id=d.source_object_id AND a.source_version=d.source_version
   WHERE d.org_id=${o.orgId} AND d.project_id=${o.projectId} AND d.header_id=${o.id}`);
@@ -305,7 +305,7 @@ async function appendEvent(tx:Transaction,s:AuthenticatedSubject,c:Command,o:Ord
   if(!row||row.status!==after||n(row,'version')!==hv)fail(503);
   return receipt(o,op,after,hv,cv,false);
 }
-interface SourceEvidence{readonly kind:'INTERNAL_PROXY'|'SMART_TEXT';readonly id:string;readonly version:bigint;readonly fingerprint:string;
+interface SourceEvidence{readonly kind:'INTERNAL_PROXY'|'SMART_TEXT'|'DELIVERY_FILE'|'SMART_IMAGE';readonly id:string;readonly version:bigint;readonly fingerprint:string;
  readonly rows:readonly {ref:string;ruleId:string;ruleVersion:string;grossCents:string;netCents:string;taxCents:string}[]}
 async function createCoreDraft(tx:Transaction,s:AuthenticatedSubject,c:Command,requestId:string,channel:SessionChannel,moment:TrustedD2Moment,hash:string,external:SourceEvidence|null){
  const content=c.content!,day=moment.day;
@@ -437,7 +437,7 @@ export class SalesOrders{
  * Re-resolve all inputs in this same transaction before making exactly one normal Core DRAFT.
  */
 export async function createLinkedDraft(tx:Transaction,s:AuthenticatedSubject,channel:SessionChannel,moment:TrustedD2Moment,requestId:string,
- kind:'INTERNAL_PROXY'|'SMART_TEXT',sourceId:string,version:string,target:Target,picks:readonly Selection[],fingerprint:string,expectedPlanDigest:string){
+ kind:'INTERNAL_PROXY'|'SMART_TEXT'|'DELIVERY_FILE'|'SMART_IMAGE',sourceId:string,version:string,target:Target,picks:readonly Selection[],fingerprint:string,expectedPlanDigest:string){
  if(typeof fingerprint!=='string'||!/^[0-9a-f]{64}$/.test(fingerprint))fail(400);
  const {plan}=await scopeDraft(tx,s,kind,sourceId,version,target,picks,moment);
  const planDigest=createHash('sha256').update(JSON.stringify(plan)).digest('hex');if(planDigest!==expectedPlanDigest)fail(409);

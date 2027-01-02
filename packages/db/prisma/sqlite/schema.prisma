@@ -3662,3 +3662,51 @@ model InventoryCountObservation {
   @@id([task_id,line_id,stage])
   @@map("inventory_count_observation")
 }
+
+
+model IntakeOrigin {
+  org_id String
+  project_id String
+  kind String
+  id String
+  warehouse_id String
+  customer_id String
+  actor_id String
+  namespace String?
+  external_ref String?
+  @@id([org_id,project_id,kind,id])
+  @@unique([org_id,project_id,kind,namespace,external_ref],map:"intake_origin_external_identity")
+  @@map("intake_origin")
+}
+model IntakeCapture {
+  org_id String
+  project_id String
+  kind String
+  id String
+  version BigInt
+  request_id String
+  command_digest String
+  content_digest String
+  original_b64 String
+  media_type String
+  candidate_json String
+  mapping_version String
+  created_ms BigInt
+  @@id([org_id,project_id,kind,id,version])
+  @@unique([org_id,project_id,kind,request_id],map:"intake_capture_request_key")
+  @@map("intake_capture")
+}
+model IntakeReview {
+  org_id String
+  project_id String
+  kind String
+  id String
+  version BigInt
+  fingerprint String
+  plan_digest String
+  decision_json String
+  actor_id String
+  created_ms BigInt
+  @@id([org_id,project_id,kind,id,version,fingerprint])
+  @@map("intake_review")
+}

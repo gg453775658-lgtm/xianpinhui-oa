@@ -1,3 +1,4 @@
+import {mediaIntake028} from './media-intake-028.mjs';
 import {currentPriceApproval} from './current-price-approval.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID as u,randomBytes} from 'node:crypto';
@@ -85,10 +86,11 @@ export async function runDraftServicesSuite(t,f){
  const first=await life.list(owner,project,p.sku.k1,null,null,1);assert.ok(first.next);
  const next=await life.list(owner,project,p.sku.k1,first.next.afterId,first.next.afterVersion,1);assert.equal(next.items[0].version,'2');
  const realCaps=await app.inject({method:'GET',url:'/api/v1/delivery/projects/'+project+'/capabilities?warehouseId='+wh,headers:auth});
- assert.equal(realCaps.statusCode,200,realCaps.body);assert.deepEqual(realCaps.json(),{managePrices:false,proxyDraft:true,manageAliases:false,textDraft:true,imageIntake:false,cloudIntake:false});
+ assert.equal(realCaps.statusCode,200,realCaps.body);assert.deepEqual(realCaps.json(),{managePrices:false,proxyDraft:true,manageAliases:false,textDraft:true,fileImport:false,imageIntake:false,cloudIntake:false});
  const revoked=await alias.request(owner,project,{...ax,aliasId:a2.aliasId,expectedVersion:'1',status:'INACTIVE'},u());await alias.decide(reviewer,project,revoked.requestId,'APPROVED',u());
  await assert.rejects(()=>ss.review(seller,q));
  await currentPriceApproval({db,app,login,seller,owner,reviewer,project,target,picks,ds,terms,proposal,staleSmart:eo});
+ await mediaIntake028({app,db,project,customer,wh,request,accept,owner,reviewer,seller,p,login});
  const off=await request('delivery.prices',1,'DISABLED',['OWNER','SALESPERSON']);await accept(reviewer,'delivery.prices',off.id,1);
  const historical=await app.inject({method:'GET',url:'/api/v1/core/projects/'+project+'/sales-orders/'+eo.id,headers:auth});
  assert.equal(historical.statusCode,200,historical.body);assert.equal(historical.json().source,'SMART_TEXT');assert.equal(historical.json().basisType,'APPROVED_PRICE_RULES');

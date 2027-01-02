@@ -2,7 +2,7 @@ import { formatInt64, parseNonNegativeInt64 } from '@xph/contracts';
 import { previewPriceCandidate, type PriceRule, type QuoteContext, type QuoteResult } from '../price-preview.js';
 
 /** Internal values supplied by the adapter from the same transaction, not API bodies or grants. */
-export type DraftOrigin = 'INTERNAL_PROXY' | 'SMART_TEXT';
+export type DraftOrigin = 'INTERNAL_PROXY' | 'SMART_TEXT' | 'DELIVERY_FILE' | 'SMART_IMAGE';
 export interface DraftScope {
   readonly orgId: string; readonly projectId: string; readonly customerId: string; readonly warehouseId: string;
   readonly projectVersion: string; readonly customerVersion: string; readonly linkVersion: string;
@@ -37,7 +37,7 @@ const reject = (reason: string): never => {throw new DraftRuleError(reason);};
 
 /** No DB writes or accounting effects. Never accepts buyer-supplied prices or totals. */
 export function planOrdinaryDraft(scope: DraftScope, source: DraftOrigin, sourceRef: string, sourceVersion: string, lines: readonly CurrentLine[]): DraftPlan {
-  if (source !== 'INTERNAL_PROXY' && source !== 'SMART_TEXT') reject('SOURCE_KIND');
+  if (source !== 'INTERNAL_PROXY' && source !== 'SMART_TEXT' && source !== 'DELIVERY_FILE' && source !== 'SMART_IMAGE') reject('SOURCE_KIND');
   if (![scope.orgId,scope.projectId,scope.customerId,scope.warehouseId,sourceRef].every(isDraftId)
     || ![sourceVersion,scope.projectVersion,scope.customerVersion,scope.linkVersion,scope.warehouseVersion,scope.warehouseLinkVersion].every(isVersion)
     || !(scope.gradeId===null && scope.gradeVersion===null || isDraftId(scope.gradeId)&&isVersion(scope.gradeVersion))

@@ -19,7 +19,7 @@ function pretty(n) {
 async function requestKey(actor, pid, wid, dispatchId, action = "signature") {
   if (![actor, pid, wid, dispatchId].every(uuid))
     throw Error("来源或员工范围无效。");
-  if (!["signature", "dispatch", "arrival", "quarantine-submit", "quarantine-review", "quarantine-cancel", "count-primary", "count-secondary"].includes(action))
+  if (!["signature", "dispatch", "arrival", "quarantine-submit", "quarantine-review", "quarantine-cancel", "count-primary", "count-secondary","media-capture","media-confirm"].includes(action))
     throw Error("不允许的业务动作。");
   const slot =
     "xph:mini:" +

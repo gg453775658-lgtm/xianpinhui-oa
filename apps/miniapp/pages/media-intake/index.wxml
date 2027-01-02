@@ -1,0 +1,10 @@
+<view class="banner">智能工具 · 图片录单</view><view class="body"><view class="card"><text>先选授权仓库。原图只在本地识别，不走云端。</text>
+<picker disabled="{{busy || phase}}" range="{{whs}}" range-key="name" bindchange="wh">选择仓库 {{wid}}</picker>
+<view wx:if="{{enabled && !done}}"><picker disabled="{{busy || phase}}" range="{{customers}}" range-key="name" bindchange="cust">选择客户 {{customer}}</picker><button wx:if="{{!phase}}" disabled="{{busy}}" bindtap="choose">拍照或选择原图</button>
+<image wx:if="{{src}}" src="{{src}}" mode="widthFix"/><button wx:if="{{phase==='SELECTED'}}" loading="{{busy}}" bindtap="capture">提取候选行</button>
+<view wx:if="{{phase==='CAPTURED'}}"><view>本地识别仅供对照；也可以整页人工转写，每行一项。</view><textarea value="{{manual}}" bindinput="manual"/><button disabled="{{busy || !manual}}" bindtap="capture">保存新的手抄版本</button>
+<picker mode="date" bindchange="date">配送日期：{{day || '请选择'}}</picker>
+<view class="card" wx:for="{{rows}}" wx:key="ref"><view>原图区域 {{item.where}}</view><text selectable>{{item.raw}}</text>
+<input value="{{item.corrected}}" data-i="{{index}}" data-k="corrected" bindinput="edit" placeholder="人工纠偏"/><picker range="{{actionLabels}}" data-i="{{index}}" bindchange="action">逐行选择：{{item.action || '尚未处置'}}</picker>
+<block wx:if="{{item.action==='KEEP'}}"><picker range="{{skus}}" range-key="name" data-i="{{index}}" bindchange="sku">商品 {{item.sku.name}}</picker><picker range="{{item.units}}" range-key="name" data-i="{{index}}" bindchange="unit">单位 {{item.unit.name}} v{{item.unit.unitVersion}}</picker><input type="digit" placeholder="实际数量" data-i="{{index}}" data-k="qty" bindinput="edit"/></block><input data-i="{{index}}" data-k="reason" placeholder="核对依据" bindinput="edit"/></view>
+<button disabled="{{busy || !rows.length}}" bindtap="review">系统重算报价</button><view wx:if="{{gross}}"><view>含税合计 {{gross}} 元</view><checkbox-group bindchange="check"><label><checkbox value="yes" checked="{{ack}}"/>已逐行核对及确认金额</label></checkbox-group><button disabled="{{busy || !ack}}" bindtap="confirm">确认普通草稿</button></view></view></view><view wx:if="{{done}}">草稿 {{done}} 已建立，未自动记账/出库。</view></view><view class="error">{{err}}</view></view>

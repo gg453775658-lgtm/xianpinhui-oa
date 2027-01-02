@@ -17,7 +17,7 @@ export async function runInventoryCounts(_t,f){
  const h=await x.hold(await x.sale(2000),2000);
  const prev=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`),snap=await books(db);
  assert.equal(prev.length,26);assert.equal((await C.get('OWNER',base)).status,404);
- await f.migrate({});const hist=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);assert.deepEqual(hist.slice(0,26),prev);assert.equal(hist.length,27);assert.equal(hist[26].migration_name,'20261230002700_core_inventory_count');assert.deepEqual(await books(db),snap);await x.relogin();
+ await f.migrate({throughInventoryCount:true});const hist=await db.read(sql`SELECT migration_name,checksum FROM _prisma_migrations ORDER BY migration_name`);assert.deepEqual(hist.slice(0,26),prev);assert.equal(hist.length,27);assert.equal(hist[26].migration_name,'20261230002700_core_inventory_count');assert.deepEqual(await books(db),snap);await x.relogin();
  const perm=await db.read(sql`SELECT permission_code,role_code FROM role_permission WHERE permission_code LIKE 'inventory.count.%'`);assert.deepEqual(perm.map(v=>v.permission_code+':'+v.role_code).sort(),Object.entries(roles27).flatMap(([k,v])=>v.map(r=>k+':'+r)).sort());
  const body=refs=>({title:'[示例] 基础实物盲盘',sourceRefs:refs,primaryAssigneeId:p.user.WAREHOUSE,secondaryAssigneeId:p.user.BUYER2});
  const make=async(refs,key=uuid())=>H.ok(await C.post('OWNER',base,body(refs),key));

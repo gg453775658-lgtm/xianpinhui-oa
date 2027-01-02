@@ -71,3 +71,6 @@ export {QuarantineRechecks} from './core/quarantine-recheck/service.js';
 export {kinds as recheckKinds,physicalResults as recheckPhysicalResults,reasons as recheckReasons} from './core/quarantine-recheck/facts.js';
 
 export { InventoryCounts } from './core/inventory-count/service.js';
+
+export {MediaDraftIntake,type Decision as MediaDecision,type ReviewBody as MediaReview,type Confirmation as MediaConfirmation} from './delivery/file-intake/store.js';
+export type {CaptureBody as MediaCapture,Kind as MediaKind} from './delivery/file-intake/candidate.js';

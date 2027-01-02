@@ -1,6 +1,6 @@
 /** OA-01100 input normalization: configuration proposals, NEVER access grants. */
 import {formatInt64,parseNonNegativeInt64} from '@xph/contracts';
-import {FEATURE_PLANNING_CATALOG,type FeaturePlanningKey} from './feature-planning.js';
+import {FEATURE_RUNTIME_CATALOG,type FeaturePlanningKey} from './feature-planning.js';
 
 export const FEATURE_CONFIGURATION_ROLE_ORDER=Object.freeze(['OWNER','FINANCE','ADMIN','WAREHOUSE','PURCHASER','SALESPERSON'] as const);
 export type FeatureConfigurationRole=typeof FEATURE_CONFIGURATION_ROLE_ORDER[number];
@@ -25,11 +25,11 @@ type Refusal='INVALID_INPUT'|'UNKNOWN_KEY'|'CORE_UNCONFIGURABLE'|'NOT_IMPLEMENTE
 export type FeatureConfigurationNormalization=Readonly<{ok:true;proposal:FeatureConfigurationProposal}>|Readonly<{ok:false;reason:Refusal}>;
 export function normalizeFeatureConfiguration(key:unknown,body:unknown,implemented=false):FeatureConfigurationNormalization{
   const deny=(reason:Refusal)=>({ok:false,reason} as const);
-  const item=FEATURE_PLANNING_CATALOG.find(x=>x.key===key);
+  const item=FEATURE_RUNTIME_CATALOG.find(x=>x.key===key);
   if(!item)return deny('UNKNOWN_KEY');
   if(!exactFeatureObject(body,['expectedVersion','state','allowedRoles']))return deny('INVALID_INPUT');
   if(item.status==='CORE_UNCONFIGURABLE')return deny('CORE_UNCONFIGURABLE');
-  const permitted=implemented&&(key==='delivery.prices'||key==='delivery.orders'||key==='smart.aiIntake');
+  const permitted=implemented&&(key==='delivery.prices'||key==='delivery.orders'||key==='smart.aiIntake'||key==='smart.imageIntake'||key==='delivery.fileImport');
   if((body.state==='ENABLED'&&!permitted)||body.state==='DRAINING')return deny('NOT_IMPLEMENTED');
   if(body.state!=='DISABLED'&&body.state!=='ENABLED')return deny('INVALID_STATE');
   let expectedVersion:string;

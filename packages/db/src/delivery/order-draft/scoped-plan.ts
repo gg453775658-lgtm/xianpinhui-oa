@@ -9,10 +9,10 @@ import {loadScopedTerms} from './price-store.js';
 
 export interface Selection{readonly lineRef:string;readonly skuId:string;readonly unitId:string;readonly qtyE3:string}
 export interface Target{readonly projectId:string;readonly warehouseId:string;readonly customerId:string;readonly deliveryDate:string}
-export async function scopeDraft(tx:Transaction,s:AuthenticatedSubject,origin:'SMART_TEXT'|'INTERNAL_PROXY',objectId:string,version:string,target:Target,picks:readonly Selection[],at:ReturnType<typeof d2moment>){
+export async function scopeDraft(tx:Transaction,s:AuthenticatedSubject,origin:'SMART_TEXT'|'INTERNAL_PROXY'|'DELIVERY_FILE'|'SMART_IMAGE',objectId:string,version:string,target:Target,picks:readonly Selection[],at:ReturnType<typeof d2moment>){
  const {projectId,customerId,warehouseId,deliveryDate}=target;
  if(![projectId,customerId,warehouseId,objectId].every(isDraftId)||!isVersion(version)||picks.length===0||picks.length>200)throw new DraftAccessError(422);
- await requireDraftCapability(tx,s,origin==='SMART_TEXT'?'smart.aiIntake':'delivery.orders','SALESPERSON',projectId,warehouseId);
+ await requireDraftCapability(tx,s,origin==='DELIVERY_FILE'?'delivery.fileImport':origin==='SMART_IMAGE'?'smart.imageIntake':origin==='SMART_TEXT'?'smart.aiIntake':'delivery.orders','SALESPERSON',projectId,warehouseId);
  await makerWarehouse(tx,s,projectId,[warehouseId]);const entity={orgId:s.orgId,projectId};
  const h=await resolveHeader(tx,entity,{basisReference:'SO-SRC-'+objectId,customerId,plannedWarehouseId:warehouseId,plannedDeliveryDate:deliveryDate},at.day);
  const grade=await gradeForDraft(tx,s,projectId,customerId,at);

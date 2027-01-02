@@ -15,7 +15,7 @@ function request(path, opts = {}) {
         ...(opts.key ? { "idempotency-key": opts.key } : {}),
         ...(token ? { Authorization: "Bearer " + token } : {}),
       },
-      timeout: 12000,
+      timeout: opts.timeout || 12000,
       success(r) {
         if (epoch !== a.globalData.epoch) return no(Error("会话已经切换。"));
         if (r.statusCode === 401 && token) {

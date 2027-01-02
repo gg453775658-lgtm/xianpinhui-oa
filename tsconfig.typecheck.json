@@ -11,6 +11,9 @@
       ],
       "@xph/db": [
         "./packages/db/src/index.ts"
+      ],
+      "@xph/db/testing": [
+        "./packages/db/src/fixture.ts"
       ]
     }
   },

@@ -10,9 +10,10 @@ export class DraftFrontContract{
  async capabilities(a:IntakeSession,project:string,warehouse:string){
   if(!isDraftId(project)||!isDraftId(warehouse))throw new DraftAccessError(400);
   return this.sessions.withReadSession(a.channel,a.token,async(tx,s)=>{
-   const ok=async(key:'delivery.prices'|'delivery.orders'|'smart.aiIntake',role:'OWNER'|'SALESPERSON',wh:string|null)=>{try{await requireDraftCapability(tx,s,key,role,project,wh);return true;}catch(e){if(e instanceof DraftAccessError&&e.statusCode===404||e instanceof AuthorizationDenied)return false;throw e;}};
+   const ok=async(key:import('./capability.js').DraftFeature,role:'OWNER'|'SALESPERSON',wh:string|null)=>{try{await requireDraftCapability(tx,s,key,role,project,wh);return true;}catch(e){if(e instanceof DraftAccessError&&e.statusCode===404||e instanceof AuthorizationDenied)return false;throw e;}};
+   const mediaEra=(await tx.query(sql`SELECT 1 AS installed FROM _prisma_migrations WHERE migration_name='20261230002800_intake_source_and_confirmed_drafts' AND finished_at IS NOT NULL AND rolled_back_at IS NULL`)).length===1;
    return {managePrices:await ok('delivery.prices','OWNER',null),proxyDraft:await ok('delivery.orders','SALESPERSON',warehouse),
-    manageAliases:await ok('smart.aiIntake','OWNER',null),textDraft:await ok('smart.aiIntake','SALESPERSON',warehouse),imageIntake:false,cloudIntake:false};
+    manageAliases:await ok('smart.aiIntake','OWNER',null),textDraft:await ok('smart.aiIntake','SALESPERSON',warehouse),...(mediaEra?{fileImport:await ok('delivery.fileImport','SALESPERSON',warehouse)}:{}),imageIntake:mediaEra&&await ok('smart.imageIntake','SALESPERSON',warehouse),cloudIntake:false};
   });
  }
  async inbox(a:IntakeSession,project:string,kind:'PRICE'|'END'|'ALIAS',after:string,limit:number){
