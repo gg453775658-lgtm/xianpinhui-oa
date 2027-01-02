@@ -357,7 +357,7 @@ async function readPage(tx:Transaction,s:AuthenticatedSubject,projectId:string,s
     if(!visible(g,s,v.reviewState,v.makerId))throw new EvidenceError(503);
     items.push(dto(tx,g,v,await descriptor(tx,r,v.attachmentId,v.makerId),businessDay));
   }
-  return {items,total:total.toString()};
+  return {items,total:total.toString(),businessDay};
 }
 function checkLimit(limit:number):number{if(!Number.isSafeInteger(limit)||limit<1||limit>200)throw new EvidenceError(400);return limit;}
 async function downloadReference(tx:Transaction,s:AuthenticatedSubject,projectId:string,recordId:string,version:bigint){
@@ -416,7 +416,7 @@ export class EvidenceRegister {
     id(projectId);id(recordId);checkLimit(limit);const afterVersion=numberString(after,true);
     return this.#sessions.withReadSession(ctx.channel,ctx.token,async(tx,s)=>{
       const data=await readPage(tx,s,projectId,{latest:false,recordId,type:'',afterId:'',afterVersion,exactVersion:null,limit});
-      if(data.total==='0')throw new EvidenceError(404);return data;
+      if(data.total==='0')throw new EvidenceError(404);return {items:data.items,total:data.total};
     });
   }
   async version(ctx:EvidenceSession,projectId:string,recordId:string,rawVersion:string){

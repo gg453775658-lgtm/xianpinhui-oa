@@ -1,6 +1,6 @@
 import{ApiError}from './api.js';import{acquireIntent,completeIntent}from './intent';
 export const evidenceTypes:Record<string,string>={BUSINESS_LICENSE:'营业执照',SC_LICENSE:'SC许可证',INSPECTION_REPORT:'检验报告',CONFORMITY_CERTIFICATE:'合格证'};
-export interface EvidenceRecord{id:string;version:string;revision:string;type:string;scopeKind:string;reviewState:string;dateState:string;documentNo:string;issuer:string;issuedOn:string|null;validFrom:string|null;endDate:string|null;endBoundary:string|null;applicableScope:string;manufacturerId?:string|null;skuId?:string|null;supplierId:string;batchNo?:string|null;productionDate?:string|null;makerId:string;isLatestVersion:boolean}
+export interface EvidenceRecord{id:string;version:string;revision:string;type:string;scopeKind:string;reviewState:string;dateState:string;documentNo:string;issuer:string;issuedOn:string|null;validFrom:string|null;endDate:string|null;endExclusive?:string|null;endBoundary:string|null;applicableScope:string;manufacturerId?:string|null;skuId?:string|null;supplierId:string;batchNo?:string|null;productionDate?:string|null;makerId:string;isLatestVersion:boolean}
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 export async function uploadOriginal(pid:string,uid:string,file:File){
 if(!uuid.test(pid)||!uuid.test(uid)||!['application/pdf','image/jpeg','image/png'].includes(file.type)||file.size===0||file.size>8*1024*1024)throw Error('只接受 8MiB 内真实 PDF、JPEG、PNG 原件。');
