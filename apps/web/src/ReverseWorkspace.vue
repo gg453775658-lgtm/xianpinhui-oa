@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
+import ReturnedLayers from "./ReturnedLayers.vue";
 import { api, decimal } from "./api.js";
 import { scopedCommand, friendly } from "./ScopedCommand";
 import {
@@ -216,6 +217,12 @@ onUnmounted(() => ab.abort());
       <p v-if="section === 'reject'" class="muted">
         超时返仓须按已核准期限判定，当前接口未提供期限，不凭天数报超时。
       </p>
+      <ReturnedLayers
+        v-if="section === 'reject' && roles.some(r => ['OWNER','FINANCE','WAREHOUSE'].includes(r))"
+        :key="base"
+        :base="base"
+        @expired="emit('expired')"
+      />
       <div class="filters">
         <button
           class="btn"
