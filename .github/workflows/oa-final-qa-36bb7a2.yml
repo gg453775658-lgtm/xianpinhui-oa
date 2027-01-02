@@ -1,0 +1,326 @@
+name: OA independent final product QA • 36bb7a2 (not official CI Gate)
+run-name: "OA final QA • 36bb7a2 • one authorized branch creation"
+on:
+  push:
+    branches: ["qa/oa-final-36bb7a2"]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+defaults:
+  run:
+    shell: bash
+jobs:
+  preflight:
+    name: Authorize exact source and one-time QA controller
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout isolated QA configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: qa-controller
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Checkout frozen business source only
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 36bb7a2f5ec7c1368b0fb328d307faccf1fe9043
+          path: business
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify business tree and all exact declaration manifests
+        run: python3 qa-controller/qa/final-36bb7a2/plan.py business --controller qa-controller
+      - name: Reject anything except initial branch creation push
+        run: |
+          python3 - <<'PY'
+          import json, os
+          assert os.environ["GITHUB_REF"] == "refs/heads/qa/oa-final-36bb7a2"
+          assert os.environ["GITHUB_RUN_ATTEMPT"] == "1"
+          assert os.environ["GITHUB_EVENT_NAME"] == "push"
+          event = json.load(open(os.environ["GITHUB_EVENT_PATH"]))
+          assert event["created"] is True
+          assert event["ref"] == os.environ["GITHUB_REF"]
+          PY
+
+  sqlite:
+    name: Original qualification once + 56 SQLite entries
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout isolated QA configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: qa-controller
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Checkout frozen business source only
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 36bb7a2f5ec7c1368b0fb328d307faccf1fe9043
+          path: business
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify business tree and all exact declaration manifests
+        run: python3 qa-controller/qa/final-36bb7a2/plan.py business --controller qa-controller
+      - name: Use original Node toolchain
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: business/.node-version
+      - name: Prepare exact package manager
+        run: npm install --global --ignore-scripts pnpm@11.25.0
+      - name: Check frozen toolchain
+        working-directory: business
+        run: |
+          test "$(node --version)" = "v24.24.0"
+          test "$(node --version)" = "v$(cat .node-version)"
+          test "$(pnpm --version)" = "11.25.0"
+      - name: Frozen install, no install scripts
+        working-directory: business
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Prepare original Prisma pinned engines only
+        working-directory: business
+        run: pnpm run db:prepare
+      - name: Real qualification and full recursive SQLite suite, strict local OCR
+        run: |
+          controller="$GITHUB_WORKSPACE/qa-controller"
+          source="$GITHUB_WORKSPACE/business"
+          model_root="$RUNNER_TEMP/oa-strict-paddle"
+          paddle_exit=0
+          python3 "$controller/qa/final-36bb7a2/paddle.py" "$source" "$model_root" || paddle_exit=$?
+          export OA_FINAL_REQUIRE_PADDLE=1
+          if [ "$paddle_exit" -eq 0 ]; then
+            export OA_INTAKE_PYTHON="$model_root/venv/bin/python"
+            export OA_INTAKE_PADDLE_MODELS="$model_root/models"
+          fi
+          python3 "$controller/qa/final-36bb7a2/run.py" sqlite --id sqlite --controller "$controller" --business "$source" --result "$RUNNER_TEMP/oa-result/sqlite.json" --work "$RUNNER_TEMP/oa-sqlite-execution" --paddle-exit "$paddle_exit"
+      - name: Upload only bounded execution metadata
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qa36-backend-sqlite
+          path: ${{ runner.temp }}/oa-result/sqlite.json
+          retention-days: 1
+          if-no-files-found: error
+
+  postgres:
+    name: "Frozen PostgreSQL ${{ matrix.shard }} • complete groups"
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        shard: [S01, S02, S03, S04, S05, S06, S07, S08, S09, S10]
+    services:
+      postgres:
+        image: postgres:17.9
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: xph_oa_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d xph_oa_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout isolated QA configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: qa-controller
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Checkout frozen business source only
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 36bb7a2f5ec7c1368b0fb328d307faccf1fe9043
+          path: business
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify business tree and all exact declaration manifests
+        run: python3 qa-controller/qa/final-36bb7a2/plan.py business --controller qa-controller
+      - name: Use original Node toolchain
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: business/.node-version
+      - name: Prepare exact package manager
+        run: npm install --global --ignore-scripts pnpm@11.25.0
+      - name: Check frozen toolchain
+        working-directory: business
+        run: |
+          test "$(node --version)" = "v24.24.0"
+          test "$(node --version)" = "v$(cat .node-version)"
+          test "$(pnpm --version)" = "11.25.0"
+      - name: Frozen install, no install scripts
+        working-directory: business
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Prepare original Prisma pinned engines only
+        working-directory: business
+        run: pnpm run db:prepare
+      - name: Produce necessary server JS for this isolated runner (not repeated qualification)
+        working-directory: business
+        run: pnpm exec tsc -b tsconfig.build.json
+      - name: Strict real original PostgreSQL fixture tests for assigned shard
+        env:
+          XPH_ALLOW_PG_FIXTURE: ISOLATED_TEST_ONLY
+          XPH_PG_FIXTURE_URL: postgresql://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/xph_oa_ci
+          SHARD: ${{ matrix.shard }}
+        run: |
+          controller="$GITHUB_WORKSPACE/qa-controller"
+          source="$GITHUB_WORKSPACE/business"
+          paddle_exit=0
+          if [ "$SHARD" = S08 ]; then
+            model_root="$RUNNER_TEMP/oa-strict-paddle"
+            python3 "$controller/qa/final-36bb7a2/paddle.py" "$source" "$model_root" || paddle_exit=$?
+            export OA_FINAL_REQUIRE_PADDLE=1
+            if [ "$paddle_exit" -eq 0 ]; then
+              export OA_INTAKE_PYTHON="$model_root/venv/bin/python"
+              export OA_INTAKE_PADDLE_MODELS="$model_root/models"
+            fi
+          fi
+          python3 "$controller/qa/final-36bb7a2/run.py" pg --id "$SHARD" --controller "$controller" --business "$source" --result "$RUNNER_TEMP/oa-result/pg-$SHARD.json" --work "$RUNNER_TEMP/oa-pg-execution" --paddle-exit "$paddle_exit"
+      - name: Upload only bounded execution metadata
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qa36-backend-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/oa-result/pg-${{ matrix.shard }}.json
+          retention-days: 1
+          if-no-files-found: error
+
+  ui:
+    name: Independent seven original Web/native VM acceptance entries
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout isolated QA configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: qa-controller
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Checkout frozen business source only
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 36bb7a2f5ec7c1368b0fb328d307faccf1fe9043
+          path: business
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify business tree and all exact declaration manifests
+        run: python3 qa-controller/qa/final-36bb7a2/plan.py business --controller qa-controller
+      - name: Use original Node toolchain
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: business/.node-version
+      - name: Prepare exact package manager
+        run: npm install --global --ignore-scripts pnpm@11.25.0
+      - name: Check frozen toolchain
+        working-directory: business
+        run: |
+          test "$(node --version)" = "v24.24.0"
+          test "$(node --version)" = "v$(cat .node-version)"
+          test "$(pnpm --version)" = "11.25.0"
+      - name: Frozen install, no install scripts
+        working-directory: business
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Prepare original Prisma pinned engines only
+        working-directory: business
+        run: pnpm run db:prepare
+      - name: Produce only the artifacts needed by this independent browser fixture
+        working-directory: business
+        run: |
+          pnpm exec tsc -b tsconfig.build.json
+          pnpm --filter @xph/web build
+      - name: Run seven original UI entries; require strict local model, no fallback claim
+        run: |
+          controller="$GITHUB_WORKSPACE/qa-controller"
+          source="$GITHUB_WORKSPACE/business"
+          model_root="$RUNNER_TEMP/oa-strict-paddle"
+          ui_python="$RUNNER_TEMP/oa-ui-python"
+          browser_exit=0
+          paddle_exit=0
+          (
+            python3 -m venv "$ui_python" &&
+            "$ui_python/bin/python" -m pip install --no-cache-dir --index-url https://pypi.org/simple --timeout 60 --retries 2 playwright==1.62.0 &&
+            "$ui_python/bin/python" -m playwright install --with-deps chromium
+          ) || browser_exit=$?
+          python3 "$controller/qa/final-36bb7a2/paddle.py" "$source" "$model_root" || paddle_exit=$?
+          export OA_FINAL_REQUIRE_PADDLE=1
+          if [ "$paddle_exit" -eq 0 ]; then
+            export OA_INTAKE_PYTHON="$model_root/venv/bin/python"
+            export OA_INTAKE_PADDLE_MODELS="$model_root/models"
+          fi
+          if [ "$browser_exit" -eq 0 ]; then export PATH="$ui_python/bin:$PATH"; fi
+          python3 "$controller/qa/final-36bb7a2/run.py" ui --id ui --controller "$controller" --business "$source" --result "$RUNNER_TEMP/oa-result/ui.json" --work "$RUNNER_TEMP/oa-ui-execution" --paddle-exit "$paddle_exit" --browser-exit "$browser_exit"
+      - name: Upload only bounded execution metadata
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qa36-ui-summary
+          path: ${{ runner.temp }}/oa-result/ui.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload only real synthetic PNGs (never database, models, tokens or raw fixture records)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qa36-ui-synthetic-png
+          path: ${{ runner.temp }}/oa-ui-execution/screenshots/**/*.png
+          if-no-files-found: warn
+          retention-days: 1
+
+  backend_coverage:
+    name: Independent backend coverage and conclusion (not OA CI Gate)
+    if: always()
+    needs: [preflight, sqlite, postgres]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout isolated QA configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: qa-controller
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Checkout frozen business source only
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 36bb7a2f5ec7c1368b0fb328d307faccf1fe9043
+          path: business
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify business tree and all exact declaration manifests
+        run: python3 qa-controller/qa/final-36bb7a2/plan.py business --controller qa-controller
+      - name: Download execution metadata only from this exact run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: qa36-backend-*
+          path: ${{ runner.temp }}/oa-collected
+          merge-multiple: true
+      - name: Require real successful original commands and exact name/file coverage
+        env:
+          QA_PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          QA_SQLITE_RESULT: ${{ needs.sqlite.result }}
+          QA_PG_RESULT: ${{ needs.postgres.result }}
+        run: |
+          controller="$GITHUB_WORKSPACE/qa-controller"
+          source="$GITHUB_WORKSPACE/business"
+          python3 "$controller/qa/final-36bb7a2/run.py" aggregate --controller "$controller" --business "$source" --artifacts "$RUNNER_TEMP/oa-collected" --result "$RUNNER_TEMP/oa-result/backend-summary.json"
+      - name: Upload only bounded execution metadata
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qa36-backend-final-conclusion
+          path: ${{ runner.temp }}/oa-result/backend-summary.json
+          retention-days: 1
+          if-no-files-found: error
