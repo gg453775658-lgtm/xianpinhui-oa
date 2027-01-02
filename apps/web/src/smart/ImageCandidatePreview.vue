@@ -83,7 +83,7 @@ function appendManual() {
         仅本地演示：不上传图片、不调用正式 API、不建立任务/订单、未过账。
       </p>
       <p class="preview-note">
-        中文、手写模型未安装，默认手工代录。英文选项载入已实跑的历史样例，不表示浏览器在运行 OCR。
+        此网页示例未接入中文或手写 OCR 工作进程，默认手工代录。英文选项载入已实跑的历史样例，不表示浏览器在运行 OCR。
       </p>
       <div class="controls">
         <button type="button" @click="historicalExample">查看英文 OCR 历史样例</button>

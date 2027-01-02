@@ -1,0 +1,11 @@
+{
+  "candidateSha256": "ceba20019da81d5f24fe376e655e1465895fed6b1ea572b4d8ed205de5564463",
+  "corrections": [
+    {
+      "observationIndex": 4,
+      "original": "米粉",
+      "value": "细米粉",
+      "reason": "[示例] 人工复核规格的建议值，未建档"
+    }
+  ]
+}
