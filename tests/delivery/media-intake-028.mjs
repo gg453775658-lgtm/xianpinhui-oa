@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {URL} from 'node:url';
+import {Buffer} from 'node:buffer';
 import {randomUUID as uuid,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {sql,fieldBigInt} from '../../packages/db/dist/index.js';

@@ -1,10 +1,14 @@
 import {d2date,d2enum,d2fail,d2id,d2int,d2object} from '../compliance-rule.js';
 import {sourceKinds,reasons} from './facts.js';
+function hasTitleControl(text:string){
+ for(let i=0;i<text.length;i++){const c=text.charCodeAt(i);if(c<=0x1f||c===0x7f)return true;}
+ return false;
+}
 export type Operation='CREATE'|'PRIMARY'|'SECONDARY'|'REVIEW'|'CANCEL';
 export function command(op:Operation,raw:unknown){
  if(op==='CREATE'){
   const b=d2object(raw,['title','sourceRefs','primaryAssigneeId','secondaryAssigneeId']);
-  if(typeof b.title!=='string'||!b.title.trim()||b.title.trim().length>80||/[\x00-\x1f\x7f]/.test(b.title))d2fail(400);
+  if(typeof b.title!=='string'||!b.title.trim()||b.title.trim().length>80||hasTitleControl(b.title))d2fail(400);
   const primary=d2id(b.primaryAssigneeId),secondary=d2id(b.secondaryAssigneeId);
   if(primary===secondary)d2fail(422);
   if(!Array.isArray(b.sourceRefs)||b.sourceRefs.length<1||b.sourceRefs.length>200)d2fail(400);

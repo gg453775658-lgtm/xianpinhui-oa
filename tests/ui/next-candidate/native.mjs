@@ -1,6 +1,7 @@
 // Real shipped Page modules, ordinary loopback fixture HTTP, and only local
 // platform/file/storage shims. This is NOT native visual rendering or WeChat real-device evidence.
 import assert from 'node:assert/strict';
+import {URL} from 'node:url';
 import {randomBytes} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';

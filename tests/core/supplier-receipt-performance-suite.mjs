@@ -10,7 +10,7 @@ async function snapshot(db){
  const out={};for(const name of tables){const q='SELECT * FROM '+name;out[name]=(await db.read({sqlite:q,postgres:q,values:[]})).map(stringify).sort();}
  return out;
 }
-const facts=({requestId,asOfUTC,...body})=>body;
+const facts=data=>Object.fromEntries(Object.entries(data).filter(([key])=>key!=='requestId'&&key!=='asOfUTC'));
 export async function runSupplierReceiptPerformance(t,fixture){
  const {db,evidenceStore:store}=fixture,p=H.plan(),tokens={},roles=[...ROLE_CODES,'DUAL','ONLY_PROJECT','FOREIGN_OWNER'];
  const pid=p.project.p1,w=p.warehouse.w1,root='/api/v1/core/projects/'+pid+'/warehouses/'+w,poPath=H.base(pid);

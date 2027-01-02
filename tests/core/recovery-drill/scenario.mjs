@@ -1,5 +1,6 @@
 // Only synthetic new fixtures, never existing data, an external report or a supplied database.
 import assert from 'node:assert/strict';
+import {Buffer} from 'node:buffer';
 import {randomBytes,randomUUID as u} from 'node:crypto';
 import {AuthSessions,sql} from '../../../packages/db/dist/index.js';
 import {createSQLiteFixture,createPostgresFixture} from '../../../packages/db/dist/fixture.js';

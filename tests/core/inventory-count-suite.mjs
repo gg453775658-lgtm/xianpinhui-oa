@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {randomUUID as uuid} from 'node:crypto';
 import {sql,buildEvidenceManifest} from '../../packages/db/dist/index.js';
 import {featureFixtureHelpers as H} from './purchase-order-suite.mjs';
-import {goodsReceiptFixtureHelpers as D} from './receipt-disposition-suite.mjs';
 import {reservationStockFixture as stock} from './reservation-suite.mjs';
 import {outcomeFixture} from './rejected-return-suite.mjs';
 import {roles27} from './reservation-permissions.mjs';

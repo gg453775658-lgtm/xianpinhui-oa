@@ -4,7 +4,10 @@ export function readExampleCsv(bytes: Uint8Array): CsvRow[] {
   if (bytes.byteLength === 0 || bytes.byteLength > 256 * 1024) throw new Error('FILE_SIZE');
   let text: string;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw new Error('UTF8'); }
-  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(text)) throw new Error('CONTROL_CHARACTER');
+  for(let i=0;i<text.length;i++){
+    const c=text.charCodeAt(i);
+    if(c<=0x08||c===0x0b||c===0x0c||(c>=0x0e&&c<=0x1f)||c===0x7f)throw new Error('CONTROL_CHARACTER');
+  }
   const rows: CsvRow[] = [];
   let cells: string[] = [], field = '', mode: 'open'|'quoted'|'closed' = 'open';
   let line = 1, firstLine = 1, hasInput = false;

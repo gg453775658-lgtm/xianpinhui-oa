@@ -1,11 +1,12 @@
 // Final-only supplemental acceptance. A fresh synthetic fixture, one real
 // server, real compiled Web, then original native Page callbacks on the same DB.
 import assert from 'node:assert/strict';
+import {Buffer} from 'node:buffer';
 import {createHash,randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {mkdir,mkdtemp,realpath,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,URL} from 'node:url';
 import {createSQLiteFixture} from '../../packages/db/dist/fixture.js';
 import {sql} from '../../packages/db/dist/index.js';
 import {featureFixtureHelpers as H} from '../core/purchase-order-suite.mjs';

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {join,relative} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,URL} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
 import {buildEvidenceManifest,reconcileEvidenceFixture,restoreEvidenceFixture} from '../../../packages/db/dist/index.js';
@@ -57,7 +57,7 @@ function evidenceReport(manifest){
 // It never accepts a DB name, URL, file path, external artifact or uploaded data.
 export async function recoverFromIndependentFixtureSnapshot(source,verifyRestoredRoles){
  assertNotProduction(process.env);isolated(source);
- let backup,target,incomplete,stage='prepare';const started=performance.now(),timing={};
+ let backup,target,incomplete,stage='prepare',report,recoveryError;const started=performance.now(),timing={};
  const phase=async(name,work)=>{stage=name;const start=performance.now();const result=await work();timing[name]=Math.round(performance.now()-start);return result;};
  try{
   const {before,manifest,build}=await phase('prepare',async()=>{
@@ -115,15 +115,19 @@ export async function recoverFromIndependentFixtureSnapshot(source,verifyRestore
    return result;
   });
   const counts=Object.fromEntries(Object.entries(before.tables).map(([name,v])=>[name,v.rows]));
-  return {label:'[示例] C-B6a isolated recovery drill',status:'VERIFIED',dialect:source.db.dialect,build,
+  report={label:'[示例] C-B6a isolated recovery drill',status:'VERIFIED',dialect:source.db.dialect,build,
    snapshot:{from:snapshotStart,to:snapshotEnd,timeZone:'Asia/Shanghai',businessDay:before.business.businessDay,sourceUnchanged:true,actualDbSnapshotAndReferencedAttachments:true},
    checks:{sourceBackupTargetAllTablesEqualBeforeRoleReplay:true,snapshotSha256:before.sha256,tableCounts:counts,integrity:before.integrity,
     business:before.business,evidence:evidenceReport(packed),restoredRoles:roles,incompletePackageRejected:true,mismatchedManifestRejected:true},
    timeMs:{...timing,total:Math.round(performance.now()-started)},completedAt:new Date().toISOString(),
    scope:'Fixture-only temporary independent DB and evidence snapshot; not a portable or persistent production backup, no production RPO/RTO claim.'};
- }catch(error){throw new Error('Isolated recovery incomplete at '+stage,{cause:error});}
- finally{
-  const errors=[];for(const f of [incomplete,target,backup])if(f)try{await f.close();}catch(error){errors.push(error);}
-  if(errors.length)throw new Error('Isolated recovery incomplete at generated fixture cleanup',{cause:new AggregateError(errors)});
+ }catch(error){recoveryError=new Error('Isolated recovery incomplete at '+stage,{cause:error});}
+ const errors=[];for(const f of [incomplete,target,backup])if(f)try{await f.close();}catch(error){errors.push(error);}
+ if(errors.length){
+  const cleanupError=new Error('Isolated recovery incomplete at generated fixture cleanup',{cause:new AggregateError(errors)});
+  if(recoveryError)throw new AggregateError([recoveryError,cleanupError],'Isolated recovery and generated fixture cleanup both incomplete');
+  throw cleanupError;
  }
+ if(recoveryError)throw recoveryError;
+ return report;
 }

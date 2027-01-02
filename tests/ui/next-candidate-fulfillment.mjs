@@ -1,11 +1,12 @@
 // 029 final-only UI segment, separate from the earlier supplemental fixture.
 // Run against current built Web and actual 029, never production.
 import assert from 'node:assert/strict';
+import {Buffer} from 'node:buffer';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {mkdir,mkdtemp,realpath,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,URL} from 'node:url';
 import {createSQLiteFixture} from '../../packages/db/dist/fixture.js';
 import {sql} from '../../packages/db/dist/index.js';
 import {outcomeFixture} from '../core/rejected-return-suite.mjs';
