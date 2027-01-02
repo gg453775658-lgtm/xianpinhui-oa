@@ -63,3 +63,5 @@
 - [core｜C-B5A-01 隔离实存的现场复检和独立复核](contract-change-OA-CB5A01-quarantine-recheck.md)：02600，待独立放行≠可售，不改库存或账。
 
 - [C-B5B-01 基础库存盲盘冻结契约与后续质量边界](contract-change-OA-CB5B01-inventory-count-and-CB5A02-boundary.md)；[02700 开发候选实施与成品验收手册](inventory-count-02700.md)。
+
+- [core｜OA-021 / C-B6a 隔离备份恢复演练运行手册](qa-OA-021-isolated-recovery-drill.md)：仅新合成隔离夹具，实际独立 DB+原件快照和恢复，最终执行；不涉正式期初、生产数据或生产恢复。

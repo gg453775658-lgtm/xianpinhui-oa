@@ -1,5 +1,6 @@
 import {runInventoryCounts} from './core/inventory-count-suite.mjs';
 import test from 'node:test';
+import assert from 'node:assert/strict';
 import { createPostgresFixture } from '../packages/db/dist/fixture.js';
 import { runDatabaseSuite } from './db-suite.mjs';
 import { runRbacSuite } from './rbac-suite.mjs';
@@ -109,3 +110,11 @@ import {runRechecks} from './core/quarantine-recheck-suite.mjs';
 test('PostgreSQL 02600 [示例] 真实隔离实物、三类来源、多轮独立复核、账与资产不变',async t=>runRechecks(t,await createPostgresFixture({throughSmartIntake:true})));
 
 test('PostgreSQL 02700 [示例] 两人盲盘、逐层差异与水位，不改库存/成本/账',async t=>runInventoryCounts(t,await createPostgresFixture({throughQuarantineRecheck:true})));
+
+import {runIsolatedRecoveryDrill} from './core/recovery-drill/scenario.mjs';
+test('PostgreSQL [示例] C-B6a independent fixture recovery, whole data/evidence, fresh roles and incomplete package rejection',async()=>{
+ const report=await runIsolatedRecoveryDrill('postgres');
+ assert.equal(report.status,'VERIFIED');assert.equal(report.checks.integrity.kind,'POSTGRES_RELATIONAL');
+ assert(report.checks.integrity.constraintCount>0);
+ assert.equal(report.checks.restoredRoles.freshLogins,14);assert(report.checks.incompletePackageRejected);
+});
