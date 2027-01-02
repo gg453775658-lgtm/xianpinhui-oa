@@ -1,0 +1,85 @@
+name: OA independent quality-flow only - e6d5f14 (not official CI Gate)
+run-name: OA quality-flow only - frozen e6d5f14 - one authorized branch creation
+on:
+  push:
+    branches: ["qa/oa-quality-e6d5f14"]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  OA_FINAL_REQUIRE_PADDLE: "1"
+defaults:
+  run:
+    shell: bash
+jobs:
+  quality-flow:
+    name: Original quality-flow real browser and native VM only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout isolated quality-flow QA controller
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: qa-controller
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Checkout frozen business source only
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e6d5f143b46c3a64035e064384771f22a5de6380
+          path: business
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify exact source, controller and first creation
+        run: |
+          python3 qa-controller/qa/quality-e6d5f14/run.py preflight --controller qa-controller --business business --evidence "$RUNNER_TEMP/oa-quality-e6d5f14"
+      - name: Use original Node toolchain
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: business/.node-version
+      - name: Prepare exact package manager
+        run: npm install --global --ignore-scripts pnpm@11.25.0
+      - name: Check frozen toolchain
+        working-directory: business
+        run: |
+          test "$(node --version)" = "v24.24.0"
+          test "$(node --version)" = "v$(cat .node-version)"
+          test "$(pnpm --version)" = "11.25.0"
+      - name: Frozen dependency install
+        working-directory: business
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Prepare original Prisma pinned engines only
+        working-directory: business
+        run: pnpm run db:prepare
+      - name: Produce original browser fixture artifacts
+        working-directory: business
+        run: |
+          pnpm exec tsc -b tsconfig.build.json
+          pnpm --filter @xph/web build
+      - name: Prepare official Chromium for original Playwright
+        run: |
+          ui_python="$RUNNER_TEMP/oa-quality-ui-python"
+          python3 -m venv "$ui_python"
+          "$ui_python/bin/python" -m pip install --no-cache-dir --index-url https://pypi.org/simple --timeout 60 --retries 2 playwright==1.62.0
+          "$ui_python/bin/python" -m playwright install --with-deps chromium
+          echo "$ui_python/bin" >> "$GITHUB_PATH"
+      - name: Run original quality-flow once (no OCR route in this entry)
+        run: |
+          python qa-controller/qa/quality-e6d5f14/run.py run --controller qa-controller --business business --evidence "$RUNNER_TEMP/oa-quality-e6d5f14"
+      - name: Upload only bounded execution metadata
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oa-quality-e6d5f14-summary
+          path: ${{ runner.temp }}/oa-quality-e6d5f14/summary.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload only real synthetic PNGs from original fixture
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oa-quality-e6d5f14-synthetic-png
+          path: ${{ runner.temp }}/oa-quality-e6d5f14/screenshots/*.png
+          retention-days: 1
+          if-no-files-found: warn
