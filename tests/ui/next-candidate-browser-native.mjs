@@ -34,21 +34,37 @@ async function protectedFacts(db){
  return {counts,sha256:digest(serialize(rows))};
 }
 async function enableIntake(x){
- const {C,p,pid}=x;
+ const {C,p,pid,ep}=x;
  for(const k of ['delivery.prices','delivery.orders','smart.aiIntake','delivery.fileImport','smart.imageIntake']){
   const path='/api/v1/core/features/'+k+'/requests';
   const q=H.ok(await C.post('OWNER',path,{expectedVersion:'0',state:'ENABLED',allowedRoles:['OWNER','SALESPERSON']}));
   H.ok(await C.post('DUAL',path+'/'+q.id+'/approve',{expectedVersion:'0'}));
  }
  const prices='/api/v1/delivery/projects/'+pid+'/prices';
+ // Ordinary delivery domain receipts are not Core command envelopes. Keep the
+ // actual loopback request, original fixture credentials and strict trace checks.
+ const traces=new Set(),uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+ async function deliveryJson(role,method,path,body){
+  const headers={...C.head(role,'WEB',method==='POST')};
+  if(method==='POST'){headers['content-type']='application/json';headers['idempotency-key']=randomUUID();}
+  const res=await fetch(ep.origin+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
+  assert.equal(res.headers.get('cache-control'),'no-store');
+  assert.match(res.headers.get('content-type')??'',/^application\/json(?:;|$)/i);
+  const trace=res.headers.get('x-request-id');assert.match(trace??'',uuid);assert(!traces.has(trace));traces.add(trace);
+  const data=await res.json();assert(data&&typeof data==='object'&&!Array.isArray(data));
+  if(!res.ok||Object.hasOwn(data,'requestId'))assert.equal(data.requestId,trace);
+  return H.ok({status:res.status,data,res});
+ }
  const approvedRules=[];
  // The actual Chinese synthetic image contains 米粉12箱 and 胡萝卜8公斤.
  // Map them explicitly to the two existing example SKUs and approved base prices.
  for(const [sku,baseUnit,price] of [[p.sku.k1,p.unit.kg1,'40000'],[p.sku.k2,p.unit.kg2,'30000']]){
-  const decision=H.ok(await C.post('OWNER',prices+'/proposals',{ruleId:null,terms:{skuId:sku,baseUnitId:baseUnit,baseUnitVersion:'1',tier:'PROJECT_BASE',version:'1',customerId:null,gradeId:null,validFrom:'2026-01-01',validUntilExclusive:null,taxRateBps:'1300',basis:{kind:'FIXED',priceE4:price}}}));
-  const approval=H.ok(await C.post('DUAL',prices+'/'+decision.ruleId+'/approve',{version:'1'}));assert.equal(approval.event,'APPROVED');approvedRules.push(decision.ruleId);
+  const decision=await deliveryJson('OWNER','POST',prices+'/proposals',{ruleId:null,terms:{skuId:sku,baseUnitId:baseUnit,baseUnitVersion:'1',tier:'PROJECT_BASE',version:'1',customerId:null,gradeId:null,validFrom:'2026-01-01',validUntilExclusive:null,taxRateBps:'1300',basis:{kind:'FIXED',priceE4:price}}});
+  assert.match(decision.ruleId,uuid);assert.equal(decision.version,'1');assert.equal(decision.event,'REQUESTED');assert.equal(decision.replayed,false);
+  const approval=await deliveryJson('DUAL','POST',prices+'/'+decision.ruleId+'/approve',{version:'1'});
+  assert.equal(approval.ruleId,decision.ruleId);assert.equal(approval.version,'1');assert.equal(approval.event,'APPROVED');assert.equal(approval.replayed,false);approvedRules.push(decision.ruleId);
  }
- const caps=H.ok(await C.get('SALESPERSON','/api/v1/delivery/projects/'+pid+'/capabilities?warehouseId='+x.w));
+ const caps=await deliveryJson('SALESPERSON','GET','/api/v1/delivery/projects/'+pid+'/capabilities?warehouseId='+x.w);
  assert(caps.fileImport===true&&caps.imageIntake===true&&caps.cloudIntake===false);
  return {approvedRules,fileImport:caps.fileImport,imageIntake:caps.imageIntake,cloudIntake:caps.cloudIntake};
 }
