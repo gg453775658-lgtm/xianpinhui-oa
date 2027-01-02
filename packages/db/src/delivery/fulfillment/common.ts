@@ -1,0 +1,50 @@
+import {createHash} from 'node:crypto';
+import type {Transaction} from '../../connection.js';
+import {authorize,type AuthenticatedSubject} from '../../authorization.js';
+import {sql} from '../../sql.js';
+import type {ActionCode} from '../../role-catalog.js';
+import {d2fail,d2id,d2n,d2moment,d2json,d2page,type TrustedD2Moment,type Row} from '../../core/compliance-rule.js';
+import {DELIVERY_FULFILLMENT_SCHEMA,requireDeliveryEra} from '../../core/delivery-stack-schema.js';
+import {heldLedger,type WarehouseScope} from '../../core/reservation-ledger.js';
+import {signatureHistory} from '../../core/signature-history.js';
+import {sourceQuantities,checkOutcomeTime,transitShape} from '../../core/outcome-facts.js';
+export type Feature='delivery.pick'|'delivery.dispatch';
+export const who=(s:AuthenticatedSubject,p:string,h:string):WarehouseScope=>({orgId:s.orgId,projectId:d2id(p),warehouseId:d2id(h)});
+export const digest=(v:unknown)=>createHash('sha256').update(d2json(v)).digest('hex');
+export const receipt=(id:string,status:string,ver:bigint,trace:string,replayed:boolean)=>({id,status,version:String(ver),auditEventId:trace,replayed,doesNotDispatch:true,doesNotSign:true});
+export async function enabled(tx:Transaction,org:string,k:Feature){
+ const [h]=await tx.query(sql`SELECT MAX(migration_name) AS latest FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`);
+ if(h?.latest!==DELIVERY_FULFILLMENT_SCHEMA)d2fail(404);await requireDeliveryEra(tx,DELIVERY_FULFILLMENT_SCHEMA);
+ return (await tx.query(sql`SELECT rr.role_code FROM feature_flag h JOIN feature_flag_revision v ON v.org_id=h.org_id AND v.feature_key=h.feature_key AND v.version=h.version JOIN feature_flag_request r ON r.org_id=h.org_id AND r.feature_key=h.feature_key AND r.id=v.request_id JOIN feature_flag_decision d ON d.org_id=h.org_id AND d.feature_key=h.feature_key AND d.request_id=r.id AND d.id=v.decision_id JOIN feature_flag_request_role rr ON rr.org_id=h.org_id AND rr.feature_key=h.feature_key AND rr.request_id=r.id WHERE h.org_id=${org} AND h.feature_key=${k} AND v.state='ENABLED' AND r.state='ENABLED' AND d.operation='APPROVED' AND r.maker_id=d.maker_id AND r.maker_id<>d.reviewer_id AND d.result_version=h.version`)).map(r=>String(r.role_code));
+}
+export async function gate(tx:Transaction,s:AuthenticatedSubject,w:WarehouseScope,k:Feature,action:ActionCode,now:TrustedD2Moment){
+ const roles=await enabled(tx,w.orgId,k),scope={orgId:w.orgId,projectIds:[w.projectId],warehouseIds:[w.warehouseId]};
+ const g=await authorize(tx,s,{...scope,action}),source=await authorize(tx,s,{...scope,action:k==='delivery.pick'?'stock.reservation.read':'delivery.signature.read'});
+ const [valid]=await tx.query(sql`SELECT pw.project_id FROM project_warehouse pw JOIN warehouse_profile h ON h.org_id=pw.org_id AND h.warehouse_id=pw.warehouse_id JOIN project_profile p ON p.org_id=pw.org_id AND p.project_id=pw.project_id WHERE pw.org_id=${w.orgId} AND pw.project_id=${w.projectId} AND pw.warehouse_id=${w.warehouseId} AND p.kind='BUSINESS' AND p.status='ACTIVE' AND pw.status='ACTIVE' AND h.status='ACTIVE' AND p.valid_from<=${now.day} AND (p.valid_until_exclusive IS NULL OR p.valid_until_exclusive>${now.day}) AND pw.valid_from<=${now.day} AND (pw.valid_until_exclusive IS NULL OR pw.valid_until_exclusive>${now.day}) AND h.valid_from<=${now.day} AND (h.valid_until_exclusive IS NULL OR h.valid_until_exclusive>${now.day})`);
+ if(!g||!source||!valid)d2fail(404);const r=g.roles.filter(x=>roles.includes(x)&&source.roles.includes(x));if(!r.length)d2fail(404);return r;
+}
+export async function staff(tx:Transaction,w:WarehouseScope,k:Feature,after='',limit=40,id=''){
+ const configured=await enabled(tx,w.orgId,k);const permit=k==='delivery.pick'?'delivery.pick.record':'delivery.trip.read';
+ return (await tx.query(sql`SELECT DISTINCT u.id,u.login FROM app_user u JOIN user_role r ON r.org_id=u.org_id AND r.user_id=u.id JOIN role_permission rp ON rp.role_code=r.role_code AND rp.permission_code=${permit} JOIN project_member p ON p.org_id=r.org_id AND p.user_id=r.user_id AND p.role_code=r.role_code AND p.project_id=${w.projectId} JOIN warehouse_member h ON h.org_id=r.org_id AND h.user_id=r.user_id AND h.role_code=r.role_code AND h.warehouse_id=${w.warehouseId} WHERE u.org_id=${w.orgId} AND u.enabled=1 AND ((${configured.includes('WAREHOUSE')?1:0}=1 AND r.role_code='WAREHOUSE') OR (${k==='delivery.dispatch'&&configured.includes('SALESPERSON')?1:0}=1 AND r.role_code='SALESPERSON')) AND u.id>${after} AND (${id}='' OR u.id=${id}) ORDER BY u.id LIMIT ${limit}`)).map(r=>({id:d2id(r.id),label:String(r.login)}));
+}
+export async function scopeList(tx:Transaction,s:AuthenticatedSubject,k:Feature,after='',limit=40){
+ const n=d2page(limit),roles=await enabled(tx,s.orgId,k);if(!roles.some(r=>['OWNER','WAREHOUSE',...(k==='delivery.dispatch'?['SALESPERSON']:[])].includes(r)))d2fail(404);
+ const parts=after.split(':');if(after&&parts.length!==2)d2fail(400);const p=after?d2id(parts[0]):'',h=after?d2id(parts[1]):'',now=d2moment(Date.now);
+ const rows=await tx.query(sql`SELECT pw.project_id,pw.warehouse_id,pr.name AS pname,wh.name AS wname FROM project_warehouse pw JOIN project_profile pr ON pr.org_id=pw.org_id AND pr.project_id=pw.project_id JOIN warehouse_profile wh ON wh.org_id=pw.org_id AND wh.warehouse_id=pw.warehouse_id WHERE pw.org_id=${s.orgId} AND pr.kind='BUSINESS' AND pr.status='ACTIVE' AND pw.status='ACTIVE' AND wh.status='ACTIVE' AND (pw.project_id>${p} OR (pw.project_id=${p} AND pw.warehouse_id>${h})) AND EXISTS(SELECT 1 FROM user_role ur JOIN role_permission rp ON rp.role_code=ur.role_code AND rp.permission_code=${k==='delivery.pick'?'delivery.pick.read':'delivery.trip.read'} WHERE ur.org_id=pw.org_id AND ur.user_id=${s.userId} AND ((${roles.includes('OWNER')?1:0}=1 AND ur.role_code='OWNER') OR (((${roles.includes('WAREHOUSE')?1:0}=1 AND ur.role_code='WAREHOUSE') OR (${k==='delivery.dispatch'&&roles.includes('SALESPERSON')?1:0}=1 AND ur.role_code='SALESPERSON')) AND EXISTS(SELECT 1 FROM project_member pm WHERE pm.org_id=ur.org_id AND pm.user_id=ur.user_id AND pm.role_code=ur.role_code AND pm.project_id=pw.project_id) AND EXISTS(SELECT 1 FROM warehouse_member wm WHERE wm.org_id=ur.org_id AND wm.user_id=ur.user_id AND wm.role_code=ur.role_code AND wm.warehouse_id=pw.warehouse_id)))) ORDER BY pw.project_id,pw.warehouse_id LIMIT ${n+1}`);
+ const items=[];for(const r of rows.slice(0,n)){const projectId=d2id(r.project_id),warehouseId=d2id(r.warehouse_id);try{await gate(tx,s,{orgId:s.orgId,projectId,warehouseId},k,k==='delivery.pick'?'delivery.pick.read':'delivery.trip.read',now);items.push({projectId,warehouseId,key:projectId+':'+warehouseId,projectName:String(r.pname),warehouseName:String(r.wname)});}catch(e){if(!(e instanceof Error)||!('statusCode' in e)||e.statusCode!==404)throw e;}}
+ const tail=rows[n-1];return {items,next:rows.length>n&&tail?String(tail.project_id)+':'+String(tail.warehouse_id):null};
+}
+export async function held(tx:Transaction,w:WarehouseScope,id:string,now:TrustedD2Moment){
+ const [r]=await tx.query(sql`SELECT sku_id FROM stock_reservation_request WHERE org_id=${w.orgId} AND project_id=${w.projectId} AND warehouse_id=${w.warehouseId} AND id=${id}`);if(!r)d2fail(404);
+ const b=await heldLedger(tx,{...w,skuId:d2id(r.sku_id)}),record=b.records.get(id);if(!record||record.ms>now.ms||b.lastEventMs>now.ms)d2fail(503);
+ const lines=record.allocations.map(a=>{const position=Number(d2n(a,'position')),qty=d2n(a,'qty_e3')-(record.sentByPosition.get(position)??0n);if(qty<0n)d2fail(503);return {position,layerId:d2id(a.layer_id),lotId:d2id(a.lot_id),qty};}).filter(x=>x.qty>0n);
+ return {record,lines,dispatches:[...b.dispatches.values()].filter(d=>d.reservation===id).sort((a,b)=>a.version<b.version?-1:1),usable:record.last==='CONFIRMED'&&record.expires!==null&&record.expires>now.ms&&lines.length>0};
+}
+export async function dispatched(tx:Transaction,w:WarehouseScope,id:string,now:TrustedD2Moment){
+ const [r]=await tx.query(sql`SELECT sku_id FROM stock_dispatch WHERE org_id=${w.orgId} AND project_id=${w.projectId} AND warehouse_id=${w.warehouseId} AND id=${id}`);if(!r)d2fail(404);
+ const b=await signatureHistory(tx,w,[d2id(r.sku_id)]),d=b.sources.get(id);if(!d||!b.outcomes)d2fail(503);checkOutcomeTime(d,now);
+ const q=sourceQuantities(d);const [label]=await tx.query(sql`SELECT c.name AS customer_name,s.name AS sku_name,u.name AS unit_name FROM customer c JOIN project_customer pc ON pc.org_id=c.org_id AND pc.customer_id=c.id AND pc.project_id=${w.projectId} JOIN sku s ON s.org_id=c.org_id AND s.id=${d.sale.sku} JOIN sku_unit u ON u.org_id=s.org_id AND u.sku_id=s.id AND u.id=${d.sale.unit} WHERE c.org_id=${w.orgId} AND c.id=${d.sale.customer}`);
+ const pending=q.pendingRefusals+q.pendingReturns+q.approvedReturns+q.pendingSignatureRequests+q.approvedSignatureRequests,resolved=d.signed+(d.outcome?.returned??0n)===d.qty&&pending===0;
+ return {id:d.id,reservationId:d.reservation,skuId:d.sale.sku,unitId:d.sale.unit,customerName:String(label?.customer_name??'客户待核'),skuName:String(label?.sku_name??'商品待核'),baseUnitName:String(label?.unit_name??'单位待核'),dispatchDay:d.day,plannedDay:d.planned,dispatchedQtyE3:String(d.qty),signedQtyE3:String(d.signed),refusedQtyE3:String(d.outcome?.rejected??0n),returnedQtyE3:String(d.outcome?.returned??0n),remainingInTransitBaseQtyE3:String(q.remainingInTransitBaseQtyE3),deliveryOutcomeStatus:q.deliveryOutcomeStatus,returnStatus:q.returnStatus,stopsResolved:resolved,overdue:!resolved&&d.planned<now.day,lines:[...d.transits.values()].map(l=>{const f=transitShape(l);return {transitLineId:l.id,position:l.position,lotId:l.lot,layerId:l.layer,dispatchedQtyE3:String(l.qty),signedQtyE3:String(l.signed),refusedQtyE3:String(l.rejected??0n),returnedQtyE3:String(l.returned??0n),remainingInTransitBaseQtyE3:String(f.remainingInTransitBaseQtyE3)};})};
+}
+export const assertVersion=(r:Row,v:bigint,now:TrustedD2Moment)=>{if(d2n(r,'version')!==v||d2n(r,'occurred_ms')>now.ms)d2fail(409);};

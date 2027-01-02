@@ -44,6 +44,7 @@ Page({
       this.setData({
         role: me.roles.map((r) => names[r] || "内部员工").join(" / "),
         allowProjects,
+        allowPickTasks:false, allowInternalTrips:false,
         allowCount: me.roles.some(r=>['OWNER','FINANCE','WAREHOUSE'].includes(r)),
         allowRecheck: me.roles.some(r=>['OWNER','ADMIN','WAREHOUSE'].includes(r)),
         allowDispatch: me.roles.includes("WAREHOUSE"),
@@ -60,6 +61,10 @@ Page({
         total: "0",
       });
       if (allowProjects) await this.projects();
+      if(me.roles.some(r=>['OWNER','WAREHOUSE','SALESPERSON'].includes(r))){
+        const probe=async k=>{try{const r=await request('/api/v1/delivery/my/'+k+'-scopes?limit=1');return Array.isArray(r.items)&&r.items.length>0;}catch{return false;}};
+        const [allowPickTasks,allowInternalTrips]=await Promise.all([probe('pick'),probe('dispatch')]);if(this.alive&&getApp().globalData.identity?.userId===me.userId)this.setData({allowPickTasks,allowInternalTrips});
+      }
     } catch (e) {
       if (this.alive) this.setData({ error: e.message });
     }
@@ -91,6 +96,8 @@ Page({
     }
   },
   openMedia(e){const id=e.currentTarget.dataset.id;if(this.data.mediaWorkspace&&this.data.projects.some(p=>p.id===id))wx.navigateTo({url:"/pages/media-intake/index?projectId="+encodeURIComponent(id)});},
+  openPickTasks(){if(this.data.allowPickTasks)wx.navigateTo({url:"/pages/fulfillment/index?mode=pick"});},
+  openInternalTrips(){if(this.data.allowInternalTrips)wx.navigateTo({url:"/pages/fulfillment/index?mode=dispatch"});},
   openCount(){if(this.data.allowCount)wx.navigateTo({url:'/pages/inventory-count/index'});},
   openRecheck(){if(this.data.allowRecheck)wx.navigateTo({url:'/pages/recheck/index'});},
   openReceipt(e) {

@@ -3710,3 +3710,115 @@ model IntakeReview {
   @@id([org_id,project_id,kind,id,version,fingerprint])
   @@map("intake_review")
 }
+
+model DeliveryPickTask {
+  id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  reservation_id String
+  reservation_version BigInt
+  dispatch_version BigInt
+  claim_round BigInt
+  sku_id String
+  unit_id String
+  planned_day String
+  assignee_id String
+  maker_id String
+  line_count Int
+  snapshot_ms BigInt
+  first_version BigInt @default(1)
+  @@unique([org_id,project_id,warehouse_id,id])
+  @@unique([reservation_id,claim_round])
+  @@index([org_id,project_id,warehouse_id,id],map:"dp29_pick_scope")
+  @@map("delivery_pick_task")
+}
+
+model DeliveryPickTaskLine {
+  task_id String
+  position Int
+  layer_id String
+  lot_id String
+  held_qty_e3 BigInt
+  @@id([task_id,position])
+  @@map("delivery_pick_task_line")
+}
+
+model DeliveryPickEvent {
+  task_id String
+  version BigInt
+  org_id String
+  project_id String
+  warehouse_id String
+  state String
+  actor_id String
+  occurred_ms BigInt
+  reason_code String?
+  idem_key String
+  request_hash String
+  trace_id String
+  @@id([task_id,version])
+  @@unique([org_id,project_id,warehouse_id,actor_id,idem_key],map:"dp29_pick_idem")
+  @@map("delivery_pick_event")
+}
+
+model DeliveryPickObservation {
+  task_id String
+  position Int
+  version BigInt
+  observed_qty_e3 BigInt
+  @@id([task_id,position])
+  @@map("delivery_pick_observation")
+}
+
+model DeliveryPickDispatchLink {
+  task_id String
+  version BigInt
+  dispatch_id String @unique
+  @@id([task_id,version])
+  @@map("delivery_pick_dispatch_link")
+}
+
+model DeliveryTrip {
+  id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  planned_day String
+  maker_id String
+  stop_count Int
+  created_ms BigInt
+  first_version BigInt @default(1)
+  @@unique([org_id,project_id,warehouse_id,id])
+  @@index([org_id,project_id,warehouse_id,id],map:"dp29_trip_scope")
+  @@map("delivery_trip")
+}
+
+model DeliveryTripEvent {
+  trip_id String
+  version BigInt
+  org_id String
+  project_id String
+  warehouse_id String
+  state String
+  actor_id String
+  assignee_id String
+  ordered_dispatch_ids String
+  occurred_ms BigInt
+  handover_reason String?
+  idem_key String
+  request_hash String
+  trace_id String
+  @@id([trip_id,version])
+  @@unique([org_id,project_id,warehouse_id,actor_id,idem_key],map:"dp29_trip_idem")
+  @@map("delivery_trip_event")
+}
+
+model DeliveryTripStop {
+  trip_id String
+  dispatch_id String
+  claim_round BigInt
+  @@id([trip_id,dispatch_id])
+  @@unique([dispatch_id,claim_round])
+  @@map("delivery_trip_stop")
+}

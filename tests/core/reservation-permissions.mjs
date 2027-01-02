@@ -6,7 +6,7 @@ export const roles17=Object.freeze({
 });
 export const holdAction=code=>Object.hasOwn(roles17,code);
 // Single new read capability in 018; keep the exact 017 historical action list.
-export const afterGradeAction=code=>holdAction(code)||code==='stock.dispatch.read'||signatureAction(code)||outcomeAction(code)||Object.hasOwn(roles21,code)||Object.hasOwn(roles22,code)||Object.hasOwn(roles23,code)||Object.hasOwn(roles26,code)||Object.hasOwn(roles27,code);
+export const afterGradeAction=code=>holdAction(code)||code==='stock.dispatch.read'||signatureAction(code)||outcomeAction(code)||Object.hasOwn(roles21,code)||Object.hasOwn(roles22,code)||Object.hasOwn(roles23,code)||Object.hasOwn(roles26,code)||Object.hasOwn(roles27,code)||Object.hasOwn(roles29,code);
 
 export const roles19=Object.freeze({'delivery.signature.read':['OWNER','FINANCE','WAREHOUSE','SALESPERSON'],'delivery.signature.review':['OWNER'],'delivery.signature.post':['FINANCE']});
 export const signatureAction=code=>Object.hasOwn(roles19,code);
@@ -58,3 +58,4 @@ export const roles26=Object.freeze({
 });
 
 export const roles27=Object.freeze({'inventory.count.read':['OWNER', 'FINANCE', 'WAREHOUSE'],'inventory.count.assign':['OWNER'],'inventory.count.record':['WAREHOUSE'],'inventory.count.review':['OWNER']});
+export const roles29=Object.freeze({'delivery.pick.read':['OWNER', 'WAREHOUSE'],'delivery.pick.assign':['OWNER'],'delivery.pick.record':['WAREHOUSE'],'delivery.pick.review':['WAREHOUSE'],'delivery.trip.read':['OWNER', 'WAREHOUSE', 'SALESPERSON'],'delivery.trip.assign':['OWNER']});

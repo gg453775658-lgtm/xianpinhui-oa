@@ -1,0 +1,1 @@
+.card{overflow-wrap:anywhere;word-break:break-word}.card input{border:1px solid #bec8d4;padding:12rpx}.card view{margin:8rpx 0}button{white-space:normal;word-break:break-word}

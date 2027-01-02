@@ -24,6 +24,7 @@ Page({
       return;
     }
     this.alive = true;
+    this.focus=q.mode!=="dispatch"&&uuid(q.warehouseId)&&uuid(q.dispatchId)?{wid:q.warehouseId,id:q.dispatchId}:null;
     this.setData({
       pid: q.projectId,
       mode: q.mode === "dispatch" ? "dispatch" : "signature",
@@ -54,6 +55,7 @@ Page({
         ack: "",
       });
       await this.warehouses();
+      if(this.focus&&this.alive){const f=this.focus;this.focus=null;this.setData({wid:f.wid});await this.run(async()=>{await this.loadDetail(f.id);if(this.alive&&this.data.detail?.id===f.id)this.setData({list:[{...this.data.detail,remain:pretty(this.data.detail.unresolvedBaseQtyE3??this.data.detail.remainingInTransitBaseQtyE3)}]});});}
     }
   },
   async run(fn) {
@@ -153,6 +155,11 @@ Page({
     return this.run(async () => {
       const id = e.currentTarget.dataset.id;
       if (!this.data.list.some((x) => x.id === id)) return;
+      await this.loadDetail(id);
+    });
+  },
+  async loadDetail(id){
+      if(!uuid(id))throw Error("来源编号无法核验。");
       this.setData({
         detail: null,
         lines: [],
@@ -194,7 +201,6 @@ Page({
             input: "",
           })),
         });
-    });
   },
   quantity(e) {
     const i = Number(e.currentTarget.dataset.idx);

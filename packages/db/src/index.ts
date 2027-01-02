@@ -74,3 +74,4 @@ export { InventoryCounts } from './core/inventory-count/service.js';
 
 export {MediaDraftIntake,type Decision as MediaDecision,type ReviewBody as MediaReview,type Confirmation as MediaConfirmation} from './delivery/file-intake/store.js';
 export type {CaptureBody as MediaCapture,Kind as MediaKind} from './delivery/file-intake/candidate.js';
+export {PickingTasks,InternalTrips} from './delivery/fulfillment/service.js';

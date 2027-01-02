@@ -54,7 +54,7 @@ async function roles(tx:Transaction,org:string,key:FeaturePlanningKey,requestId:
   const list=normalizeFeatureRoles(rows.map(x=>x.role_code));if(list===null)throw new Error('Invalid sealed roles');return list;
 }
 async function implemented(tx:Transaction,key:unknown):Promise<boolean>{
-  const stamp=(key==='smart.imageIntake'||key==='delivery.fileImport')?'20261230002800_intake_source_and_confirmed_drafts':key==='smart.aiIntake'?'20261230002500_smart_text_intake':key==='delivery.orders'||key==='delivery.prices'?'20261230002400_delivery_price_and_order_draft':null;
+  const stamp=(key==='delivery.pick'||key==='delivery.dispatch')?'20261230002900_delivery_picking_internal_trips':(key==='smart.imageIntake'||key==='delivery.fileImport')?'20261230002800_intake_source_and_confirmed_drafts':key==='smart.aiIntake'?'20261230002500_smart_text_intake':key==='delivery.orders'||key==='delivery.prices'?'20261230002400_delivery_price_and_order_draft':null;
   return stamp!==null&&(await tx.query(sql`SELECT 1 AS installed FROM _prisma_migrations WHERE migration_name=${stamp} AND finished_at IS NOT NULL AND rolled_back_at IS NULL`)).length===1;
 }
 async function current(tx:Transaction,s:AuthenticatedSubject,key:FeaturePlanningKey):Promise<Config>{

@@ -2,12 +2,12 @@ import {authorize,type AuthenticatedSubject} from '../../authorization.js';
 import type {Transaction} from '../../connection.js';
 import {sql} from '../../sql.js';
 import {d2fail,d2id,d2n,d2page,type Row} from '../compliance-rule.js';
-import {INTAKE_SOURCE_SCHEMA,INVENTORY_COUNT_SCHEMA,requireDeliveryEra} from '../delivery-stack-schema.js';
+import {DELIVERY_FULFILLMENT_SCHEMA,INTAKE_SOURCE_SCHEMA,INVENTORY_COUNT_SCHEMA,requireDeliveryEra} from '../delivery-stack-schema.js';
 import type {WarehouseScope} from '../reservation-ledger.js';
 export type Gate='inventory.count.read'|'inventory.count.assign'|'inventory.count.record'|'inventory.count.review';
 export async function era(tx:Transaction){
  const [h]=await tx.query(sql`SELECT MAX(migration_name) AS latest FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`);
- if(h?.latest!==INVENTORY_COUNT_SCHEMA&&h?.latest!==INTAKE_SOURCE_SCHEMA)d2fail(404);await requireDeliveryEra(tx,h.latest);
+ if(h?.latest!==INVENTORY_COUNT_SCHEMA&&h?.latest!==INTAKE_SOURCE_SCHEMA&&h?.latest!==DELIVERY_FULFILLMENT_SCHEMA)d2fail(404);await requireDeliveryEra(tx,h.latest);
 }
 export async function gate(tx:Transaction,s:AuthenticatedSubject,w:WarehouseScope,action:Gate){
  await era(tx);const g=await authorize(tx,s,{action,orgId:s.orgId,projectIds:[w.projectId],warehouseIds:[w.warehouseId]});

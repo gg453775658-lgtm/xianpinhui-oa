@@ -118,3 +118,5 @@ test('PostgreSQL [示例] C-B6a independent fixture recovery, whole data/evidenc
  assert(report.checks.integrity.constraintCount>0);
  assert.equal(report.checks.restoredRoles.freshLogins,14);assert(report.checks.incompletePackageRejected);
 });
+import {runDeliveryFulfillment} from './delivery/fulfillment-db4-suite.mjs';
+test('PostgreSQL [示例] 02900 manual picking and actual delivery outcome',async t=>runDeliveryFulfillment(t,await createPostgresFixture({throughIntakeSource:true})));

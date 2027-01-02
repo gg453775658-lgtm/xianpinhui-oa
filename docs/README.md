@@ -66,3 +66,4 @@
 
 - [core｜OA-021 / C-B6a 隔离备份恢复演练运行手册](qa-OA-021-isolated-recovery-drill.md)：仅新合成隔离夹具，实际独立 DB+原件快照和恢复，最终执行；不涉正式期初、生产数据或生产恢复。
 - [02800 受控文件与本地图片录单 → 统一草稿](./delivery/intake-02800.md)
+- [D-B4 人工实拣与内部配送任务](delivery/d-b4-picking-internal-trips.md)（开发候选，待最终验收）。
