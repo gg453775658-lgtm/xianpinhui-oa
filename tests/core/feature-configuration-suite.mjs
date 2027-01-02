@@ -1,4 +1,5 @@
-import {afterGradeAction} from './reservation-permissions.mjs';
+import {afterGradeAction,roles26,roles27,roles29} from './reservation-permissions.mjs';
+import rolesAt23 from './schema-23-role-catalog.json' with {type:'json'};
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
@@ -45,9 +46,17 @@ export async function runFeatureSuite(t,fixture){
       FEATURE_PLANNING_CATALOG.map(x=>({key:x.key,zone:x.zone,status:x.status,prerequisites_json:x.prerequisites===null?null:JSON.stringify(x.prerequisites)})).sort((a,b)=>a.key<b.key?-1:1));
     assert.equal(FEATURE_PLANNING_CATALOG.filter(x=>x.status==='CORE_UNCONFIGURABLE').length,9);
     assert.equal(FEATURE_PLANNING_CATALOG.filter(x=>x.status==='NOT_IMPLEMENTED').length,27);
-    assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(x=>x.code),[...ACTION_CODES].sort());
+    // This fixture is intentionally pinned through schema 023, not the live application version.
+    // Frozen reviewed dictionary: e27e543, role-catalog.ts blob 1c1f8ef98e373a356edab76ebdfaed56955037a9.
+    // Schema 024/025 add no action/role seeds. Later exact deltas are independently listed in reservation-permissions.
+    const codesAt23=Object.keys(rolesAt23).sort(),pairsOf=byCode=>Object.entries(byCode).flatMap(([code,roles])=>roles.map(role=>role+':'+code)).sort();
+    assert.deepEqual((await db.read(sql`SELECT code FROM permission ORDER BY code`)).map(x=>x.code),codesAt23);
     const pairs=(await db.read(sql`SELECT role_code,permission_code FROM role_permission`)).map(x=>x.role_code+':'+x.permission_code).sort();
-    assert.deepEqual(pairs,ACTION_CODES.flatMap(a=>definition(a).roles.map(role=>role+':'+a)).sort());
+    assert.deepEqual(pairs,pairsOf(rolesAt23));
+    // Keep checking current code metadata too: exact keys and all role assignments, no prefix exclusions.
+    const post23={...roles26,...roles27,...roles29};
+    assert.deepEqual([...ACTION_CODES].sort(),[...codesAt23,...Object.keys(post23)].sort());
+    assert.deepEqual(ACTION_CODES.flatMap(a=>definition(a).roles.map(role=>role+':'+a)).sort(),[...pairs,...pairsOf(post23)].sort());
     assert.deepEqual(pairs.filter(x=>x.includes(':feature.config.')),['OWNER:feature.config.read','OWNER:feature.config.request','OWNER:feature.config.review']);
     assert.deepEqual(FEATURE_CONFIGURATION_ROLE_ORDER,ROLE_CODES);assert.equal(normalizeFeatureRoles(['FINANCE','OWNER','OWNER']),null);
     assert.deepEqual(normalizeFeatureRoles([]),[]);assert.deepEqual(normalizeFeatureRoles(['WAREHOUSE','OWNER']),['OWNER','WAREHOUSE']);
