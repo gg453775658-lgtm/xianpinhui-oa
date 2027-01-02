@@ -67,3 +67,5 @@ export {DraftFrontContract} from './delivery/order-draft/front-contract.js';
 export {TextIntakeCapture} from './smart/intake-confirm/text-store.js';
 export {TextOrderConfirmation,type TextReviewInput} from './smart/intake-confirm/text-confirm.js';
 export {ApprovedAliases,type AliasEdit} from './smart/intake-confirm/alias-store.js';
+export {QuarantineRechecks} from './core/quarantine-recheck/service.js';
+export {kinds as recheckKinds,physicalResults as recheckPhysicalResults,reasons as recheckReasons} from './core/quarantine-recheck/facts.js';

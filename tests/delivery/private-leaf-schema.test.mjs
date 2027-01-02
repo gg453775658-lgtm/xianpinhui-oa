@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {id} from './ordinary-draft-fixtures.mjs';
 import {privateLeafDb} from './private-leaf-db.mjs';
-test('024 [示例] SQLite on actual continuous 001–025 schema: scoped terms, true second-person approval, immutable rows and no foreign-key errors',()=>{
+test('024 [示例] SQLite on actual continuous 001–026 schema: scoped terms, true second-person approval, immutable rows and no foreign-key errors',()=>{
  const {db,add}=privateLeafDb();try{
  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
  const terms=[id(1),id(2),id(8),1,id(6),id(7),1,'PROJECT_BASE',null,null,'2026-12-28',null,'FIXED',40000,1,1,1300,id(9),id(21),100];

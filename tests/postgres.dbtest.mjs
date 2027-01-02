@@ -103,3 +103,6 @@ test('[示例] PostgreSQL populated 023→024→025 retains manual sale and prio
 
 import {runQualityTasks} from './core/receipt-disposition-quality-tasks-suite.mjs';
 test('PostgreSQL actual ADMIN quality task discovery and original independent review',async()=>runQualityTasks(await createPostgresFixture()));
+
+import {runRechecks} from './core/quarantine-recheck-suite.mjs';
+test('PostgreSQL 02600 [示例] 真实隔离实物、三类来源、多轮独立复核、账与资产不变',async t=>runRechecks(t,await createPostgresFixture({throughSmartIntake:true})));

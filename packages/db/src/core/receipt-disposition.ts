@@ -609,3 +609,11 @@ export class ReceiptDispositions{
     });
   }
 }
+
+// C-B5A-01: verify the current supply channel using the sealed original arrival facts.
+// This reads eligibility only. It does not reclassify or alter a posted receipt.
+export async function recheckSupplyChannel(tx:Transaction,w:Scope,l:PostedInventoryQualitySource,now:TrustedD2Moment){
+  const src=await source(tx,w,l.receiptId,l.contentVersion,l.splitId);
+  try{await currentSource(tx,src,now.day);return true;}
+  catch(e){if(e instanceof D2Error&&e.statusCode===422)return false;throw e;}
+}

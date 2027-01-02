@@ -3531,3 +3531,61 @@ model AiIntakeConfirmation {
   @@id([org_id, project_id, job_id, job_version])
   @@map("ai_intake_confirmation")
 }
+
+model QuarantineRecheckCase {
+  id String @id
+  org_id String
+  project_id String
+  warehouse_id String
+  source_kind String
+  source_layer_id String
+  original_layer_id String
+  lot_id String
+  sku_id String
+  base_unit_id String
+  base_unit_version BigInt
+  round_no BigInt
+  expected_qty_e3 BigInt
+  observed_qty_e3 BigInt
+  inspection_day String
+  physical_result String
+  maker_id String
+  first_version BigInt @default(1)
+  @@unique([org_id,project_id,warehouse_id,source_kind,source_layer_id,round_no])
+  @@unique([org_id,project_id,warehouse_id,id])
+  @@map("quarantine_recheck_case")
+}
+model QuarantineRecheckEvent {
+  case_id String
+  version BigInt
+  org_id String
+  project_id String
+  warehouse_id String
+  state String
+  actor_id String
+  day String
+  occurred_ms BigInt
+  reason_code String
+  rule_version BigInt?
+  evidence_count Int
+  idem_key String
+  request_hash String
+  trace_id String
+  @@id([case_id,version])
+  @@unique([org_id,project_id,warehouse_id,actor_id,idem_key])
+  @@map("quarantine_recheck_event")
+}
+model QuarantineRecheckEvidence {
+  org_id String
+  project_id String
+  warehouse_id String
+  case_id String
+  event_version BigInt
+  slot String
+  check_state String
+  record_id String?
+  record_version BigInt?
+  review_revision BigInt?
+  @@id([case_id,event_version,slot])
+  @@map("quarantine_recheck_evidence")
+}

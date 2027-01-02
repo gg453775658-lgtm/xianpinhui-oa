@@ -37,7 +37,7 @@ export async function runHistoricalDraftUpgrade(t,f){
  const old=await history();assert.equal(old.length,23);
  await f.migrate({throughDeliveryDraft:true});await verifyMigrationHistory(db,{throughDeliveryDraft:true});
  const h24=await history();assert.equal(h24.length,24);assert.deepEqual(h24.slice(0,23),old);assert.deepEqual(await original(),initial);
- await f.migrate({});await verifyMigrationHistory(db);
+ await f.migrate({throughSmartIntake:true});await verifyMigrationHistory(db,{throughSmartIntake:true});
  const h25=await history();assert.equal(h25.length,25);assert.deepEqual(h25.slice(0,24),h24);assert.deepEqual(await original(),initial);
  const [manual]=await db.read(sql`SELECT source_object_id,source_version FROM sales_order WHERE id=${id}`);assert.equal(manual.source_object_id,null);assert.equal(manual.source_version,null);
  assert.equal(String((await db.read(sql`SELECT COUNT(*) AS n FROM posting_event`))[0].n),'0');

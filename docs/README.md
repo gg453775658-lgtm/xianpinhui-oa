@@ -59,3 +59,5 @@
 - [delivery/smart｜真实价格与代客/智能文字普通草稿](delivery/oa-02400-02500-draft-integration.md)：024/025受控连续真实数据库和能力 gate，确认只生成普通DRAFT，不自动审批/锁货/出库/入账；云/OCR未实现。
 
 - [core｜成品正常材料选择与中性软件发运预览](contract-change-OA-core-closure-read-projections.md)：无DDL，真实原业务授权，不声称食安放行、正式票据或设备打印。
+
+- [core｜C-B5A-01 隔离实存的现场复检和独立复核](contract-change-OA-CB5A01-quarantine-recheck.md)：02600，待独立放行≠可售，不改库存或账。

@@ -44,6 +44,7 @@ Page({
       this.setData({
         role: me.roles.map((r) => names[r] || "内部员工").join(" / "),
         allowProjects,
+        allowRecheck: me.roles.some(r=>['OWNER','ADMIN','WAREHOUSE'].includes(r)),
         allowDispatch: me.roles.includes("WAREHOUSE"),
         allowSign: me.roles.some((r) =>
           ["WAREHOUSE", "SALESPERSON"].includes(r),
@@ -87,6 +88,7 @@ Page({
       if (this.alive) this.setData({ loading: false });
     }
   },
+  openRecheck(){if(this.data.allowRecheck)wx.navigateTo({url:'/pages/recheck/index'});},
   openReceipt(e) {
     const id = e.currentTarget.dataset.id;
     if (this.data.allowDispatch && this.data.projects.some((p) => p.id === id))

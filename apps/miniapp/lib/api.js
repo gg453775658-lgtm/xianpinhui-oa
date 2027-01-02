@@ -24,7 +24,7 @@ function request(path, opts = {}) {
         }
         if (r.statusCode !== 200 || !r.data || typeof r.data !== "object")
           return no(
-            Error(
+            Object.assign(Error(
               {
                 400: "输入格式不正确。",
                 401: "身份核验未通过，请重新登录。",
@@ -34,7 +34,7 @@ function request(path, opts = {}) {
                 422: "实际数量或来源不符合条件。",
                 429: "请求频繁，请稍后再试。",
               }[r.statusCode] || "服务暂时不可用。",
-            ),
+            ), {status:r.statusCode}),
           );
         yes(r.data);
       },

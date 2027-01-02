@@ -6,6 +6,7 @@ import ScopedZones from "./ScopedZones.vue";
 import FinanceDesk from "./FinanceDesk.vue";
 import ProjectLedger from "./ProjectLedger.vue";
 import ReverseWorkspace from "./ReverseWorkspace.vue";
+import QuarantineRecheck from "./QuarantineRecheck.vue";
 import QualityInbox from "./QualityInbox.vue";
 import FlowBoard from "./FlowBoard.vue";
 import DispositionWork from "./DispositionWork.vue";
@@ -259,6 +260,7 @@ function cell(item, c) {
             :uid="identity.userId"
             @expired="emit('expired')"
           />
+          <QuarantineRecheck v-if="identity.roles.some(r=>['OWNER','ADMIN','WAREHOUSE'].includes(r))" :identity="{userId: identity.userId, roles:identity.roles}" @expired="emit('expired')" />
           <QualityInbox
             v-if="identity.roles.includes('ADMIN')"
             :identity="identity"

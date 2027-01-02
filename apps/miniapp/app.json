@@ -4,7 +4,8 @@
     "pages/home/index",
     "pages/project-ar/index",
     "pages/sign/index",
-    "pages/receipt/index"
+    "pages/receipt/index",
+    "pages/recheck/index"
   ],
   "window": {
     "navigationBarTitleText": "鲜品荟 OA",
